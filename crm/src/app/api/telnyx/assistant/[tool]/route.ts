@@ -15,10 +15,11 @@ export async function POST(req: Request, ctx: RouteContext<"/api/telnyx/assistan
   // No caller ID: only a message for a call back (the number they say goes in the reason).
   const caller = toE164(new URL(req.url).searchParams.get("caller"));
   if (!caller && name !== "request_callback") return Response.json({ error: "No caller ID on this call. Don't share account details; take their name and number with request_callback." });
+  const callId = new URL(req.url).searchParams.get("call") ?? ""; // preset too: {{call_control_id}}
   let args: Record<string, unknown> = {};
   try {
     const parsed = raw ? JSON.parse(raw) : {};
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed;
   } catch { /* no body: tools without arguments */ }
-  return Response.json(await tools[name](await businessId(), caller ?? "no caller ID", args), { headers: { "Cache-Control": "no-store" } });
+  return Response.json(await tools[name](await businessId(), caller ?? "no caller ID", args, callId), { headers: { "Cache-Control": "no-store" } });
 }

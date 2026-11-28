@@ -1216,6 +1216,7 @@ model CallLog {
   conversationId String?    @unique // Telnyx's conversation
   summary        String?
   needsFollowUp  Boolean    @default(false)
+  transcriptTriedAt DateTime? // last fetch attempt, so retries take turns
   transcript     Json? // [{ role: "caller" | "assistant", text, at }]
   createdAt   DateTime      @default(now())
 

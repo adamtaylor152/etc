@@ -72,6 +72,7 @@ How it identifies callers and handles payment:
    - Method: POST
    - Body parameters: as listed in the table
    - Preset query parameter (not a body parameter, so the model can't change it): `caller` = `{{telnyx_end_user_target}}`
+   - Another one: `call` = `{{call_control_id}}` (so the CRM knows which call it is)
    - Timeout: 5000 ms
 4. **Add the call summary.** AI → AI Insights.
    - Create an insight with these instructions: "Summarize this phone call for the owner in one to three plain sentences:
@@ -106,8 +107,8 @@ as "Assistant call" on the client's timeline.
   lower `VOICE_RING_SECONDS`. If your voicemail takes the call, Telnyx counts it as answered, so the AI never gets it.
 - **Tool calls.** Use the assistant's "Test" tab to call each tool once.
 - **Summary.** A few minutes after a call the assistant took, the client's timeline shows its summary; open it for the
-  transcript. Telnyx's docs don't say whether a TeXML call carries the CRM's call id back; without it the CRM matches
-  on the caller's number, and a summary with neither is dropped.
+  transcript. The CRM matches Telnyx's call id to the one it logged, else the caller's number when
+  only one call could be meant. Two calls from one number at once, without a matching id, get their own line instead.
 - **Texts** (before turning on "Assistant answers texts"). Telnyx's docs don't say whether tools run, or whether
   `{{telnyx_end_user_target}}` is filled in, in a conversation the CRM starts. Turn it on, text from a phone that's on a
   client, and ask "what do I owe?". If it can't tell who you are, turn it back off.

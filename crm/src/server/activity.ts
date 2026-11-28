@@ -78,7 +78,7 @@ export async function activityFeed(scope: FeedScope, opts: { types?: readonly Fe
         })
       : [],
     want("text") && !record ? db.textMessage.findMany({ where: { businessId: b, createdAt: at, ...(scope.clientId ? { clientId: scope.clientId } : {}) }, include: { media: { where: { mediaType: "IMAGE", deletedAt: null }, select: { id: true } }, client: withClient }, orderBy: { createdAt: "desc" }, take: limit }) : [],
-    want("call") && !record ? db.callLog.findMany({ where: { businessId: b, startedAt: at, ...(scope.clientId ? { clientId: scope.clientId } : {}) }, include: { client: withClient }, orderBy: { startedAt: "desc" }, take: limit }) : [],
+    want("call") && !record ? db.callLog.findMany({ where: { businessId: b, startedAt: at, ...(scope.clientId ? { clientId: scope.clientId } : {}) }, omit: { transcript: true }, include: { client: withClient }, orderBy: { startedAt: "desc" }, take: limit }) : [],
     want("note") ? db.note.findMany({
       where: { businessId: b, createdAt: at, ...(scope.clientId ? { clientId: scope.clientId } : {}), ...(record ? { [`${record}Id`]: recordId } : {}) },
       include: { attachments: { where: { deletedAt: null, mediaType: "IMAGE" }, select: { id: true } }, client: withClient }, orderBy: { createdAt: "desc" }, take: limit,

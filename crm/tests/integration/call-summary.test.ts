@@ -61,6 +61,29 @@ describe("call summaries", () => {
     expect(await db.callLog.count({ where: { conversationId: `${conv}-x` } })).toBe(0);
   });
 
+  it("two calls from one number at once keep their own summaries: by Telnyx's id, or not guessed at", async () => {
+    const from = number(), conv = `conv-${from.slice(1)}`;
+    const [a, b] = [(await recordCall(new URLSearchParams({ CallSid: `${conv}-a`, From: from }), "assistant"))!, (await recordCall(new URLSearchParams({ CallSid: `${conv}-b`, From: from }), "assistant"))!];
+    const start = async (call_control_id?: string) => (await (await post("start", { data: { payload: { telnyx_end_user_target: from, call_control_id } } })).json()).conversation.metadata;
+    expect(await start(`${conv}-a`)).toEqual({ call_log_id: a.id });
+    expect(await start(`${conv}-b`)).toEqual({ call_log_id: b.id });
+    expect(await start()).toEqual({});
+    await post("insights", insight(conv, { telnyx_end_user_target: from }, { summary: "Which one?" }));
+    expect(await db.callLog.findMany({ where: { id: { in: [a.id, b.id] } } })).toMatchObject([{ summary: null }, { summary: null }]);
+    expect(await db.callLog.findMany({ where: { conversationId: conv } })).toMatchObject([{ from, summary: "Which one?" }]);
+  });
+
+  it("stuck transcripts take turns with the rest", async () => {
+    vi.stubEnv("TELNYX_API_KEY", "k");
+    const bid = await businessId(), tag = number().slice(1), asked = new Set<string>();
+    await db.callLog.createMany({ data: Array.from({ length: 25 }, (_, i) => ({ businessId: bid, direction: "IN" as const, from: `+${tag}`, to: "x", status: "assistant", conversationId: `stuck-${tag}-${i}` })) });
+    vi.stubGlobal("fetch", async (url: string) => { asked.add(url.match(/conversations\/([^/]+)/)![1]); return new Response("no", { status: 500 }); });
+    const total = await db.callLog.count({ where: { conversationId: { not: null }, createdAt: { gt: new Date(Date.now() - 86_400_000) } } });
+    for (let i = 0; i < Math.ceil(total / 10) + 2; i++) await retryTranscripts();
+    expect([...asked].filter((c) => c.startsWith(`stuck-${tag}-`))).toHaveLength(25);
+    await db.callLog.deleteMany({ where: { conversationId: { startsWith: `stuck-${tag}-` } } });
+  });
+
   it("fetches every page of the transcript, and the tick picks up one that failed", async () => {
     const from = number(), conv = `conv-${from.slice(1)}`;
     const call = (await recordCall(new URLSearchParams({ CallSid: `s-${conv}`, From: from }), "assistant"))!;
@@ -69,7 +92,7 @@ describe("call summaries", () => {
     vi.stubGlobal("fetch", async () => new Response("no", { status: 500 }));
     await expect(fetchTranscript(call.id)).rejects.toThrow("Telnyx 500");
     vi.stubGlobal("fetch", async (url: string) => Response.json(url.includes(conv) ? { data: [{ role: url.endsWith("=1") ? "assistant" : "user", text: url.endsWith("=1") ? "Hi AJ." : "Hello", sent_at: url.slice(-1) }], meta: { total_pages: 2 } } : { data: [] }));
-    await retryTranscripts();
+    for (let i = 0; i < 20 && !(await db.callLog.findUniqueOrThrow({ where: { id: call.id } })).transcript; i++) await retryTranscripts(); // others may go first
     expect((await db.callLog.findUniqueOrThrow({ where: { id: call.id } })).transcript).toMatchObject([{ role: "assistant", text: "Hi AJ." }, { role: "caller", text: "Hello" }]);
   });
 });

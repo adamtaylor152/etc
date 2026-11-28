@@ -21,6 +21,7 @@ import { smsFrom, toE164 } from "../sms";
 import { windowHint } from "../windows";
 import { logActivity, nextNumber } from "../records";
 import { textStopped } from "./calls";
+import { openCall } from "./call-summary";
 import { stormStatus } from "./storm-status";
 import { clientByPhone } from "./texts";
 
@@ -165,7 +166,7 @@ export async function callStart(businessId: string, caller: string | null) {
 
 // ---------- tools ----------
 type Args = Record<string, unknown>;
-type Tool = (businessId: string, caller: string, a: Args) => Promise<Record<string, unknown>>;
+type Tool = (businessId: string, caller: string, a: Args, callId?: string) => Promise<Record<string, unknown>>;
 type Visit = Awaited<ReturnType<typeof upcoming>>[number];
 const upcoming = (clientId: string) => db.visit.findMany({
   where: { job: { clientId }, state: { in: ["SCHEDULED", "EN_ROUTE"] }, OR: [{ scheduledDate: null }, { scheduledDate: { gte: toDbDate(todayLocal()) } }] },
@@ -189,7 +190,7 @@ export const tools: Record<string, Tool> = {
   },
 
   /** An existing client calling from a number we don't have: find them by their account phone or their address. */
-  async identify(bid, caller, a) {
+  async identify(bid, caller, a, callId = "") {
     if (await limited(`voice-identify:${caller}`, 10, HOUR)) return { error: "Too many tries. Offer request_callback." };
     const phone = toE164(str(a.phone, 40)), said = str(a.address);
     let client: { id: string; firstName: string } | null = phone ? await clientByPhone(bid, phone) : null;
@@ -203,7 +204,8 @@ export const tools: Record<string, Tool> = {
     }
     if (!client) return { error: "No account found. Ask for the phone number or address on their account, or offer to book them as a new client." };
     // So this call (and its summary) shows on their timeline.
-    await db.callLog.updateMany({ where: { businessId: bid, from: caller, status: "assistant", clientId: null, createdAt: { gt: new Date(Date.now() - HOUR) } }, data: { clientId: client.id } });
+    const call = await openCall(db, bid, caller, callId, HOUR);
+    if (call && !call.clientId) await db.callLog.update({ where: { id: call.id }, data: { clientId: client.id } });
     return { account: client.id, first_name: client.firstName, addresses: (await addressesOf(client.id)).map((p) => street(p.formatted)), note: "Pass this account to every other tool on this call." };
   },
 
@@ -233,12 +235,14 @@ export const tools: Record<string, Tool> = {
     const saved = matches[0];
     if (await limited(`voice-book:${caller}`, 3, HOUR)) return { error: "Too many bookings from this number. Offer request_callback." };
     const services = await db.service.findMany({ where: { businessId: bid, active: true, bookable: true }, select: { name: true, bookingLabel: true } });
+    // Someone who identified as a client from another number: that number isn't saved as the client's, or it could be texted their account link.
+    const theirs = !known || (await clientByPhone(bid, caller))?.id === known.id;
     const slot = a.date && a.window ? { date: str(a.date, 10), window: str(a.window, 40) } : null;
     let b;
     try {
       b = validate({
-        name: str(a.name, 100) || (known ? clientName(known) : ""), email: known?.email || str(a.email, 200), phone: caller, address: saved?.formatted ?? said, access: str(a.access),
-        notes: `${str(a.notes, 1800)}\n(Booked by phone with the assistant.)`.trim(), plan: str(a.plan, 40), payment: str(a.payment, 20),
+        name: str(a.name, 100) || (known ? clientName(known) : ""), email: known?.email || str(a.email, 200), phone: theirs ? caller : "", address: saved?.formatted ?? said, access: str(a.access),
+        notes: `${str(a.notes, 1800)}\n(Booked with the assistant${theirs ? "" : `, from ${caller}`}.)`.trim(), plan: str(a.plan, 40), payment: str(a.payment, 20),
         date: str(a.date, 10), size: str(a.size, 20), services: Array.isArray(a.services) ? a.services.map((s) => str(s, 80)) : [], icemelt: a.icemelt === true,
       }, todayLocal(), bookingLabels(services), await bookingPrices(db, bid)); // the price book, like the website form
     } catch (e) {
@@ -311,13 +315,16 @@ export const tools: Record<string, Tool> = {
     if (!known && !name) return { error: "Ask for their name, then call photo_link again with it." };
     if (await textStopped(bid, caller, known)) return { error: "They texted STOP, so we can't text them. They can email photos to " + env.helpEmail + "." };
     if (await limited(`voice-photos:${caller}`, 3, HOUR)) return { error: "Too many links just now. Offer request_callback." };
-    // The quote they asked for on this call, if they just booked one.
-    const recent = known && await db.request.findFirst({ where: { businessId: bid, clientId: known.id, source: "PHONE", status: { in: ["NEW", "ASSESSMENT_SCHEDULED"] }, createdAt: { gt: new Date(Date.now() - 2 * HOUR) }, NOT: { services: { equals: ["Snow shovelling"] } } }, orderBy: { createdAt: "desc" } });
-    if (!recent && !what) return { error: "Ask what the job is, then call photo_link again with it as what." };
-    const said = str(a.address), matches = known && said ? (await addressesOf(known.id)).filter((p) => sameAddress(said, p.formatted)) : [];
-    const request = recent ?? await db.$transaction(async (tx) => {
+    const said = str(a.address);
+    const request = await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`photos:${bid}:${caller}`}))`; // two at once take turns
+      const existing = known ?? await whoIs(bid, caller, a);
+      // The quote they asked for on this call, if they just booked one.
+      const recent = existing && await tx.request.findFirst({ where: { businessId: bid, clientId: existing.id, source: "PHONE", status: { in: ["NEW", "ASSESSMENT_SCHEDULED"] }, createdAt: { gt: new Date(Date.now() - 2 * HOUR) }, NOT: { services: { equals: ["Snow shovelling"] } } }, orderBy: { createdAt: "desc" } });
+      if (recent || !what) return recent;
+      const matches = existing && said ? (await addressesOf(existing.id)).filter((p) => sameAddress(said, p.formatted)) : [];
       const [first, ...rest] = name.split(" ");
-      const client = known ?? await tx.client.create({ data: { businessId: bid, firstName: first, lastName: rest.join(" "), email: "", phone: caller, source: "PHONE" } });
+      const client = existing ?? await tx.client.create({ data: { businessId: bid, firstName: first, lastName: rest.join(" "), email: "", phone: caller, source: "PHONE" } });
       const r = await tx.request.create({
         data: {
           businessId: bid, number: await nextNumber(tx, bid, "REQUEST"), clientId: client.id, propertyId: matches.length === 1 ? matches[0].id : null, source: "PHONE",
@@ -328,6 +335,7 @@ export const tools: Record<string, Tool> = {
       for (const to of env.ownerEmails) await enqueue(tx, { businessId: bid, template: "owner.notice", to, priority: 2, props: { title: `Quote request #${r.number} from ${clientName(client)}`, body: `${what}. The assistant texted them a photo link.`, path: `/requests/${r.id}` } });
       return r;
     });
+    if (!request) return { error: "Ask what the job is, then call photo_link again with it as what." };
     const sent = await enqueueSms(db, { businessId: bid, template: "sms.photo_link", client: { id: request.clientId, phone: caller, smsOptIn: true, smsOptOutAt: known?.smsOptOutAt }, props: { requestId: request.id }, dedupeKey: `photo-link:${request.id}:${caller}:${Math.floor(Date.now() / 600_000)}` });
     kickOutbox();
     return sent ? { ok: true, request_number: request.number, sent_to: "the number they're on now", say: "We'll price it from the photos; no visit needed." } : { error: "Couldn't text that number." };
@@ -338,13 +346,13 @@ export const tools: Record<string, Tool> = {
     const c = await whoIs(bid, caller, a);
     const who = c ? clientName(c) : caller, reason = str(a.reason, 500) || "Asked for a call back.";
     const title = `Call back ${who}`, date = toDbDate(todayLocal());
-    if (!(await db.task.count({ where: { businessId: bid, title, date, clientId: c?.id ?? null, completedAt: null } }))) { // one open per caller per day
-      await db.$transaction(async (tx) => { // the task and its notices together, so a failed try leaves nothing to skip next time
-        await tx.task.create({ data: { businessId: bid, title, date, clientId: c?.id, instructions: `Phone assistant, ${caller}: ${reason}` } });
-        for (const to of env.ownerEmails) await enqueue(tx, { businessId: bid, template: "owner.notice", to, priority: 2, props: { title, body: `${caller}: ${reason}`, path: "/tasks" } });
-      });
-      kickOutbox();
-    }
+    await db.$transaction(async (tx) => { // the task and its notices together, so a failed try leaves nothing to skip next time
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`callback:${bid}:${title}`}))`; // two at once take turns
+      if (await tx.task.count({ where: { businessId: bid, title, date, clientId: c?.id ?? null, completedAt: null } })) return; // one open per caller per day
+      await tx.task.create({ data: { businessId: bid, title, date, clientId: c?.id, instructions: `Phone assistant, ${caller}: ${reason}` } });
+      for (const to of env.ownerEmails) await enqueue(tx, { businessId: bid, template: "owner.notice", to, priority: 2, props: { title, body: `${caller}: ${reason}`, path: "/tasks" } });
+    });
+    kickOutbox();
     return { ok: true, say: "Someone from etc. will call them back, usually the same day." };
   },
 };

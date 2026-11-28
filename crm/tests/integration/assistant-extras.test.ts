@@ -158,3 +158,28 @@ describe("text assistant", () => {
     expect(t.replies()).toEqual([]);
   });
 });
+
+describe("another phone", () => {
+  it("identify marks only this call, and a booking doesn't save that number on the account", async () => {
+    const { id: bid } = await business(), own = number(), other = number();
+    const c = await person(bid, own);
+    const [earlier, now] = await Promise.all(["e", "n"].map((x) => db.callLog.create({ data: { businessId: bid, direction: "IN", from: other, to: "x", status: "assistant", providerId: `${x}-${uid()}` } })));
+    await tools.identify(bid, other, { phone: own }, now.providerId!);
+    expect((await db.callLog.findUniqueOrThrow({ where: { id: now.id } })).clientId).toBe(c.id);
+    expect((await db.callLog.findUniqueOrThrow({ where: { id: earlier.id } })).clientId).toBeNull();
+    await db.client.update({ where: { id: c.id }, data: { phone: null } });
+    expect(await tools.book(bid, other, { account: c.id, address: "5 Elm St", services: ["Something else"], payment: "Cash" })).toMatchObject({ ok: true });
+    expect((await db.client.findUniqueOrThrow({ where: { id: c.id } })).phone).toBeNull();
+    expect((await db.request.findFirstOrThrow({ where: { businessId: bid } })).notes).toContain(other);
+    expect(await tools.text_link(bid, other, { account: c.id })).toHaveProperty("error");
+  });
+  it("two call-back requests at once make one task, two photo requests one client", async () => {
+    const { id: bid } = await business(), from = number();
+    await Promise.all([1, 2, 3].map(() => tools.request_callback(bid, from, { reason: "r" })));
+    expect(await db.task.count({ where: { businessId: bid } })).toBe(1);
+    expect(await texts(bid, "owner.notice")).toHaveLength(1);
+    const b2 = (await business()).id;
+    await Promise.all([1, 2].map(() => tools.photo_link(b2, from, { name: "Sam", what: "Gate" })));
+    expect([await db.client.count({ where: { businessId: b2 } }), await db.request.count({ where: { businessId: b2 } })]).toEqual([1, 1]);
+  });
+});

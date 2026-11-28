@@ -42,9 +42,21 @@ export function parseInsight(body: unknown): Insight | null {
   return { conversationId, summary: summary || plain, needsFollowUp, dropped, callLogId: str(m.call_log_id, 40), target: str(m.telnyx_end_user_target, 60) };
 }
 
-/** What the conversation carries so its insight finds the call: the row /voice/after (or /voice) just logged for this caller. */
-export async function callMetadata(businessId: string, from: string): Promise<Record<string, string>> {
-  const row = from && await db.callLog.findFirst({ where: { businessId, from, status: "assistant", conversationId: null, createdAt: { gt: new Date(Date.now() - 2 * MINUTE) } }, orderBy: { createdAt: "desc" }, select: { id: true } });
+/**
+ * The assistant call in progress with this caller. Telnyx's call id when it matches the one we logged (a TeXML CallSid);
+ * otherwise only if it's the single one that could be: two calls from one number at once are left alone, not guessed at.
+ */
+export async function openCall(tx: Db, businessId: string, from: string, callId: string, withinMs: number) {
+  const open = { businessId, status: "assistant", conversationId: null };
+  const exact = callId && await tx.callLog.findFirst({ where: { ...open, providerId: callId } });
+  if (exact) return exact;
+  const rows = from ? await tx.callLog.findMany({ where: { ...open, from, createdAt: { gt: new Date(Date.now() - withinMs) } }, take: 2 }) : [];
+  return rows.length === 1 ? rows[0] : null;
+}
+
+/** What the conversation carries so its insight finds the call: the row /voice/after (or /voice) just logged for this call. */
+export async function callMetadata(businessId: string, from: string, callId: string): Promise<Record<string, string>> {
+  const row = await openCall(db, businessId, from, callId, 2 * MINUTE);
   return row ? { call_log_id: row.id } : {};
 }
 
@@ -69,7 +81,7 @@ export async function saveInsight(businessId: string, i: Insight) {
     const open = { businessId, status: "assistant", conversationId: null };
     const logged = (await tx.callLog.findFirst({ where: { businessId, conversationId: i.conversationId } }))
       ?? (i.callLogId ? await tx.callLog.findFirst({ where: { ...open, id: i.callLogId } }) : null)
-      ?? (from ? await tx.callLog.findFirst({ where: { ...open, from, createdAt: { gt: new Date(Date.now() - 120 * MINUTE) } }, orderBy: { createdAt: "desc" } }) : null)
+      ?? (from && !i.callLogId ? await openCall(tx, businessId, from, "", 120 * MINUTE) : null)
       ?? null; // the call was never logged (a callback that didn't arrive): don't lose its summary
     const row = logged ?? (from ? await tx.callLog.create({ data: { businessId, direction: "IN", from, to: smsFrom(), status: "assistant" } }) : null);
     if (!row) return null;
@@ -101,6 +113,7 @@ export function toTranscript(messages: unknown[]): Line[] {
 export async function fetchTranscript(callId: string) {
   const call = await db.callLog.findUnique({ where: { id: callId } });
   if (!call?.conversationId || call.transcript || !process.env.TELNYX_API_KEY) return;
+  await db.callLog.update({ where: { id: callId }, data: { transcriptTriedAt: new Date() } });
   const messages: unknown[] = [];
   for (let page = 1, pages = 1; page <= Math.min(pages, 10); page++) { // ponytail: 1,000 messages is plenty for a phone call
     const res = await fetch(`https://api.telnyx.com/v2/ai/conversations/${encodeURIComponent(call.conversationId)}/messages?page[size]=100&page[number]=${page}`, {
@@ -117,6 +130,6 @@ export async function fetchTranscript(callId: string) {
 
 /** Tick: transcripts that didn't come the first time, for a day. */
 export async function retryTranscripts() {
-  const rows = await db.callLog.findMany({ where: { conversationId: { not: null }, transcript: { equals: Prisma.DbNull }, createdAt: { gt: new Date(Date.now() - 24 * 60 * MINUTE) } }, orderBy: { createdAt: "desc" }, select: { id: true }, take: 10 });
+  const rows = await db.callLog.findMany({ where: { conversationId: { not: null }, transcript: { equals: Prisma.DbNull }, createdAt: { gt: new Date(Date.now() - 24 * 60 * MINUTE) } }, orderBy: [{ transcriptTriedAt: { sort: "asc", nulls: "first" } }, { createdAt: "desc" }], select: { id: true }, take: 10 }); // least recently tried first, so stuck ones don't hold up the rest
   for (const r of rows) await fetchTranscript(r.id).catch((e) => console.error("transcript", e));
 }

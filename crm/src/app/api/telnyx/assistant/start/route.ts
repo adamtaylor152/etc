@@ -11,9 +11,9 @@ export async function POST(req: Request) {
   const raw = await req.text();
   if (raw.length > 16_384) return new Response("too large", { status: 413 });
   if (!verifyTelnyx(raw, req.headers.get("telnyx-signature-ed25519"), req.headers.get("telnyx-timestamp"), key)) return new Response("bad signature", { status: 401 });
-  let target: unknown, channel: unknown;
-  try { ({ telnyx_end_user_target: target, telnyx_conversation_channel: channel } = (JSON.parse(raw) as { data?: { payload?: Record<string, unknown> } })?.data?.payload ?? {}); } catch { /* no caller then */ }
+  let target: unknown, channel: unknown, callId: unknown;
+  try { ({ telnyx_end_user_target: target, telnyx_conversation_channel: channel, call_control_id: callId } = (JSON.parse(raw) as { data?: { payload?: Record<string, unknown> } })?.data?.payload ?? {}); } catch { /* no caller then */ }
   const said = typeof target === "string" ? target : "", caller = toE164(said), bid = await businessId();
-  const [dynamic_variables, metadata] = await Promise.all([callStart(bid, caller), !channel || channel === "phone_call" ? callMetadata(bid, caller ?? said) : {}]);
+  const [dynamic_variables, metadata] = await Promise.all([callStart(bid, caller), !channel || channel === "phone_call" ? callMetadata(bid, caller ?? said, typeof callId === "string" ? callId : "") : {}]);
   return Response.json({ dynamic_variables, conversation: { metadata } }, { headers: { "Cache-Control": "no-store" } });
 }
