@@ -29,7 +29,8 @@ export function fromCloudflare(ip: string) {
  * address is the visitor. Null when neither header is there.
  */
 export function clientIp(from: Request | Pick<Headers, "get">): string | null {
-  const h = "headers" in from ? from.headers : from;
+  // instanceof, not `"headers" in`: the object `await headers()` gives a server action has its own `headers` field.
+  const h = from instanceof Request ? from.headers : from;
   const hop = h.get("x-forwarded-for")?.split(",").pop()?.trim() || null;
   const cf = h.get("cf-connecting-ip")?.trim();
   return hop && cf && isIP(cf) && fromCloudflare(hop) ? cf : hop;

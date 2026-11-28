@@ -27,6 +27,9 @@ describe("client IP (Cloudflare -> Traefik -> Next)", () => {
     expect(clientIp(headers({ "cf-connecting-ip": "198.51.100.7" }))).toBeNull(); // no hop at all: nothing to trust it by
     expect(clientIp(headers({}))).toBeNull();
     expect(clientIp(new Request("http://x/", { headers: { "x-forwarded-for": "203.0.113.9" } }))).toBe("203.0.113.9");
+    // Next's headers() object carries an internal `headers` field of its own; it must be read as headers, not unwrapped.
+    const nextLike = Object.assign(headers({ "x-forwarded-for": "203.0.113.9" }), { headers: {} });
+    expect(clientIp(nextLike)).toBe("203.0.113.9");
   });
 });
 
