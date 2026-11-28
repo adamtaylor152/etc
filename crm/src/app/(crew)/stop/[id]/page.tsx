@@ -13,7 +13,7 @@ import { dateOnly, todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
 import { STATEMENTS } from "@/server/ops/signatures";
 import { clientName } from "@/server/queries";
-import { visitScope } from "@/server/runner";
+import { crewFieldsFor, visitScope } from "@/server/runner";
 import { stopChecklist, stopSign } from "./actions";
 
 export const metadata = { title: "Stop" };
@@ -30,7 +30,8 @@ export default async function Stop({ params, searchParams }: PageProps<"/stop/[i
   const signed = await db.signature.findFirst({ where: { visitId: v.id, kind: "VISIT" }, orderBy: { signedAt: "desc" } });
   const open = ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(v.state);
   const back = `/run?date=${dateOnly(v.scheduledDate) ?? todayLocal()}`;
-  const notes = v.instructions ?? v.job.instructions;
+  const [crew] = await crewFieldsFor(v.businessId, [{ clientId: v.job.clientId, property: v.property }]); // only "Show to crew" fields
+  const notes = [v.instructions ?? v.job.instructions, ...crew].filter(Boolean).join("\n");
   return (
     <div className="mx-auto max-w-lg">
       <Link href={back} className="-ml-1 mb-1 inline-flex min-h-11 items-center gap-0.5 rounded-md pr-2 text-sm font-medium text-ink-soft hover:text-navy"><ChevronLeft className="size-4" aria-hidden />My route</Link>
