@@ -356,6 +356,9 @@ export async function recordPayment(user: Actor, input: {
 }, outerTx?: Tx) {
   if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) throw new TransitionError("Enter an amount");
   const run = async (tx: Tx) => {
+    // Lock the invoice first: two payments landing at once (the Tap to Pay app and its webhook, or two different
+    // payments) each wait their turn, so the second sees the first's payment and balance, never the same open balance.
+    await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${input.invoiceId} FOR UPDATE`;
     const inv = await tx.invoice.findFirstOrThrow({ where: { id: input.invoiceId, businessId: user.businessId } });
     if (inv.status === "VOID") throw new TransitionError("This invoice is void");
     if (input.stripePaymentIntentId && await tx.payment.findUnique({ where: { stripePaymentIntentId: input.stripePaymentIntentId } })) return null; // webhook replay

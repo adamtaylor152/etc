@@ -35,6 +35,8 @@ describe("Tap to Pay", () => {
     const { bid, inv, t } = await setup();
     expect((await openInvoices(bid, `Payer${t}`)).map((i) => i.id)).toEqual([inv.id]);
     expect((await openInvoices(bid, `#${inv.number}`)).map((i) => i.id)).toEqual([inv.id]);
+    expect((await openInvoices(bid, `tap payer${t}`)).map((i) => i.id)).toEqual([inv.id]); // first and last name together
+    expect(await openInvoices(bid, "99999999999")).toEqual([]); // past the Int range: empty, not an error
     pis.set(`pi_${t}`, pi(`pi_${t}`, inv.id, bid));
     expect(await settleTap(`pi_${t}`)).toMatchObject({ invoiceId: inv.id, recorded: true });
     expect(await settleTap(`pi_${t}`)).toMatchObject({ recorded: true }); // the webhook arriving after the app: no second row
