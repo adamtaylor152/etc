@@ -107,7 +107,7 @@ export function RefundReceipt({ d, amount, how, when }: { d: InvoiceEmailData; a
 }
 
 /** An automatic charge didn't go through: what failed, how to pay or fix the card, and when (if ever) we try again. */
-export function AutoPayFailed({ d, card, why, retryOn, needsAction, hubUrl }: { d: InvoiceEmailData; card: string; why: string; retryOn: string | null; needsAction: boolean; hubUrl: string }) {
+export function AutoPayFailed({ d, card, why, retryOn, needsAction, hubUrl }: { d: InvoiceEmailData; card: string; why: string; retryOn: string | null; needsAction: boolean; hubUrl: string | null }) {
   return (
     <EtcEmail title={`Invoice #${d.number}: card payment didn't go through`} preheader={needsAction ? `Your bank wants you to approve ${d.balance}` : `We couldn't charge your ${card}`} vars={{ ...invoiceVars(d), card, decline_reason: why }}>
       <Header right={<>Invoice #{d.number}</>} />
@@ -119,13 +119,13 @@ export function AutoPayFailed({ d, card, why, retryOn, needsAction, hubUrl }: { 
             ? `Your bank needs you to confirm the ${d.balance} payment for invoice #${d.number} (${d.subject}) on your ${card}, and that can't be done automatically. Please pay from the invoice page; it takes a minute.`
             : `We tried to charge your ${card} ${d.balance} for invoice #${d.number} (${d.subject}), but ${why}.`}</P></Intro>
           {!needsAction && <P>{retryOn
-            ? `We'll try again on ${retryOn}. Nothing has been switched off, and you can pay sooner or change the card below.`
+            ? `We'll try again on ${retryOn}. Nothing has been switched off, and you can pay sooner${hubUrl ? " or change the card" : ""} below.`
             : "We won't try this invoice again automatically, so please pay it another way. Automatic payments stay on for your next invoices unless you turn them off."}</P>}
         </td>
       </tr>
       <tr><td className="px" style={{ padding: "0 40px" }}><Lines d={d} /></td></tr>
       <HowToPay d={{ ...d, autoPay: null }} />
-      <tr><td className="px" style={{ padding: "0 40px 26px" }}><Button href={hubUrl} label="Update your card" bg="#ffffff" fg={NAVY} border={LINE} /></td></tr>
+      {hubUrl && <tr><td className="px" style={{ padding: "0 40px 26px" }}><Button href={hubUrl} label="Update your card" bg="#ffffff" fg={NAVY} border={LINE} /></td></tr>}
       <Footer site={d.site} phone={d.phone} reason="You're getting this because you asked etc. to charge your card automatically." />
     </EtcEmail>
   );

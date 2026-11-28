@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireOwner } from "@/server/auth";
 import { db } from "@/server/db";
+import { newCalendarKey } from "@/server/ical";
 
 const Person = z.object({
   name: z.string().trim().min(1, "Add a name").max(80), email: z.email("That email doesn't look right").trim().toLowerCase(),
@@ -19,6 +20,14 @@ function place(f: FormData, prefix: string, old?: Place): Place {
   const pin = z.object({ lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180) }).safeParse({ lat: f.get(`${prefix}lat`) || undefined, lng: f.get(`${prefix}lng`) || undefined });
   if (address && pin.success) return { address, ...pin.data };
   return address && old?.address === address ? old : { address, lat: null, lng: null };
+}
+
+/** New calendar feed link for one person: the old link stops working (a lost phone, someone who left). */
+export async function calendarReset(f: FormData) {
+  const user = await requireOwner();
+  await db.user.updateMany({ where: { id: String(f.get("userId") ?? ""), businessId: user.businessId }, data: { calendarKey: newCalendarKey() } });
+  revalidatePath("/settings/team");
+  redirect("/settings/team?saved=1#hours");
 }
 
 export async function teamSave(f: FormData) {

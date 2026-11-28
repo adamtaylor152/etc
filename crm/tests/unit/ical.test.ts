@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { feedPath, feedUser, toIcs } from "@/server/ical";
+import { feedPath, feedUser, newCalendarKey, toIcs } from "@/server/ical";
 
 describe("toIcs", () => {
   it("writes timed and all-day events with escaped text", () => {
@@ -17,12 +17,26 @@ describe("toIcs", () => {
 
 describe("feed links", () => {
   beforeAll(() => { process.env.MEDIA_SIGNING_SECRET = "test-secret-at-least-16"; });
-  it("accept their own signature and nothing else", () => {
-    const key = feedPath("user123").split("/").pop()!;
-    expect(feedUser(key)).toBe("user123");
-    expect(feedUser(`${key}.ics`)).toBe("user123");
-    expect(feedUser(key.replace("user123", "user999"))).toBeNull();
-    expect(feedUser("user123.")).toBeNull();
-    expect(feedUser("user123")).toBeNull();
+  const people = new Map([["user123", { id: "user123", calendarKey: null as string | null }], ["user999", { id: "user999", calendarKey: null }]]);
+  const load = async (id: string) => people.get(id) ?? null;
+  it("accept their own signature and nothing else", async () => {
+    const key = feedPath(people.get("user123")!).split("/").pop()!;
+    expect((await feedUser(key, load))?.id).toBe("user123");
+    expect((await feedUser(`${key}.ics`, load))?.id).toBe("user123");
+    expect(await feedUser(key.replace("user123", "user999"), load)).toBeNull();
+    expect(await feedUser("user123.", load)).toBeNull();
+    expect(await feedUser("user123", load)).toBeNull();
+    expect(await feedUser(key.replace("user123", "nobody"), load)).toBeNull();
+  });
+  it("resetting one person's calendar key kills their old link, and only theirs", async () => {
+    const u = people.get("user123")!, other = people.get("user999")!;
+    const oldKey = feedPath(u).split("/").pop()!, otherKey = feedPath(other).split("/").pop()!;
+    u.calendarKey = newCalendarKey();
+    const newKey = feedPath(u).split("/").pop()!;
+    expect(newKey).not.toBe(oldKey);
+    expect(await feedUser(oldKey, load)).toBeNull();
+    expect((await feedUser(newKey, load))?.id).toBe("user123");
+    expect((await feedUser(otherKey, load))?.id).toBe("user999");
+    expect(newCalendarKey()).not.toBe(u.calendarKey);
   });
 });

@@ -1,6 +1,6 @@
 // A person's schedule as an iCalendar feed (subscribe from Google / Apple / Outlook). One-way: read only.
 // The link is the secret: it carries a signature of the user id, so it can't be guessed and needs no sign-in.
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { configuredSecret } from "./secret";
 
 export type CalEvent = { uid: string; title: string; location?: string | null; notes?: string | null; date: string; start?: Date | null; end?: Date | null };
@@ -24,12 +24,19 @@ export function toIcs(name: string, events: CalEvent[], now = new Date()) {
   return [...lines, "END:VCALENDAR"].join("\r\n") + "\r\n";
 }
 
-const sig = (userId: string) => createHmac("sha256", configuredSecret() ?? "").update(`cal.${userId}`).digest("base64url").slice(0, 32);
-export const feedPath = (userId: string) => `/api/cal/${userId}.${sig(userId)}`;
-/** The user id a feed key is for, or null if the signature is wrong (or no signing secret is set). */
-export function feedUser(key: string) {
+type FeedOwner = { id: string; calendarKey: string | null };
+// The person's own calendarKey is signed too, so resetting it kills just their old link. Null (never reset) signs the
+// id alone, which keeps the links handed out before per-person keys existed working.
+const sig = (u: FeedOwner) => createHmac("sha256", configuredSecret() ?? "").update(u.calendarKey ? `cal.${u.id}.${u.calendarKey}` : `cal.${u.id}`).digest("base64url").slice(0, 32);
+export const feedPath = (u: FeedOwner) => `/api/cal/${u.id}.${sig(u)}`;
+/** A fresh per-person key (Settings › Team › Reset calendar link). */
+export const newCalendarKey = () => randomBytes(16).toString("base64url");
+/** The person a feed key is for (via `load`, which looks them up by id), or null if the signature is wrong or no signing secret is set. */
+export async function feedUser<U extends FeedOwner>(key: string, load: (id: string) => Promise<U | null>): Promise<U | null> {
   const [userId, s] = key.replace(/\.ics$/, "").split(".");
   if (!userId || !s || !configuredSecret()) return null;
-  const want = Buffer.from(sig(userId)), got = Buffer.from(s);
-  return want.length === got.length && timingSafeEqual(want, got) ? userId : null;
+  const u = await load(userId);
+  if (!u) return null;
+  const want = Buffer.from(sig(u)), got = Buffer.from(s);
+  return want.length === got.length && timingSafeEqual(want, got) ? u : null;
 }

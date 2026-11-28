@@ -1,5 +1,6 @@
 // Calendar feed for one person: their visits and tasks from a week back to 90 days ahead. No prices, no sign-in:
-// the signed link is the key (see src/server/ical.ts). Turning the person inactive turns the feed off.
+// the signed link is the key (see src/server/ical.ts). Turning the person inactive turns the feed off;
+// resetting their calendar link (Settings › Team) kills the old link only.
 import { addDays, dateOnly, todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
 import { feedUser, toIcs, type CalEvent } from "@/server/ical";
@@ -7,8 +8,7 @@ import { clientName } from "@/server/queries";
 import { personName } from "@/server/schedule";
 
 export async function GET(_req: Request, ctx: RouteContext<"/api/cal/[key]">) {
-  const userId = feedUser((await ctx.params).key);
-  const user = userId ? await db.user.findUnique({ where: { id: userId } }) : null;
+  const user = await feedUser((await ctx.params).key, (id) => db.user.findUnique({ where: { id } }));
   if (!user?.active) return new Response("Not found", { status: 404 });
   const today = todayLocal(), range = { gte: toDbDate(addDays(today, -7)), lte: toDbDate(addDays(today, 90)) };
   const [visits, tasks] = await Promise.all([

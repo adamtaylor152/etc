@@ -67,8 +67,14 @@ async function main() {
     update: {},
   });
 
-  for (const email of (process.env.OWNER_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)) {
-    await db.user.upsert({ where: { businessId_email: { businessId: biz.id, email } }, create: { businessId: biz.id, email, role: "OWNER" }, update: { active: true } });
+  // The seed runs on every container start: it adds missing owners but never undoes Settings › Team (someone turned off
+  // stays off). Only if no owner can sign in at all are the OWNER_EMAILS owners turned back on, so nobody is locked out.
+  const ownerEmails = (process.env.OWNER_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  for (const email of ownerEmails) {
+    await db.user.upsert({ where: { businessId_email: { businessId: biz.id, email } }, create: { businessId: biz.id, email, role: "OWNER" }, update: {} });
+  }
+  if (ownerEmails.length && !(await db.user.count({ where: { businessId: biz.id, role: "OWNER", active: true } }))) {
+    await db.user.updateMany({ where: { businessId: biz.id, email: { in: ownerEmails } }, data: { active: true, role: "OWNER" } });
   }
 
   for (const [i, [key, label, category, cents, extra]] of SERVICES.entries()) {
@@ -98,9 +104,10 @@ async function main() {
 
   const now = new Date();
   const startY = now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
-  const startsOn = new Date(`${startY}-10-01T00:00:00Z`);
-  if (!(await db.season.findFirst({ where: { businessId: biz.id, startsOn } }))) {
-    await db.season.create({ data: { businessId: biz.id, name: `Winter ${startY}–${String(startY + 1).slice(2)}`, startsOn, endsOn: new Date(`${startY + 1}-04-30T00:00:00Z`) } });
+  const startsOn = new Date(`${startY}-10-01T00:00:00Z`), endsOn = new Date(`${startY + 1}-04-30T00:00:00Z`);
+  // Any season overlapping this winter counts: the owner may have moved its start or end, and a second one would split it.
+  if (!(await db.season.findFirst({ where: { businessId: biz.id, startsOn: { lte: endsOn }, endsOn: { gte: startsOn } } }))) {
+    await db.season.create({ data: { businessId: biz.id, name: `Winter ${startY}–${String(startY + 1).slice(2)}`, startsOn, endsOn } });
   }
 
   console.log(`seeded ${biz.name}: ${SERVICES.length} services, ${gj.features.length} communities, service area ${SERVICE_AREA.length - missing.length}${missing.length ? ` (not found: ${missing.join(", ")})` : ""}`);

@@ -1,4 +1,6 @@
-// Open assessment times for etccrew.ca/book.html's time picker (cross-origin, read-only, cached a minute).
+// Open assessment times for etccrew.ca/book.html's time picker (cross-origin, read-only, cached a minute), and the
+// price-book prices its shovelling choices and estimate are shown with (cents; the same ones the booking estimate uses).
+import { bookingPrices } from "@/server/booking/create";
 import { publicTimes } from "@/server/booking/slots";
 import { businessId, db } from "@/server/db";
 import { getSettings } from "@/server/settings";
@@ -13,5 +15,5 @@ function cors(req: Request): Record<string, string> {
 
 export async function GET(req: Request) {
   const bid = await businessId();
-  return Response.json({ windows: withHints((await getSettings(db, bid)).arrivalWindows), days: await publicTimes(bid) }, { headers: { ...cors(req), "Cache-Control": "public, max-age=60" } });
+  return Response.json({ windows: withHints((await getSettings(db, bid)).arrivalWindows), days: await publicTimes(bid), prices: await bookingPrices(db, bid) }, { headers: { ...cors(req), "Cache-Control": "public, max-age=60" } });
 }

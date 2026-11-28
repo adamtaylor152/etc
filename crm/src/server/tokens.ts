@@ -1,8 +1,9 @@
 // Link tokens: 32 random bytes (base64url) in the link, only the sha256 in the DB.
 // Used for owner login, owner deep links from emails, and every customer-facing page (quote, invoice, upload, hub).
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { LinkToken, TokenPurpose } from "@/generated/prisma/client";
 import type { Db } from "./db";
+import { configuredSecret } from "./secret";
 
 export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 export const newRawToken = () => randomBytes(32).toString("base64url");
@@ -11,7 +12,9 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 export const TOKEN_RULES: Record<TokenPurpose, { ttlMs: number; maxUses: number | null }> = {
   LOGIN: { ttlMs: 20 * MINUTE, maxUses: 1 },
-  OWNER_DEEP_LINK: { ttlMs: 7 * DAY, maxUses: 10 },
+  // A sign-in link inside every owner notice: a forwarded email (or a proxy log of the URL) must not be a week of owner
+  // access. One tap signs in; an owner already signed in on that device goes straight there without using it up.
+  OWNER_DEEP_LINK: { ttlMs: DAY, maxUses: 1 },
   QUOTE: { ttlMs: 60 * DAY, maxUses: null },
   INVOICE: { ttlMs: 180 * DAY, maxUses: null },
   CLIENT_HUB: { ttlMs: 90 * DAY, maxUses: null },
@@ -33,10 +36,29 @@ export async function mintToken(db: Db, businessId: string, purpose: TokenPurpos
   return raw;
 }
 
+/** The raw child link for (parent, purpose, refs): an HMAC with the signing secret, so the database alone can't produce it. Pure, unit-tested. */
+export const childRaw = (secret: string, parentId: string, purpose: TokenPurpose, refs: Refs) =>
+  createHmac("sha256", secret).update(`link:${parentId}:${purpose}:${JSON.stringify(refs)}`).digest("base64url");
+
 /**
- * Daily sweep. Pages mint a fresh link on every view (only the hash is stored, so an old link can't be handed out
- * again), which leaves rows behind; one that expired more than a day ago can never work again and is deleted.
+ * A link a page hands out under the link it was opened with (the hub's quote, invoice and report links; a quote's
+ * deposit invoice). The same link on every view, so viewing writes one row per document the first time and nothing
+ * after, and it never outlives its parent. Only the hash is stored, as for every link. Without a signing secret
+ * (local development) it falls back to a fresh link per view.
  */
+export async function childToken(db: Db, parent: Pick<LinkToken, "id" | "businessId" | "expiresAt">, purpose: TokenPurpose, refs: Refs, now = new Date()) {
+  const secret = configuredSecret();
+  if (!secret) return mintToken(db, parent.businessId, purpose, refs, now);
+  const raw = childRaw(secret, parent.id, purpose, refs), tokenHash = sha256(raw);
+  const row = await db.linkToken.findUnique({ where: { tokenHash } });
+  if (row) return checkToken(row, [purpose], now) ? mintToken(db, parent.businessId, purpose, refs, now) : raw; // revoked or run out: a fresh one
+  const expiresAt = new Date(Math.min(now.getTime() + TOKEN_RULES[purpose].ttlMs, parent.expiresAt.getTime()));
+  // skipDuplicates: two views at once both find nothing and both insert; the second is a no-op.
+  await db.linkToken.createMany({ data: [{ businessId: parent.businessId, purpose, tokenHash, expiresAt, maxUses: TOKEN_RULES[purpose].maxUses, ...refs }], skipDuplicates: true });
+  return raw;
+}
+
+/** Daily sweep: a link that expired more than a day ago can never work again and is deleted. */
 export const sweepExpiredTokens = (db: Db, now = Date.now()) => db.linkToken.deleteMany({ where: { expiresAt: { lt: new Date(now - DAY) } } });
 
 export type TokenProblem = "missing" | "wrong_purpose" | "revoked" | "expired" | "used_up";
@@ -56,7 +78,7 @@ export function checkToken(row: Pick<LinkToken, "purpose" | "revokedAt" | "expir
 export async function peekToken(db: Db, raw: string, purposes: TokenPurpose[]) {
   const row = raw ? await db.linkToken.findUnique({ where: { tokenHash: sha256(raw) } }) : null;
   const problem = checkToken(row, purposes);
-  return problem ? { ok: false as const, problem } : { ok: true as const, token: row! };
+  return problem ? { ok: false as const, problem, row } : { ok: true as const, token: row! };
 }
 
 /** Use it (POST). The conditional update makes concurrent double-use safe for single-use tokens. */

@@ -1,7 +1,7 @@
 // Public booking endpoint for etccrew.ca/book.html (cross-origin). Same rules as the Python /api/bookings:
 // 16KB cap, honeypot, 5 bookings / 10 min / IP, identical validation and estimate.
 import { leadSourceFromUtm } from "@/server/clients";
-import { placeBooking } from "@/server/booking/create";
+import { bookingPrices, placeBooking } from "@/server/booking/create";
 import { recordReferral } from "@/server/ops/marketing";
 import { BookingError, bookingLabels, validate } from "@/server/booking/validate";
 import { todayLocal } from "@/server/dates";
@@ -36,19 +36,19 @@ export async function POST(req: Request) {
     return json(req, 400, { error: "bad request" });
   }
   if (data.website) return json(req, 201, { ok: true }); // honeypot humans never see; pretend it worked
-  if (await limited(clientIp(req))) return json(req, 429, { error: `Too many bookings from here. Please call ${env.phone}.` });
+  if (await limited(clientIp(req) ?? "unknown")) return json(req, 429, { error: `Too many bookings from here. Please call ${env.phone}.` });
 
   const bid = await businessId();
   let booking;
   try {
     // What can be booked is whatever the price book says is active + bookable.
     const services = await db.service.findMany({ where: { businessId: bid, active: true, bookable: true }, select: { name: true, bookingLabel: true } });
-    booking = validate(data, todayLocal(), bookingLabels(services));
+    booking = validate(data, todayLocal(), bookingLabels(services), await bookingPrices(db, bid));
   } catch (e) {
     if (e instanceof BookingError) return json(req, 400, { error: e.message.charAt(0).toUpperCase() + e.message.slice(1) + "." });
     throw e;
   }
-  const res = await placeBooking(booking, data.slot, { businessId: bid, source: "BOOKING_FORM", ip: clientIp(req), userAgent: req.headers.get("user-agent") ?? undefined, raw: data, leadSource: leadSourceFromUtm(data.utm) ?? (typeof data.ref === "string" && data.ref ? "Referral" : null) });
+  const res = await placeBooking(booking, data.slot, { businessId: bid, source: "BOOKING_FORM", ip: clientIp(req) ?? undefined, userAgent: req.headers.get("user-agent") ?? undefined, raw: data, leadSource: leadSourceFromUtm(data.utm) ?? (typeof data.ref === "string" && data.ref ? "Referral" : null) });
   if (!res) return json(req, 409, { error: "Sorry, that time just filled up. Please pick another.", slotTaken: true });
   // Consent, texts and referral credit only for a client this booking created: typing an existing client's email
   // must not opt them in to anything or earn a "new client" credit (they change those from their own client page).

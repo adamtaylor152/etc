@@ -126,13 +126,18 @@ async function invoiceData(invoiceId: string, businessId: string): Promise<Invoi
   };
 }
 
+/** Whether an email to `to` may carry the client's hub link: only when it goes to the client's own address. Pure, unit-tested. */
+export const hubLinkFor = (to: string, clientEmail: string) => !!clientEmail && to.trim().toLowerCase() === clientEmail.trim().toLowerCase();
+
 const autoPayFailed: Template<{ invoiceId: string; card: string; code: string; retryOn: string | null; needsAction: boolean }> = {
   subject: (p) => (p.needsAction ? "Please approve your etc. payment" : "We couldn't charge your card for your etc. invoice"),
   async render(p, ctx) {
     const d = await invoiceData(p.invoiceId, ctx.businessId);
-    const inv = await db.invoice.findUniqueOrThrow({ where: { id: p.invoiceId }, select: { clientId: true } });
-    const hub = await mintToken(db, ctx.businessId, "CLIENT_HUB", { clientId: inv.clientId });
-    return <AutoPayFailed d={d} card={p.card.replace(" •••• ", " ending ")} why={declineText(p.code)} retryOn={p.retryOn ? prettyDate(p.retryOn) : null} needsAction={p.needsAction} hubUrl={`${env.appUrl}/hub/${hub}`} />;
+    const inv = await db.invoice.findUniqueOrThrow({ where: { id: p.invoiceId }, select: { clientId: true, client: { select: { email: true } } } });
+    // The hub is the whole account (plan, card, orders): only the client's own address gets it. A billing contact (an
+    // accountant, a property manager) gets this invoice's page, which is in the email already.
+    const hub = hubLinkFor(ctx.to, inv.client.email) ? `${env.appUrl}/hub/${await mintToken(db, ctx.businessId, "CLIENT_HUB", { clientId: inv.clientId })}` : null;
+    return <AutoPayFailed d={d} card={p.card.replace(" •••• ", " ending ")} why={declineText(p.code)} retryOn={p.retryOn ? prettyDate(p.retryOn) : null} needsAction={p.needsAction} hubUrl={hub} />;
   },
 };
 

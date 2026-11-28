@@ -5,7 +5,6 @@ import { InvoicePay } from "@/components/invoice-pay";
 import { Done, Help, LinkProblem, PageTitle, Tap, textLink } from "@/components/public/kit";
 import { QuoteApprove } from "@/components/quote-approve";
 import { cad } from "@/server/money";
-import { mintToken } from "@/server/tokens";
 import { signedMediaPath } from "@/server/media";
 import { Badge, Card, inputCls, Notice } from "@/components/ui";
 import { dateOnly, prettyDate, todayLocal } from "@/server/dates";
@@ -13,7 +12,7 @@ import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { clientName } from "@/server/queries";
 import { quoteExpired, quoteOptions } from "@/server/status/quote";
-import { peekToken } from "@/server/tokens";
+import { childToken, peekToken } from "@/server/tokens";
 import { clientApprove, clientDecline, clientRequestChanges } from "./actions";
 import { prettyPhone } from "@/components/phone";
 
@@ -39,7 +38,7 @@ export default async function PublicQuote({ params, searchParams }: PageProps<"/
   const linePhotos = new Set((await db.attachment.findMany({ where: { id: { in: q.lineItems.flatMap((l) => l.photoId ?? []) }, businessId: q.businessId, mediaType: "IMAGE", deletedAt: null }, select: { id: true } })).map((a) => a.id));
   const biz = await db.business.findUniqueOrThrow({ where: { id: q.businessId } });
   const depositDue = deposit?.status === "AWAITING_PAYMENT" ? Math.max(0, deposit.totalCents - deposit.amountPaidCents) : 0;
-  const depositToken = deposit && depositDue > 0 ? await mintToken(db, q.businessId, "INVOICE", { invoiceId: deposit.id, clientId: q.clientId }) : null;
+  const depositToken = deposit && depositDue > 0 ? await childToken(db, t.token, "INVOICE", { invoiceId: deposit.id, clientId: q.clientId }) : null;
   const approved = q.status === "APPROVED" || q.status === "CONVERTED";
   const state = approved ? <Badge tone="green">Approved</Badge> : q.status === "DECLINED" ? <Badge tone="gray">Declined</Badge> : expired ? <Badge tone="red">Expired</Badge>
     : q.status === "CHANGES_REQUESTED" ? <Badge tone="amber">Being updated</Badge> : null;

@@ -137,7 +137,7 @@ describe("merging clients", () => {
       mintToken(db, bid, "INVOICE", { invoiceId: draft.id, clientId: dup.id }),
     ]);
     await mergeClients(owner, keep.id, dup.id);
-    expect(await peekToken(db, dupHub, ["CLIENT_HUB"])).toEqual({ ok: false, problem: "revoked" });
+    expect(await peekToken(db, dupHub, ["CLIENT_HUB"])).toMatchObject({ ok: false, problem: "revoked" });
     expect(await db.linkToken.count({ where: { clientId: keep.id, purpose: "CLIENT_HUB" } })).toBe(1); // only the one they were sent themselves
     expect((await peekToken(db, keepHub, ["CLIENT_HUB"])).ok).toBe(true);
     // A link to one document still opens that document (now the kept client's).

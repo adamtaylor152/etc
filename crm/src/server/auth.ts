@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { db } from "./db";
 import { env } from "./env";
+import { clientIp } from "./http";
 import { safePath } from "./safe-path";
 import { newRawToken, sha256 } from "./tokens";
 
@@ -20,7 +21,7 @@ export async function createSession(userId: string, businessId: string) {
   await db.session.create({
     data: {
       id: sha256(raw), userId, businessId, expiresAt: new Date(Date.now() + SESSION_DAYS * DAY),
-      userAgent: h.get("user-agent")?.slice(0, 300), ip: h.get("cf-connecting-ip") ?? h.get("x-forwarded-for")?.split(",").pop()?.trim(),
+      userAgent: h.get("user-agent")?.slice(0, 300), ip: clientIp(h),
     },
   });
   await db.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
