@@ -17,7 +17,7 @@ import { REFUND_KEPT_LINE, TERMS_LABEL, invoiceView } from "@/server/billing/inv
 import { refundToSettle } from "@/server/ops/invoices";
 import { MAX_ATTEMPTS, autoPayPending, cardLabel } from "@/server/billing/autopay";
 import { declineWords } from "@/server/billing/decline-words";
-import { dateOnly, prettyDate, prettyDateTime, todayLocal } from "@/server/dates";
+import { dateLabel, dateOnly, paidWhen, prettyDateTime, todayLocal } from "@/server/dates";
 import { business, businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
 import { clientName } from "@/server/queries";
@@ -97,7 +97,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
       view === "PAID" ? { label: "Balance", cents: balance, kind: "strong" as const, tone: "good" as const, note: "paid" }
         : view === "PAST_DUE" ? { label: "Balance", cents: balance, kind: "strong" as const, tone: "bad" as const, note: "past due" }
         : view === "BAD_DEBT" ? { label: "Balance", cents: balance, kind: "strong" as const, tone: "muted" as const, note: "written off" }
-        : { label: "Balance", cents: balance, kind: "strong" as const, note: due ? `due ${prettyDate(due)}` : undefined },
+        : { label: "Balance", cents: balance, kind: "strong" as const, note: due ? `due ${dateLabel(due)}` : undefined },
     ]),
   ];
 
@@ -109,7 +109,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
             <Card title="Auto-pay" actions={<Badge tone={AUTOPAY_STATE[autoState][1]}>{AUTOPAY_STATE[autoState][0]}</Badge>} className={autoFailed ? "border-red-200" : autoTrouble ? "border-amber-300" : ""}>
               <p className={`max-w-[70ch] text-sm ${autoFailed ? "font-medium text-red-900" : "text-ink-soft"}`}>{AUTOPAY_NOTE[autoState]}</p>
               {autoPayPending(inv.autoPayState) && inv.autoPayOn && (
-                <p className="mt-2 text-sm font-medium tabular-nums">{inv.autoPayState === "RETRYING" ? "Next try" : `${cardLabel(inv.client) ?? "The card"} is charged ${cad(balance)}`} on {prettyDate(dateOnly(inv.autoPayOn))}.</p>
+                <p className="mt-2 text-sm font-medium tabular-nums">{inv.autoPayState === "RETRYING" ? "Next try" : `${cardLabel(inv.client) ?? "The card"} is charged ${cad(balance)}`} on {dateLabel(dateOnly(inv.autoPayOn))}.</p>
               )}
               {attempts.length > 0 && (
                 <ul className="mt-3 divide-y divide-line-soft border-t border-line-soft text-sm">
@@ -145,11 +145,11 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
         sub={<>
           <Link className="font-semibold text-blue hover:text-blue-deep" href={`/clients/${inv.clientId}`}>{clientName(inv.client)}</Link>{inv.subject && <> · {inv.subject}</>}
           <span className="mt-0.5 block tabular-nums">
-            {view === "PAID" ? <span className="font-medium text-emerald-700">Paid{inv.paidAt ? ` ${prettyDate(dateOnly(inv.paidAt))}` : ""}</span>
-              : view === "PAST_DUE" ? <span className="font-medium text-red-700">Past due: {cad(balance)} was due {prettyDate(due)}</span>
+            {view === "PAID" ? <span className="font-medium text-emerald-700">Paid{inv.paidAt ? ` ${dateLabel(dateOnly(inv.paidAt))}` : ""}</span>
+              : view === "PAST_DUE" ? <span className="font-medium text-red-700">Past due: {cad(balance)} was due {dateLabel(due)}</span>
               : view === "VOID" ? (inv.voidReason ? `Voided: ${inv.voidReason}` : null)
               : view === "BAD_DEBT" ? `${cad(balance)} written off as bad debt`
-              : due ? <>{cad(balance)} due {prettyDate(due)}</>
+              : due ? <>{cad(balance)} due {dateLabel(due)}</>
               : "Not sent yet"}
           </span>
         </>}
@@ -181,9 +181,9 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
                     <td className="py-2.5">
                       <span className="font-medium">{l.name}</span>{Number(l.quantity) !== 1 && <span className="tabular-nums text-ink-soft"> × {Number(l.quantity)} @ {cad(l.unitPriceCents)}</span>}
                       {l.description && <span className="block max-w-[60ch] text-xs text-ink-soft">{l.description}</span>}
-                      {l.serviceDate && <span className="block text-xs tabular-nums text-ink-soft sm:hidden">{prettyDate(dateOnly(l.serviceDate))}</span>}
+                      {l.serviceDate && <span className="block text-xs tabular-nums text-ink-soft sm:hidden">{dateLabel(dateOnly(l.serviceDate))}</span>}
                     </td>
-                    {dated && <td className="hidden whitespace-nowrap py-2.5 pl-3 tabular-nums text-ink-soft sm:table-cell">{prettyDate(dateOnly(l.serviceDate))}</td>}
+                    {dated && <td className="hidden whitespace-nowrap py-2.5 pl-3 tabular-nums text-ink-soft sm:table-cell">{dateLabel(dateOnly(l.serviceDate))}</td>}
                     <td className="py-2.5 pl-3 text-right"><Amount cents={l.totalCents} className="font-medium" /></td>
                   </tr>
                 ))}
@@ -231,7 +231,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <span className="font-medium">{METHOD[p.method]}</span>{p.reference && <span className="text-ink-soft"> · {p.reference}</span>}
-                          <span className="block text-xs tabular-nums text-ink-soft">{prettyDateTime(p.receivedAt)}</span>
+                          <span className="block text-xs tabular-nums text-ink-soft">{paidWhen(p.receivedAt)}</span>
                         </div>
                         <div className="text-right">
                           <Amount cents={p.amountCents} className="font-semibold" />
@@ -284,8 +284,8 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
 
           <Card title="Details">
             <Dl rows={[
-              ["Issued", inv.issuedOn ? prettyDate(dateOnly(inv.issuedOn)) : "Not sent yet"],
-              ["Due", inv.dueOn ? prettyDate(dateOnly(inv.dueOn)) : null],
+              ["Issued", inv.issuedOn ? dateLabel(dateOnly(inv.issuedOn)) : "Not sent yet"],
+              ["Due", inv.dueOn ? dateLabel(dateOnly(inv.dueOn)) : null],
               ["Payment terms", TERMS_LABEL[inv.paymentTerms]],
               ["e-Transfer code", inv.etransferRef],
               ["Job", inv.job ? <Link className="text-blue hover:text-blue-deep" href={`/jobs/${inv.job.id}`}>#{inv.job.number} {inv.job.title}</Link> : null],

@@ -42,7 +42,7 @@ export default async function EditJob({ params, searchParams }: PageProps<"/jobs
     </div>
   );
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="max-w-2xl">
       <DetailHeader back={{ href: `/jobs/${job.id}`, label: `Job #${job.number}` }} title={`Edit job #${job.number}`}
         sub={<>For <Link className="font-semibold text-blue hover:text-blue-deep" href={`/clients/${job.clientId}`}>{clientName(job.client)}</Link></>} />
       <Flash error={sp.error} />

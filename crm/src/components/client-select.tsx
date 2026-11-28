@@ -2,10 +2,11 @@
 // Pick a client inside a form by typing: asks the server as you go, so it works the same with 50 clients or 50,000
 // (a <select> of everyone had to stop somewhere). Posts the chosen id as a hidden field.
 import { useEffect, useState } from "react";
+import { inputCls } from "./ui";
 
 type Pick = { id: string; name: string };
 
-export function ClientSelect({ name = "clientId", initial, required, none = "No client" }: { name?: string; initial?: Pick | null; required?: boolean; none?: string }) {
+export function ClientSelect({ name = "clientId", initial, required }: { name?: string; initial?: Pick | null; required?: boolean }) {
   const [picked, setPicked] = useState<Pick | null>(initial ?? null);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ id: string; title: string; sub: string }[] | null>(null);
@@ -20,12 +21,11 @@ export function ClientSelect({ name = "clientId", initial, required, none = "No 
     return () => { clearTimeout(t); stop.abort(); };
   }, [q]);
 
-  const box = "min-h-10 w-full rounded-lg border border-line bg-white px-3";
   if (picked) return (
-    <div className={`${box} flex items-center justify-between gap-2`}>
+    <div className={`${inputCls} flex items-center justify-between gap-2`}>
       <input type="hidden" name={name} value={picked.id} />
       <span className="truncate">{picked.name}</span>
-      <button type="button" onClick={() => { setPicked(null); setQ(""); setHits(null); }} className="shrink-0 text-sm font-semibold text-blue">Change</button>
+      <button type="button" onClick={() => { setPicked(null); setQ(""); setHits(null); }} className="-my-2 shrink-0 text-sm font-semibold text-blue">Change</button>
     </div>
   );
   return (
@@ -33,7 +33,7 @@ export function ClientSelect({ name = "clientId", initial, required, none = "No 
       {/* Nothing chosen posts an empty id; `required` holds the form back until someone is picked. */}
       {required ? <input name={name} value="" onChange={() => {}} required tabIndex={-1} aria-hidden className="sr-only" /> : <input type="hidden" name={name} value="" />}
       <input type="search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
-        placeholder={`${none}: type a name, phone or email to choose one`} aria-label="Find a client" autoComplete="off" className={box} />
+        placeholder="Search clients" aria-label="Find a client" autoComplete="off" className={inputCls} />
       {q.trim() && hits && (
         <ul className="mt-1 max-h-64 overflow-y-auto rounded-lg border border-line bg-white text-sm">
           {hits.map((h) => (

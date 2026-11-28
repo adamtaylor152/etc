@@ -4,7 +4,7 @@ import { Download } from "lucide-react";
 import { Amount } from "@/components/billing/money";
 import { Pager, pageOf } from "@/components/list-page";
 import { ButtonLink, Card, Empty, PageHeader, Stat, btn } from "@/components/ui";
-import { fromLocalInput, prettyDateTime, todayLocal } from "@/server/dates";
+import { fromLocalInput, paidWhen, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
 import { clientName } from "@/server/queries";
@@ -34,7 +34,7 @@ export default async function Payments({ searchParams }: PageProps<"/payments">)
         </>} />
       {toMatch > 0 && (
         <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          <p><span className="font-semibold">{toMatch} e-Transfer{toMatch === 1 ? "" : "s"} to match.</span> Money arrived that we couldn&apos;t tie to an invoice automatically.</p>
+          <p><span className="font-semibold">{toMatch.toLocaleString("en-CA")} e-Transfer{toMatch === 1 ? "" : "s"} to match.</span> Money arrived that we couldn&apos;t tie to an invoice automatically.</p>
           <ButtonLink href="/payments/unmatched" variant="primary">Match payments</ButtonLink>
         </div>
       )}
@@ -62,12 +62,12 @@ export default async function Payments({ searchParams }: PageProps<"/payments">)
                 <tr key={p.id} className="relative align-top hover:bg-tint">
                   <td className="px-4 py-3">
                     <Link href={`/invoices/${p.invoiceId}`} className="font-semibold after:absolute after:inset-0">{clientName(p.client)}</Link>
-                    <span className="block text-xs tabular-nums text-ink-soft sm:hidden">Invoice #{p.invoice.number} · {METHOD[p.method]} · {prettyDateTime(p.receivedAt)}</span>
+                    <span className="block text-xs tabular-nums text-ink-soft sm:hidden">Invoice #{p.invoice.number} · {METHOD[p.method]} · {paidWhen(p.receivedAt)}</span>
                     <span className="hidden text-xs text-ink-soft sm:block md:hidden">{METHOD[p.method]}</span>
                   </td>
                   <td className="hidden whitespace-nowrap px-4 py-3 tabular-nums sm:table-cell">#{p.invoice.number}</td>
                   <td className="hidden whitespace-nowrap px-4 py-3 md:table-cell">{METHOD[p.method]}</td>
-                  <td className="hidden whitespace-nowrap px-4 py-3 tabular-nums text-ink-soft sm:table-cell">{prettyDateTime(p.receivedAt)}</td>
+                  <td className="hidden whitespace-nowrap px-4 py-3 tabular-nums text-ink-soft sm:table-cell">{paidWhen(p.receivedAt)}</td>
                   <td className="px-4 py-3 text-right">
                     <Amount cents={p.amountCents} className="font-semibold" />
                     {p.tipCents ? <span className="block whitespace-nowrap text-xs tabular-nums text-ink-soft">plus {cad(p.tipCents)} tip</span> : null}

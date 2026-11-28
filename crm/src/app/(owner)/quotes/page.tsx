@@ -2,7 +2,7 @@ import { requireOwner } from "@/server/auth";
 import type { Prisma, QuoteStatus } from "@/generated/prisma/client";
 import { ListPage, listHref, pageOf } from "@/components/list-page";
 import { QUOTE } from "@/components/status";
-import { Badge } from "@/components/ui";
+import { Badge, figure } from "@/components/ui";
 import { dateOnly, localDayStart, addDays, prettyDate, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
@@ -46,8 +46,8 @@ export default async function Quotes({ searchParams }: PageProps<"/quotes">) {
       overview={STATUSES.slice(0, 5).map((s) => ({ label: QUOTE[s][0], count: counts.find((c) => c.status === s)?._count._all ?? 0, dot: DOT[s], active: status === s, href: listHref("/quotes", params, { status: s }) }))}
       metrics={[
         { label: "Conversion rate", value: sent._count._all ? `${Math.round((won._count._all / sent._count._all) * 100)}%` : "—", sub: "of quotes sent in the past 30 days" },
-        { label: "Sent", value: cad(sent._sum.totalCents ?? 0), sub: `${sent._count._all} quotes · past 30 days` },
-        { label: "Converted", value: cad(won._sum.totalCents ?? 0), sub: `${won._count._all} quotes · past 30 days` },
+        { label: "Sent", value: cad(sent._sum.totalCents ?? 0), sub: `${figure(sent._count._all)} quotes · past 30 days` },
+        { label: "Converted", value: cad(won._sum.totalCents ?? 0), sub: `${figure(won._count._all)} quotes · past 30 days` },
       ]}
       filters={[{ name: "status", label: "Status", value: status ?? "", options: [{ value: "", label: "All active" }, ...STATUSES.map((s) => ({ value: s, label: QUOTE[s][0] }))] }]}
       columns={[{ key: "client", label: "Client", sortable: true }, { key: "number", label: "Quote", sortable: true }, { key: "property", label: "Property", className: "hidden md:table-cell" }, { key: "created", label: "Created", sortable: true, align: "right", className: "hidden sm:table-cell" }, { key: "status", label: "Status", sortable: true }, { key: "total", label: "Total", sortable: true, align: "right" }]}

@@ -7,7 +7,7 @@ import { Done, Help, LinkProblem, PageTitle, Tap, TotalRow, cta, textLink } from
 import { Card, inputCls, Notice } from "@/components/ui";
 import { InvoiceBadge } from "@/components/status";
 import { invoiceView } from "@/server/billing/invoice";
-import { dateOnly, prettyDate, todayLocal } from "@/server/dates";
+import { dateLabel, dateOnly, todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { cad } from "@/server/money";
@@ -47,7 +47,7 @@ export default async function PublicInvoice({ params, searchParams }: PageProps<
       {sp.paid && balance > 0 && <div className="no-print"><Notice tone="good">Thanks. Your payment is processing; a receipt is on its way by email.</Notice></div>}
       {sp.error && <div className="no-print"><Notice tone="bad">{String(sp.error)}</Notice></div>}
       <PageTitle eyebrow={`Invoice #${inv.number}`} aside={<InvoiceBadge s={view} />} title={inv.subject}
-        sub={<>For {clientName(inv.client)} · issued {prettyDate(dateOnly(inv.issuedOn))}{!owing && <> · due {prettyDate(dateOnly(inv.dueOn))}</>}</>} />
+        sub={<>For {clientName(inv.client)} · issued {dateLabel(dateOnly(inv.issuedOn))}{!owing && <> · due {dateLabel(dateOnly(inv.dueOn))}</>}</>} />
       <div className="grid gap-5">
         {owing ? (
           <Card>
@@ -56,7 +56,7 @@ export default async function PublicInvoice({ params, searchParams }: PageProps<
                 <p className="text-sm font-medium text-ink-soft">Amount due</p>
                 <p className="mt-1 font-display text-[2.5rem] font-semibold leading-none tabular-nums">{cad(balance)}</p>
               </div>
-              <p className={`font-medium tabular-nums ${view === "PAST_DUE" ? "text-red-700" : "text-ink-soft"}`}>{view === "PAST_DUE" ? "Was due" : "Due"} {prettyDate(dateOnly(inv.dueOn))}</p>
+              <p className={`font-medium tabular-nums ${view === "PAST_DUE" ? "text-red-700" : "text-ink-soft"}`}>{view === "PAST_DUE" ? "Was due" : "Due"} {dateLabel(dateOnly(inv.dueOn))}</p>
             </div>
             {inv.amountPaidCents > 0 && <p className="mt-3 text-sm text-ink-soft tabular-nums">{cad(inv.amountPaidCents)} of {cad(inv.totalCents)} already paid. Thank you.</p>}
             <a href="#pay" className={cta("primary", "no-print mt-4")}>How to pay</a>
@@ -68,7 +68,7 @@ export default async function PublicInvoice({ params, searchParams }: PageProps<
           </Done>
         ) : null}
         {owing && autoPayPending(inv.autoPayState) && inv.autoPayOn && card && (
-          <div className="no-print [&>p]:mb-0"><Notice><b className="font-semibold">{inv.autoPayState === "RETRYING" ? `The last charge to your ${card} didn't go through. We'll try again on` : `We'll charge your ${card} on`} {prettyDate(dateOnly(inv.autoPayOn))}.</b> {inv.autoPayState === "SCHEDULED" && "There's nothing you need to do. "}If you&apos;d rather pay another way, do it below before then and the card isn&apos;t charged.</Notice></div>
+          <div className="no-print [&>p]:mb-0"><Notice><b className="font-semibold">{inv.autoPayState === "RETRYING" ? `The last charge to your ${card} didn't go through. We'll try again on` : `We'll charge your ${card} on`} {dateLabel(dateOnly(inv.autoPayOn))}.</b> {inv.autoPayState === "SCHEDULED" && "There's nothing you need to do. "}If you&apos;d rather pay another way, do it below before then and the card isn&apos;t charged.</Notice></div>
         )}
         <Card title="What this is for">
           <ul className="divide-y divide-line-soft border-t border-line-soft">
@@ -77,7 +77,7 @@ export default async function PublicInvoice({ params, searchParams }: PageProps<
                 <span className="min-w-0">
                   <span className="font-medium">{l.name}{Number(l.quantity) !== 1 && <span className="font-normal text-ink-soft tabular-nums"> × {Number(l.quantity)}</span>}</span>
                   {l.description && <span className="block text-sm text-ink-soft">{l.description}</span>}
-                  <span className="block text-sm text-ink-soft tabular-nums">{prettyDate(dateOnly(l.serviceDate))}</span>
+                  <span className="block text-sm text-ink-soft tabular-nums">{dateLabel(dateOnly(l.serviceDate))}</span>
                 </span>
                 <span className="shrink-0 font-semibold tabular-nums">{cad(l.totalCents)}</span>
               </li>

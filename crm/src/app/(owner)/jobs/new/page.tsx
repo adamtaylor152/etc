@@ -5,7 +5,8 @@ import { requireOwner } from "@/server/auth";
 import { WindowChips } from "@/components/window-chips";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Button, ButtonLink, Card, Field, Input, PageHeader, Tabs, Textarea, inputCls } from "@/components/ui";
+import { Button, ButtonLink, Card, Field, Input, Tabs, Textarea, inputCls } from "@/components/ui";
+import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
 import { businessId, db } from "@/server/db";
 import { clientName } from "@/server/queries";
@@ -80,8 +81,8 @@ export default async function NewJob({ searchParams }: PageProps<"/jobs/new">) {
   const tabs = [["", "One-off"], ["recurring", "Recurring"], ["plan", "Every snowfall"]].map(([k, label]) => ({ href: `/jobs/new?client=${client.id}${k ? `&kind=${k}` : ""}`, label }));
   const cancel = <ButtonLink href={`/clients/${client.id}`}>Cancel</ButtonLink>;
   return (
-    <div className="mx-auto max-w-2xl">
-      <PageHeader title={plan ? "New every-snowfall plan" : recurring ? "New recurring job" : "New job"} sub={<>For <Link className="font-semibold text-blue hover:text-blue-deep" href={`/clients/${client.id}`}>{clientName(client)}</Link> · <Link className="font-semibold text-blue hover:text-blue-deep" href={from ? `/jobs/new?from=${from.id}` : "/jobs/new"}>Change client</Link>{from && <> · same as job #{from.number} ({from.title})</>}</>} />
+    <div className="max-w-2xl">
+      <DetailHeader back={request ? { href: `/requests/${request.id}`, label: `Request #${request.number}` } : from ? { href: `/jobs/${from.id}`, label: `Job #${from.number}` } : { href: `/clients/${client.id}`, label: clientName(client) }} title={plan ? "New every-snowfall plan" : recurring ? "New recurring job" : "New job"} sub={<>For <Link className="font-semibold text-blue hover:text-blue-deep" href={`/clients/${client.id}`}>{clientName(client)}</Link> · <Link className="font-semibold text-blue hover:text-blue-deep" href={from ? `/jobs/new?from=${from.id}` : "/jobs/new"}>Change client</Link>{from && <> · same as job #{from.number} ({from.title})</>}</>} />
       <Tabs items={tabs} active={plan ? "Every snowfall" : recurring ? "Recurring" : "One-off"} />
       <Flash error={s("error") || undefined} />
       {plan ? (

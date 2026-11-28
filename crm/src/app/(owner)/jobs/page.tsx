@@ -2,6 +2,7 @@ import { requireOwner } from "@/server/auth";
 import type { JobKind } from "@/generated/prisma/client";
 import { ListPage, listHref, pageOf, sortRows } from "@/components/list-page";
 import { JobBadge } from "@/components/status";
+import { figure } from "@/components/ui";
 import { addDays, dateOnly, prettyDate, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { clientName, inOrder, jobStatuses, jobsWithStatus, nameHas, numberIs, textHas, words } from "@/server/queries";
@@ -55,7 +56,7 @@ export default async function Jobs({ searchParams }: PageProps<"/jobs">) {
       metrics={[
         { label: "Visits in the next 30 days", value: all.reduce((n, j) => n + j.visits.filter((v) => { const d = v.scheduledDate; return d && d >= today && d <= in30 && v.state === "SCHEDULED"; }).length, 0), sub: `through ${prettyDate(in30)}` },
         { label: "Requires invoicing", value: count("REQUIRES_INVOICING"), sub: "jobs with unbilled work", href: "/billing" },
-        { label: "Snow plans", value: all.filter((j) => j.kind === "SNOW_PLAN" && j.status !== "ARCHIVED").length, sub: `${count("PAUSED")} paused`, href: listHref("/jobs", {}, { kind: "SNOW_PLAN" }) },
+        { label: "Snow plans", value: all.filter((j) => j.kind === "SNOW_PLAN" && j.status !== "ARCHIVED").length, sub: `${figure(count("PAUSED"))} paused`, href: listHref("/jobs", {}, { kind: "SNOW_PLAN" }) },
       ]}
       filters={[
         { name: "status", label: "Status", value: status === "open" ? "" : status, options: [{ value: "", label: "All open" }, ...STATUSES.map((s) => ({ value: s, label: JOB_STATUS_LABEL[s] })), { value: "all", label: "Everything" }] },
