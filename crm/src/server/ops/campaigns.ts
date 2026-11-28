@@ -109,6 +109,33 @@ export async function audienceClients(businessId: string, a: Audience, channel: 
   });
 }
 
+// ---------- drafts (the web's campaign editor and the phone app) ----------
+/** A new email starts with a greeting, an empty text block and a booking button, as on the web; a text starts empty. */
+export const starterBlocks = (): Block[] => [{ type: "heading", text: "Hi {{first_name}}!", url: "" }, { type: "text", text: "", url: "" }, { type: "button", text: "Book now", url: `${env.siteUrl}/book.html` }];
+
+/** A draft campaign (nothing is sent until sendCampaign). `blocks` defaults to starterBlocks() for an email. */
+export async function createCampaign(user: Actor, input: { name?: string; channel: "EMAIL" | "SMS"; blocks?: Block[] }) {
+  return db.campaign.create({ data: {
+    businessId: user.businessId, name: input.name?.trim().slice(0, 120) || "New campaign", channel: input.channel, createdById: user.id,
+    blocks: (input.blocks ?? starterBlocks()) as Prisma.InputJsonValue,
+  } });
+}
+
+export type CampaignDraftInput = { name?: string; subject?: string; smsBody?: string; blocks?: Block[]; audience?: Audience };
+/** Save a draft's content and audience; a field left out keeps its value, a blank one is cleared (the name falls back). Only drafts change. */
+export async function saveCampaignDraft(user: Actor, campaignId: string, input: CampaignDraftInput) {
+  const c = await db.campaign.findFirst({ where: { id: campaignId, businessId: user.businessId, automation: null } });
+  if (!c) throw new TransitionError("That campaign is gone");
+  if (c.status !== "DRAFT") throw new TransitionError("This campaign is no longer a draft, so it can't be changed. Duplicate it to send something like it again.");
+  return db.campaign.update({ where: { id: c.id }, data: {
+    ...(input.name !== undefined ? { name: input.name.trim().slice(0, 120) || c.name } : {}),
+    ...(input.subject !== undefined ? { subject: input.subject.slice(0, 200) || null } : {}),
+    ...(input.smsBody !== undefined ? { smsBody: input.smsBody.slice(0, 600) || null } : {}),
+    ...(input.blocks ? { blocks: z.array(Block).max(30).parse(input.blocks) as Prisma.InputJsonValue } : {}),
+    ...(input.audience ? { audience: Audience.parse(input.audience) as Prisma.InputJsonValue } : {}),
+  } });
+}
+
 // ---------- sending ----------
 export const CAMPAIGN_EMAILS_PER_DAY = Number(process.env.CAMPAIGN_EMAILS_PER_DAY ?? 200); // leaves room under Brevo's 300/day
 

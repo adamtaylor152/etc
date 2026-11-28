@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-img-element -- private line photos, our own variants */
+import { KeepForm } from "@/components/keep-form";
 import { requireOwner } from "@/server/auth";
 import { depositCents } from "@/server/billing/invoice";
 import { SignatureCard } from "@/components/signatures";
@@ -9,7 +10,7 @@ import { QUOTE } from "@/components/status";
 import { Gallery } from "@/components/gallery";
 import { QuoteLinesEditor } from "@/components/quote-lines";
 import { RecordPanel } from "@/components/record-panel";
-import { Badge, Button, Card, Dl, Field, Input, Notice, Textarea, btn, inputCls } from "@/components/ui";
+import { Badge, Button, Card, Dl, Field, Input, Notice, Textarea, btn, inputCls, FormActions } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
 import { Menu, type MenuItem } from "@/components/menu";
 import { Archive, Copy, Download, Eye } from "lucide-react";
@@ -36,9 +37,10 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
   const biz = await business();
   const q = await db.quote.findFirst({ where: { id, businessId: bid }, include: { client: true, property: true, request: true, lineItems: { orderBy: { sortOrder: "asc" } } } });
   if (!q) notFound();
-  const [services, photos] = await Promise.all([
+  const [services, photos, signatures] = await Promise.all([
     db.service.findMany({ where: { businessId: bid, active: true }, orderBy: { sortOrder: "asc" } }),
     db.attachment.findMany({ where: { businessId: bid, deletedAt: null, OR: [{ quoteId: id }, ...(q.requestId ? [{ requestId: q.requestId }] : [])] }, orderBy: { createdAt: "asc" } }),
+    db.signature.findMany({ where: { quoteId: id }, select: { attachmentId: true } }),
   ]);
   const editable = quoteEditable(q.status);
   // Option sets: the common lines first, then each option with its own lines and what the client would pay for it.
@@ -46,7 +48,8 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
   const chosen = options.find((o) => o.key === q.chosenOption);
   const valued = options.find((o) => o.key === valuedOption(options, q.lineItems, q, q.chosenOption));
   const groups = [{ option: null, lines: q.lineItems.filter((l) => !l.optionKey) }, ...options.map((o) => ({ option: o, lines: q.lineItems.filter((l) => l.optionKey === o.key) }))];
-  const linePhotos = new Set(q.lineItems.flatMap((l) => l.photoId ?? []));
+  // Shown elsewhere on this page: a line's own photo, and drawn signatures (the Signatures card).
+  const elsewhere = new Set([...q.lineItems.flatMap((l) => l.photoId ?? []), ...signatures.map((s) => s.attachmentId)]);
   const shown = new Set(photos.map((p) => p.id)); // not deleted
   const deposit = await db.invoice.findFirst({ where: { kind: "DEPOSIT", quoteId: q.id } });
   const here = `/quotes/${id}`;
@@ -74,7 +77,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
       {q.taxCents > 0 && <div className="flex justify-between gap-4"><dt className="text-ink-soft">{biz.taxName}{biz.pricesIncludeTax ? " (included)" : ""}</dt><dd>{cad(q.taxCents)}</dd></div>}
       <div className="flex items-baseline justify-between gap-4 border-t border-navy pt-2"><dt className="font-semibold">Total{editable && <span className="font-normal text-ink-soft"> as last saved</span>}</dt><dd className="font-display text-xl font-semibold">{cad(q.totalCents)}</dd></div>
       {dep > 0 && <div className="flex justify-between gap-4 text-ink-soft"><dt>Deposit{q.depositRequired && " (required)"}</dt><dd>{cad(dep)}</dd></div>}
-      {valued && !chosen && <p className="text-right text-xs text-ink-soft">Valued at &quot;{valued.name}&quot; until the client chooses an option.</p>}
+      {valued && !chosen && <p className="text-right text-xs text-ink-soft">Valued at “{valued.name}” until the client chooses an option.</p>}
     </dl>
   );
   return (
@@ -89,8 +92,8 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
           {!editable && (q.status === "AWAITING_RESPONSE") && <form action={quoteSend}>{hidden}<Button variant="secondary">Resend</Button></form>}
           {q.status === "AWAITING_RESPONSE" && textable && <form action={quoteSend}>{hidden}<input type="hidden" name="via" value="SMS" /><Button variant="secondary">Send by text</Button></form>}
           {awaiting && (
-            <form action={quoteMarkApproved} className="flex gap-2">{hidden}
-              {options.length > 0 && <select name="option" required defaultValue="" aria-label="Option the client chose" className={`${inputCls} max-w-44`}><option value="" disabled>Client chose…</option>{options.map((o) => <option key={o.key} value={o.key}>{o.name}</option>)}</select>}
+            <form action={quoteMarkApproved} className={`flex gap-2 ${options.length ? "max-sm:order-first max-sm:w-full" : ""}`}>{hidden}
+              {options.length > 0 && <select name="option" required defaultValue="" aria-label="Option the client chose" className={`${inputCls} min-w-0 sm:max-w-44`}><option value="" disabled>Client chose…</option>{options.map((o) => <option key={o.key} value={o.key}>{o.name}</option>)}</select>}
               <Button variant={editable ? "secondary" : "primary"} className="shrink-0 whitespace-nowrap">Mark approved</Button>
             </form>
           )}
@@ -130,10 +133,10 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
           )}
           {editable ? (
             <Card title="Edit quote">
-              <form action={quoteUpdate} className="space-y-5">
+              <KeepForm action={quoteUpdate} className="space-y-5">
                 {hidden}
                 <Field label="Title"><Input name="title" defaultValue={q.title ?? ""} required /></Field>
-                <QuoteLinesEditor quoteId={q.id} options={options} lines={q.lineItems.map((l) => ({ ...l, quantity: Number(l.quantity), photoId: l.photoId && shown.has(l.photoId) ? l.photoId : null }))} services={services.map((s) => ({ name: s.name, description: s.description, unitPriceCents: s.unitPriceCents }))} />
+                <QuoteLinesEditor key={q.lineItems.map((l) => l.id).join()} quoteId={q.id} options={options} lines={q.lineItems.map((l) => ({ ...l, quantity: Number(l.quantity), photoId: l.photoId && shown.has(l.photoId) ? l.photoId : null }))} services={services.map((s) => ({ id: s.id, name: s.name, description: s.description, unitPriceCents: s.unitPriceCents }))} />
                 <section aria-labelledby="terms-h" className="border-t border-line-soft pt-5">
                   <h3 id="terms-h" className="mb-3 text-sm font-semibold">Discount, deposit and expiry</h3>
                   <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
@@ -159,12 +162,12 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
                   </div>
                 </section>
                 <Field label="Message to the client"><Textarea name="message" rows={3} defaultValue={q.message ?? ""} /></Field>
-                <div className="sticky bottom-[4.5rem] z-10 -mx-1 flex flex-wrap justify-end gap-2 rounded-xl border border-line bg-white/95 p-2.5 shadow-lift backdrop-blur sm:bottom-3">
+                <FormActions sticky className="-mx-1">
                   <Button variant="secondary" className="max-sm:px-3">Save draft</Button>
                   {textable && <Button variant="secondary" name="send" value="sms" className="max-sm:flex-1 max-sm:px-3"><span>Save and text<span className="max-sm:hidden"> to {first}</span></span></Button>}
                   <Button name="send" value="1" className="max-sm:flex-1 max-sm:px-3"><span>Save and send<span className="max-sm:hidden"> to {first}</span></span></Button>
-                </div>
-              </form>
+                </FormActions>
+              </KeepForm>
             </Card>
           ) : (
             <Card title="What we quoted">
@@ -176,7 +179,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
                       <tr key={o.key} className={`bg-tint/60 ${chosen && chosen !== o ? "text-ink-soft" : ""}`}>
                         <td colSpan={2} className="px-2 py-2 font-semibold max-sm:hidden"><span className="flex flex-wrap items-center gap-2">{o.name}{o.recommended && <Badge tone="blue">Recommended</Badge>}{chosen === o && <Badge tone="green">Client chose this</Badge>}</span></td>
                         <td className="px-2 py-2 font-semibold sm:hidden"><span className="flex flex-wrap items-center gap-2">{o.name}{o.recommended && <Badge tone="blue">Recommended</Badge>}{chosen === o && <Badge tone="green">Client chose this</Badge>}</span></td>
-                        <td className="whitespace-nowrap px-2 py-2 text-right font-semibold">{cad(optionTotals(q.lineItems, q, biz, o.key).totalCents)}</td>
+                        <td className="whitespace-nowrap py-2 pl-2 text-right font-semibold">{cad(optionTotals(q.lineItems, q, biz, o.key).totalCents)}</td>
                       </tr>
                     ),
                     ...lines.map((l) => {
@@ -202,7 +205,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
               {q.message && <div className="mt-5 border-t border-line-soft pt-4"><h3 className="mb-1 text-xs font-medium text-ink-soft">Message to the client</h3><p className="max-w-[70ch] whitespace-pre-line text-sm">{q.message}</p></div>}
             </Card>
           )}
-          {photos.some((p) => !linePhotos.has(p.id)) && <Card title="Photos"><Gallery photos={photos.filter((p) => !linePhotos.has(p.id))} back={here} /></Card>}
+          {photos.some((p) => !elsewhere.has(p.id)) && <Card title="Photos"><Gallery photos={photos.filter((p) => !elsewhere.has(p.id))} back={here} /></Card>}
         </div>
         <div className="min-w-0 space-y-5">
           <Card title="Details">

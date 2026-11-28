@@ -1,5 +1,6 @@
 // Who is due for the automatic messages: win-back, plan renewal, review asks and reminders, missed-call text-backs, skip notices.
 import { describe, expect, it } from "vitest";
+import { fillFirstName } from "@/components/marketing/first-name";
 import { renewalStep, winBackDue } from "@/server/ops/automations";
 import { missedCallPlan, textedStop } from "@/server/ops/calls";
 import { nextTextWindow } from "@/server/ops/campaigns";
@@ -125,5 +126,12 @@ describe("skipped-visit notice", () => {
     expect(skipNotice("WEATHER", ["BLOCKED_BY_CAR", "NO_ACCESS"])).toBeNull();
     expect(skipNotice("NO_ACCESS", ["BLOCKED_BY_CAR", "NO_ACCESS"])).not.toBeNull();
     expect(skipNotice("ALREADY_CLEARED", ["ALREADY_CLEARED"])).toBeNull();
+  });
+});
+
+describe("the first name in a campaign", () => {
+  it("is filled in both spellings, saved campaigns and new ones", () => {
+    expect(fillFirstName("Hi {first_name}, {{first_name}}, {{ first_name }}!", "Sam")).toBe("Hi Sam, Sam, Sam!");
+    expect(fillFirstName("{{{first_name}}} {last_name}", "$&")).toBe("{$&} {last_name}");
   });
 });

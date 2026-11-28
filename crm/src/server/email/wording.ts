@@ -51,14 +51,14 @@ export const EMAIL_META = {
   "payment.refund": { group: "Invoices & payments", label: "Refund", trigger: "You refund a payment.", vars: [...INVOICE_VARS, "amount"], closing: true },
   "autopay.failed": { group: "Invoices & payments", label: "Card payment failed", trigger: "An automatic card charge is declined or needs the client's approval.", vars: [...INVOICE_VARS, "card", "decline_reason"] },
   "client.statement": { group: "Invoices & payments", label: "Statement", trigger: "You email a client their statement.", vars: ["balance", "period"] },
-  "visit.reminder": { group: "Reminders", label: "Visit reminder", trigger: "The day(s) before a scheduled visit.", vars: [...VISIT_VARS, "day"] },
+  "visit.reminder": { group: "Reminders", label: "Visit reminder", trigger: "A day or more before a scheduled visit.", vars: [...VISIT_VARS, "day"] },
   "invoice.reminder": { group: "Reminders", label: "Invoice reminder", trigger: "An invoice is overdue (first and second reminder share this wording).", vars: INVOICE_VARS },
   "plan.renewal": { group: "Reminders", label: "Snow plan renewal", trigger: "You invite last winter's plan clients to renew.", vars: ["season", "price"] },
   "hub.link": { group: "Other", label: "Client page link", trigger: "You email a client the link to their page.", vars: [] },
   "review.request": { group: "Other", label: "Review request", trigger: "After a client's first job of the season (if the automation is on).", vars: [], closing: true },
 } satisfies Partial<Record<TemplateName, EmailMeta>>;
 export type EmailKey = keyof typeof EMAIL_META;
-export const emailMeta = (k: string): EmailMeta | undefined => (EMAIL_META as Record<string, EmailMeta>)[k];
+export const emailMeta = (k: string): EmailMeta | undefined => (Object.hasOwn(EMAIL_META, k) ? (EMAIL_META as Record<string, EmailMeta>)[k] : undefined);
 
 // ---------- texts ----------
 /** A part a text must keep. If the owner's wording drops it, `add` goes back on the end. */
@@ -68,7 +68,7 @@ const FROM: Part = { what: "who it's from", has: (b) => /etc\.|\{\{\s*business_n
 const STOP: Part = { what: "how to opt out", has: (b) => /reply stop/i.test(b), add: " (Reply STOP to opt out)" };
 
 type SmsMeta = Meta & { text: string; required: Part[]; sample: Record<string, string> };
-const SAMPLE = { first_name: "Sam", business_name: "etc.", business_phone: "403-555-0100", address: "123 Sample St SW", link: "https://crm.etccrew.ca/v/Ab3dE6gH9jK2mN5pQ8rT1uW4" };
+const SAMPLE = { first_name: "Sam", business_name: "etc.", business_phone: "(403) 555-0100", address: "123 Sample St SW", link: "https://crm.etccrew.ca/v/Ab3dE6gH9jK2mN5pQ8rT1uW4" };
 
 /** Client texts with wording the owner can change; `text` is the built-in wording. Campaign, team and opt-in texts are not here. */
 export const SMS_META = {
@@ -82,7 +82,7 @@ export const SMS_META = {
     text: "Hi {{first_name}}, your etc. quote for {{quote_title}} ({{total}}) is ready. See and approve it here: {{link}} - etc." },
   "sms.quote_follow_up": { group: "Quotes", label: "Quote follow-up", trigger: "A texted quote has had no answer for a few days.", vars: ["quote_title", "total", "link"], required: [LINK, FROM], sample: { ...SAMPLE, quote_title: "Fall yard cleanup", total: "$180" },
     text: "Hi {{first_name}}, any questions about your etc. quote for {{quote_title}}? See or approve it here: {{link}} - etc." },
-  "sms.visit_reminder": { group: "Reminders", label: "Visit reminder", trigger: "The day(s) before a scheduled visit. A reply of YES confirms it.", vars: ["address", "day", "link"], required: [LINK, FROM], sample: { ...SAMPLE, day: "tomorrow" },
+  "sms.visit_reminder": { group: "Reminders", label: "Visit reminder", trigger: "A day or more before a scheduled visit. A reply of YES confirms it.", vars: ["address", "day", "link"], required: [LINK, FROM], sample: { ...SAMPLE, day: "tomorrow" },
     text: "Hi {{first_name}}, etc. is booked for {{address}} {{day}}. Reply YES to confirm, or change it here: {{link}} - etc." },
   "sms.price_change": { group: "Booking", label: "Bigger driveway price", trigger: "You change the driveway size on a snow job and ask the client to confirm.", vars: ["address", "price", "link"], required: [LINK, FROM], sample: { ...SAMPLE, price: "$60 per snowfall" },
     text: "Hi {{first_name}}, we checked {{address}}: it's bigger than a standard driveway, so it's {{price}}. OK it or cancel (no charge): {{link}} - etc." },
@@ -92,7 +92,7 @@ export const SMS_META = {
     text: "Thanks for sending a neighbour our way, {{first_name}}! {{amount}} off your next etc. invoice. - etc." },
 } satisfies Record<string, SmsMeta>;
 export type SmsKey = keyof typeof SMS_META;
-export const smsMeta = (k: string): SmsMeta | undefined => (SMS_META as Record<string, SmsMeta>)[k];
+export const smsMeta = (k: string): SmsMeta | undefined => (Object.hasOwn(SMS_META, k) ? (SMS_META as Record<string, SmsMeta>)[k] : undefined);
 
 /** The owner's wording with any required part it left out put back on the end. `added` says which, for the editor. */
 export function withRequired(body: string, key: SmsKey) {

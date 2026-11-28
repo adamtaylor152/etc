@@ -20,14 +20,14 @@ import { assignPeople, calendarMove, taskDone } from "@/app/(owner)/schedule-act
 import { moveStatus } from "./move-status";
 import { clockTime } from "@/server/dates";
 import type { CalItem, Person } from "@/server/schedule";
-import { btn, Card } from "./ui";
+import { btn, Card, figure, PeopleChips } from "./ui";
 
 type Kind = CalItem["kind"];
 const KIND_LABEL: Record<Kind, string> = { visit: "Visits", task: "Tasks", event: "Events", assessment: "Assessments" };
 type Pop = { x: number; y: number } & ({ type: "slot"; date: string; time?: string } | { type: "item"; item: CalItem });
 
 const small = "min-h-9 px-3 text-[13px]";
-const selCls = "min-h-9 max-sm:min-h-11 rounded-lg border border-line bg-white px-2.5 py-1 text-base outline-none hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-[13px]";
+const selCls = "min-h-9 max-sm:min-h-11 rounded-lg border border-line bg-white px-2.5 py-1 text-base hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-[13px]";
 const menuRow = "flex min-h-10 items-center gap-2.5 rounded-lg px-2 font-medium hover:bg-tint";
 const ico = { className: "size-4 shrink-0", strokeWidth: 1.75, "aria-hidden": true } as const;
 /** The icon drawn before an event's title (calendar.css), in the order one state outranks another. */
@@ -113,7 +113,7 @@ export function ScheduleCalendar({ items, unscheduled, team, initialDate }: { it
         </div>
         <button type="button" onClick={() => setShowDrawer(!showDrawer)} aria-expanded={showDrawer} aria-controls="unscheduled-drawer" className={btn("secondary", `${small} ml-auto`)}>
           {showDrawer ? <PanelRightClose {...ico} /> : <PanelRightOpen {...ico} />}Unscheduled
-          <span className={`rounded-full px-1.5 text-xs tabular-nums ${unscheduled.length ? "bg-amber-100 text-amber-900" : "bg-tint text-ink-soft"}`}>{unscheduled.length}</span>
+          <span className={`rounded-full px-1.5 text-xs tabular-nums ${unscheduled.length ? "bg-amber-100 text-amber-900" : "bg-tint text-ink-soft"}`}>{figure(unscheduled.length)}</span>
         </button>
       </div>
 
@@ -126,6 +126,8 @@ export function ScheduleCalendar({ items, unscheduled, team, initialDate }: { it
             initialDate={initialDate}
             headerToolbar={{ left: "today prev,next", center: "title", right: "dayGridMonth,timeGridWeek,timeGridDay,listWeek" }}
             firstDay={1} height="auto" slotMinTime="06:00:00" slotMaxTime="21:00:00" nowIndicator allDayText="Any time"
+            // A one-hour block is a 44px target on a phone (two half-hour slots); a desk keeps the theme's height.
+            {...(phone ? { slotMinHeight: 23 } : {})}
             // Times read as they do everywhere else in the app: "6:30 a.m.", and "6:30 – 7:30 a.m." for a block.
             eventTimeFormat={({ start, end }) => {
               const from = clockTime(start.hour, start.minute);
@@ -137,6 +139,7 @@ export function ScheduleCalendar({ items, unscheduled, team, initialDate }: { it
             editable droppable eventResizableFromStart={false}
             // A busy day stays readable: a few blocks, then "+N more" (which opens the full list for that day or slot).
             dayMaxEvents={4} eventMaxStack={3}
+            moreLinkContent={(m) => (m.isNarrow ? m.numericText : m.text).replace(String(m.num), m.num.toLocaleString("en-CA"))}
             // Our class hooks, styled in schedule/calendar.css.
             className="etc-fc" viewClass="etc-fc-view" toolbarClass="etc-fc-toolbar" toolbarSectionClass="etc-fc-section" toolbarTitleClass="etc-fc-title" buttonGroupClass="etc-fc-group"
             buttonClass={(b) => `etc-fc-btn${b.isSelected ? " is-on" : ""}${b.isIconOnly ? " is-icon" : ""}${b.isDisabled ? " is-off" : ""}`}
@@ -168,8 +171,8 @@ export function ScheduleCalendar({ items, unscheduled, team, initialDate }: { it
           />}
           {inList.length > LIST_CAP && (
             <p className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-sm tabular-nums text-ink-soft">
-              {capped ? `Showing the first ${LIST_CAP} of ${listCount}` : `Showing all ${listCount}`}
-              <button type="button" onClick={() => setShowAll(!showAll)} aria-expanded={showAll} className={btn("secondary", small)}>{capped ? `Show all ${listCount}` : `Show the first ${LIST_CAP}`}</button>
+              {capped ? `Showing the first ${LIST_CAP} of ${figure(listCount)}` : `Showing all ${figure(listCount)}`}
+              <button type="button" onClick={() => setShowAll(!showAll)} aria-expanded={showAll} className={btn("secondary", small)}>{capped ? `Show all ${figure(listCount)}` : `Show the first ${LIST_CAP}`}</button>
             </p>
           )}
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line-soft pt-3 text-xs text-ink-soft">
@@ -184,7 +187,7 @@ export function ScheduleCalendar({ items, unscheduled, team, initialDate }: { it
           {msg && <p className={`mt-3 rounded-lg border px-3.5 py-2.5 text-sm font-medium ${msgCls}`} role="status" aria-live="polite">{msg}</p>}
         </Card>
         {showDrawer && (
-          <Card className={`p-4! ${drawerChoice === null ? "max-lg:hidden" : ""}`} title="Unscheduled" actions={<span className="text-xs font-medium tabular-nums text-ink-soft">{unscheduled.length}</span>}>
+          <Card className={`p-4! ${drawerChoice === null ? "max-lg:hidden" : ""}`} title="Unscheduled" actions={<span className="text-xs font-medium tabular-nums text-ink-soft">{figure(unscheduled.length)}</span>}>
             {/* A long backlog scrolls inside the panel instead of stretching the page. */}
             <div ref={drawer} id="unscheduled-drawer" className="-mr-2 max-h-[28rem] space-y-2 overflow-y-auto overscroll-contain pr-2 lg:max-h-[calc(100dvh-16rem)]">
               {unscheduled.length ? unscheduled.map((u) => (
@@ -236,15 +239,7 @@ export function ScheduleCalendar({ items, unscheduled, team, initialDate }: { it
                 {pop.item.kind !== "assessment" && (
                   <form action={async (f) => { await assignPeople(f); setPop(null); router.refresh(); }} className="mt-3 border-t border-line-soft pt-3">
                     <input type="hidden" name="kind" value={pop.item.kind} /><input type="hidden" name="id" value={pop.item.id} />
-                    <fieldset>
-                      <legend className="mb-1 text-xs font-medium text-ink-soft">Assigned to</legend>
-                      <div className="flex flex-wrap gap-x-4">
-                        {team.map((p) => (
-                          <label key={p.id} className="flex min-h-9 items-center gap-1.5"><input type="checkbox" name="userId" value={p.id} defaultChecked={pop.item.people.some((x) => x.id === p.id)} className="size-4" />
-                            <span className="size-2.5 rounded-full" style={{ background: p.color }} aria-hidden />{p.name}</label>
-                        ))}
-                      </div>
-                    </fieldset>
+                    <PeopleChips people={team} checked={pop.item.people.map((x) => x.id)} legend="Assigned to" />
                     <button className={btn("secondary", `${small} mt-1.5`)}>Save assignment</button>
                   </form>
                 )}

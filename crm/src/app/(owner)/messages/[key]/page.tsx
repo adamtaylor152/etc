@@ -53,7 +53,8 @@ export default async function Thread({ params, searchParams }: PageProps<"/messa
         <div className="min-w-0 flex-1 md:pl-0">
           <h1 className="truncate font-display text-lg font-semibold leading-tight">{name}</h1>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-soft">
-            <span className="tabular-nums">{phone ? prettyPhone(phone) : "No mobile number"}</span>
+            {/* An unknown number is already the title. */}
+            {!unknown && <span className="tabular-nums">{phone ? prettyPhone(phone) : "No mobile number"}</span>}
             {optedOut && <Badge tone="amber">Texted STOP</Badge>}
             {unknown && <Badge tone="amber">Not linked to a client</Badge>}
           </p>
@@ -69,7 +70,7 @@ export default async function Thread({ params, searchParams }: PageProps<"/messa
             <form action={textLinkClient} className="space-y-2">
               <input type="hidden" name="key" value={key} />
               <p className="font-semibold">Existing client</p>
-              <ClientSelect required none="Choose" />
+              <ClientSelect required />
               <Button variant="secondary">Link to this client</Button>
             </form>
             <form action={textNewClient} className="space-y-2">

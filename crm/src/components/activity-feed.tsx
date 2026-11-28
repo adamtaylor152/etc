@@ -44,7 +44,7 @@ export function ActivityFeed({ items, base, types, showClient = false, moreHref,
   return (
     <div>
       {!hideChips && <nav aria-label="Show" className="mb-4 flex flex-wrap gap-1.5">{chip("all")}{FEED_TYPES.map(chip)}</nav>}
-      {!items.length && <Empty>{all ? "No activity yet. Things show up here as work is booked, done, invoiced and paid." : "Nothing of that kind yet."}</Empty>}
+      {!items.length && <Empty>{all ? "No activity yet. Things show up here as work is booked, done, invoiced and paid." : hideChips ? "No activity yet." : `No ${types.map((t) => LABEL[t].toLowerCase()).join(", ").replace(/, ([^,]*)$/, " or $1")} yet.`}</Empty>}
       <div className="space-y-4">
         {days.map((g) => (
           <section key={g.label}>

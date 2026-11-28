@@ -1,27 +1,48 @@
 // The phone app's Settings and Marketing screens against a real database: business details and the automation switches
 // (saved through the same ops as the web's Settings page), what else is set up, and the campaigns list and detail.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Prisma } from "@/generated/prisma/client";
 import { saveClient } from "@/server/clients";
 import { businessId, db } from "@/server/db";
 import { campaignDetail, campaignList, settingsView } from "@/server/ops/app-admin";
-import { saveAutomations, saveBusinessDetails } from "@/server/ops/settings";
+import { saveAutomations, saveBusinessDetails, saveSeason, saveTax } from "@/server/ops/settings";
+import { TransitionError } from "@/server/status/visit";
 import { parseSettings, SETTING_LABELS } from "@/server/settings";
 
 const tag = () => Math.random().toString(36).slice(2, 10);
 
-let bid: string;
-let before: Awaited<ReturnType<typeof db.business.findUniqueOrThrow>>;
-beforeAll(async () => {
-  bid = await businessId();
-  before = await db.business.findUniqueOrThrow({ where: { id: bid } });
-});
-afterAll(async () => {
-  const { name, legalName, phone, helpEmail, etransferEmail, website, googleReviewUrl, mailingAddress, depotAddress, depotLat, depotLng, settings } = before;
-  await db.business.update({ where: { id: bid }, data: { name, legalName, phone, helpEmail, etransferEmail, website, googleReviewUrl, mailingAddress, depotAddress, depotLat, depotLng, settings: settings as Prisma.InputJsonValue } });
-});
-
 describe("app admin: settings", () => {
+  // Their own business: its name, GST and switches would otherwise change under tests running at the same time.
+  let bid: string;
+  let before: Awaited<ReturnType<typeof db.business.findUniqueOrThrow>>;
+  beforeAll(async () => {
+    const t = tag();
+    before = await db.business.create({ data: { slug: `set-${t}`, name: `Set ${t}` } });
+    bid = before.id;
+  });
+  afterAll(async () => {
+    await db.season.deleteMany({ where: { businessId: bid } });
+    await db.business.delete({ where: { id: bid } });
+  });
+
+  it("saves tax and terms, and adds then edits a snow season", async () => {
+    const t = tag();
+    const owner = { businessId: bid };
+    const tax = { taxRegistered: true, taxNumber: "123456789RT0001", taxRatePct: 5, pricesIncludeTax: false, terms: "NET_15" as const };
+    await saveTax(owner, tax);
+    expect((await settingsView(bid)).tax).toEqual(tax);
+    await expect(saveTax(owner, { ...tax, taxRatePct: 40 })).rejects.toThrow();
+
+    const season = { name: `Winter ${t}`, startsOn: "2031-11-01", endsOn: "2032-04-30", defaultTriggerCm: 5 };
+    await saveSeason(owner, season);
+    const [se] = (await settingsView(bid)).seasons;
+    expect(se).toMatchObject(season);
+    await saveSeason({ businessId: "someone-else" }, { ...season, id: se.id, defaultTriggerCm: 9 }); // another business's: untouched
+    expect((await settingsView(bid)).seasons).toEqual([se]);
+    await saveSeason(owner, { ...season, id: se.id, endsOn: "2032-04-15", defaultTriggerCm: 3 });
+    expect((await settingsView(bid)).seasons).toEqual([{ ...se, endsOn: "2032-04-15", defaultTriggerCm: 3 }]);
+    await expect(saveSeason(owner, { ...season, startsOn: "2032-04-01", endsOn: "2032-01-01" })).rejects.toBeInstanceOf(TransitionError);
+  });
+
   it("shows the business, every switch in a group, and what is set up", async () => {
     const v = await settingsView(bid);
     expect(v.business.name).toBe(before.name);
@@ -65,6 +86,7 @@ describe("app admin: settings", () => {
 
 describe("app admin: campaigns", () => {
   it("lists hand-sent campaigns newest first with their numbers, and opens one with its stats", async () => {
+    const bid = await businessId();
     const t = tag();
     const owner = await db.user.findFirstOrThrow({ where: { businessId: bid, role: "OWNER", active: true } });
     const mk = (n: string) => saveClient(owner, {

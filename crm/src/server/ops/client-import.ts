@@ -24,7 +24,7 @@ export function mapClientRows(text: string) {
   const [head, ...body] = parseCsv(text);
   if (!head) throw new TransitionError("That file is empty");
   const keys = head.map((h) => { const k = h.trim().toLowerCase(); return k === "name" || k === "full name" || k === "client" ? "Name" : ALIASES[k] ?? null; });
-  if (!keys.includes("First name") && !keys.includes("Name") && !keys.includes("Company")) throw new TransitionError('The first row needs column names, including "First name" (or "Name")');
+  if (!keys.includes("First name") && !keys.includes("Name") && !keys.includes("Company")) throw new TransitionError('The first row needs column names, including “First name” (or “Name”)');
   if (body.length > MAX_IMPORT_ROWS) throw new TransitionError(`That's ${body.length} rows; import up to ${MAX_IMPORT_ROWS} at a time`);
   return body.map((cells) => {
     const r: Partial<Record<(typeof CLIENT_COLUMNS)[number] | "Name", string>> = {};

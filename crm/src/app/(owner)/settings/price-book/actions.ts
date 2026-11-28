@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireOwner } from "@/server/auth";
 import { db } from "@/server/db";
-import { moved, newKey, serviceInput } from "@/server/ops/price-book";
+import { moved } from "@/server/ops/price-book";
+import { saveService, setServiceActive } from "@/server/ops/services";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "");
 const on = (f: FormData, k: string) => f.get(k) === "on";
@@ -13,9 +14,8 @@ const on = (f: FormData, k: string) => f.get(k) === "on";
 export async function serviceSave(f: FormData) {
   const user = await requireOwner();
   const id = s(f, "id");
-  let data;
   try {
-    data = serviceInput({
+    await saveService(user, id || null, {
       name: s(f, "name"), description: s(f, "description"), category: s(f, "category"), pricingMode: s(f, "pricingMode"), price: s(f, "price"),
       unit: s(f, "unit"), isAddon: on(f, "isAddon"), duration: s(f, "duration"), cost: s(f, "cost"), taxExempt: on(f, "taxExempt"),
       checklistTemplateId: s(f, "checklistTemplateId"), bookable: on(f, "bookable"), bookingLabel: s(f, "bookingLabel"), active: on(f, "active"),
@@ -24,12 +24,6 @@ export async function serviceSave(f: FormData) {
     if (e instanceof z.ZodError) redirect(`/settings/price-book?error=${encodeURIComponent(e.issues[0].message)}${id ? `&open=${id}` : ""}`);
     throw e;
   }
-  if (data.checklistTemplateId) await db.checklistTemplate.findFirstOrThrow({ where: { id: data.checklistTemplateId, businessId: user.businessId } });
-  if (id) await db.service.updateMany({ where: { id, businessId: user.businessId }, data });
-  else {
-    const all = await db.service.findMany({ where: { businessId: user.businessId }, select: { key: true, sortOrder: true } });
-    await db.service.create({ data: { ...data, businessId: user.businessId, key: newKey(data.name, all.map((x) => x.key)), sortOrder: Math.max(-1, ...all.map((x) => x.sortOrder)) + 1 } });
-  }
   revalidatePath("/settings/price-book");
   redirect("/settings/price-book?saved=1");
 }
@@ -37,7 +31,7 @@ export async function serviceSave(f: FormData) {
 /** Archive / restore. Services are never deleted: quotes, jobs and snow pricing may point at them. */
 export async function serviceArchive(f: FormData) {
   const user = await requireOwner();
-  await db.service.updateMany({ where: { id: s(f, "id"), businessId: user.businessId }, data: { active: f.get("active") === "1" } });
+  await setServiceActive(user, s(f, "id"), f.get("active") === "1");
   revalidatePath("/settings/price-book");
 }
 

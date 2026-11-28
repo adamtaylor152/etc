@@ -1,10 +1,10 @@
 // The phone app's Settings (owners): GET the business details, the automation switches and what else is set up. POST
-// saves the business details or the switches, through the same ops as the web's Settings page.
+// saves the business details, the switches, tax and terms, or a snow season, through the same ops as the web's Settings page.
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { currentOwner } from "@/server/auth";
 import { settingsView } from "@/server/ops/app-admin";
-import { saveAutomations, saveBusinessDetails } from "@/server/ops/settings";
+import { saveAutomations, saveBusinessDetails, saveSeason, saveTax, SeasonInput, TaxInput } from "@/server/ops/settings";
 import { SETTING_LABELS, type ToggleKey } from "@/server/settings";
 import { TransitionError } from "@/server/status/visit";
 
@@ -20,6 +20,8 @@ const Body = z.discriminatedUnion("action", [
     action: z.literal("business"),
     name: z.string().max(200).optional(), phone: text, helpEmail: text, etransferEmail: text, website: text, googleReviewUrl: text, mailingAddress: text,
   }),
+  TaxInput.extend({ action: z.literal("tax") }),
+  SeasonInput.extend({ action: z.literal("season") }),
   z.object({ action: z.literal("automations"), toggles: z.partialRecord(z.enum(Object.keys(SETTING_LABELS) as [ToggleKey, ...ToggleKey[]]), z.boolean()) }),
 ]);
 
@@ -32,6 +34,10 @@ export async function POST(req: Request) {
     if (b.data.action === "business") {
       const { name, phone, helpEmail, etransferEmail, website, googleReviewUrl, mailingAddress } = b.data;
       await saveBusinessDetails(user, { name, phone, helpEmail, etransferEmail, website, googleReviewUrl, mailingAddress });
+    } else if (b.data.action === "tax") {
+      await saveTax(user, b.data);
+    } else if (b.data.action === "season") {
+      await saveSeason(user, b.data);
     } else {
       await saveAutomations(user, { toggles: b.data.toggles });
     }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Search, SquarePen } from "lucide-react";
-import { btn } from "@/components/ui";
+import { btn, figure } from "@/components/ui";
 
 export type Convo = { key: string; name: string; number: string | null; known: boolean; preview: string; mine: boolean; at: string; unread: number; failed: boolean };
 
@@ -43,9 +43,9 @@ export function Inbox({ convos }: { convos: Convo[] }) {
         <label className="relative block">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-faint" aria-hidden />
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search names, numbers, texts" aria-label="Search conversations"
-            className="min-h-11 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-base outline-none hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:min-h-10 sm:text-sm" />
+            className="min-h-11 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-base hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:min-h-10 sm:text-sm" />
         </label>
-        <div className="-mx-3 flex gap-1.5 overflow-x-auto px-3" role="group" aria-label="Show">{tab("all", "All")}{tab("unread", `Unread${unreadCount ? ` (${unreadCount})` : ""}`)}{tab("unknown", "Unknown numbers")}</div>
+        <div className="-mx-3 flex gap-1.5 overflow-x-auto px-3" role="group" aria-label="Show">{tab("all", "All")}{tab("unread", `Unread${unreadCount ? ` (${unreadCount.toLocaleString("en-CA")})` : ""}`)}{tab("unknown", "Unknown numbers")}</div>
       </div>
       <ul className="min-h-0 flex-1 divide-y divide-line-soft overflow-y-auto">
         {shown.map((c) => {
@@ -66,7 +66,7 @@ export function Inbox({ convos }: { convos: Convo[] }) {
                   </span>
                   <span className="flex items-center justify-between gap-2">
                     <span className={`truncate text-sm ${unread ? "font-medium text-navy" : "text-ink-soft"}`}>{c.failed && <span className="font-medium text-red-700">Not sent · </span>}{c.mine ? "You: " : ""}{c.preview}</span>
-                    {unread > 0 && <span className="shrink-0 rounded-full bg-blue px-1.5 text-xs font-semibold leading-5 tabular-nums text-white">{unread}<span className="sr-only"> unread</span></span>}
+                    {unread > 0 && <span className="shrink-0 rounded-full bg-blue px-1.5 text-xs font-semibold leading-5 tabular-nums text-white">{figure(unread)}<span className="sr-only"> unread</span></span>}
                   </span>
                 </span>
               </Link>

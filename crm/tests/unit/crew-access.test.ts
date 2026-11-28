@@ -181,7 +181,10 @@ const ROUTES: Record<string, "owner" | "crew" | "public" | "owner-or-signed"> = 
   "app/owner/schedule": "owner", "app/owner/visits/[id]": "owner", "app/owner/quotes": "owner", "app/owner/quotes/[id]": "owner", "app/owner/snow": "owner",
   "app/owner/jobs": "owner", "app/owner/jobs/[id]": "owner",
   "app/owner/messages": "owner", "app/owner/messages/[id]": "owner", "app/owner/reports": "owner",
-  "app/owner/settings": "owner", "app/owner/marketing": "owner", "app/owner/marketing/[id]": "owner",
+  "app/owner/catalog/services": "owner", "app/owner/catalog/services/[id]": "owner", "app/owner/catalog/team": "owner", "app/owner/catalog/team/[id]": "owner",
+  "app/owner/catalog/checklists": "owner", "app/owner/catalog/checklists/[id]": "owner",
+  "app/owner/plans": "owner", "app/owner/plans/[id]": "owner", "app/owner/campaigns": "owner", "app/owner/campaigns/[id]": "owner",
+  "app/owner/settings": "owner", "app/owner/settings/more": "owner", "app/owner/settings/logo": "owner", "app/owner/marketing": "owner", "app/owner/marketing/[id]": "owner",
   "app/owner/timesheets": "owner", "app/owner/timesheets/[id]": "owner", "app/owner/expenses": "owner", "app/owner/expenses/[id]": "owner",
 };
 /** What a public route checks instead of a session. A route listed without one is open to anyone, on purpose. */

@@ -1,7 +1,7 @@
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { STORM } from "@/components/status";
-import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader } from "@/components/ui";
+import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, figure } from "@/components/ui";
 import { ChevronRight } from "lucide-react";
 import { todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
@@ -49,7 +49,7 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
       <PageHeader title="Snow" sub={season ? <span className="tabular-nums">{season.name} · default trigger {season.defaultTriggerCm} cm</span> : "No season covers today"} />
       {toCheck > 0 && (
         <Link href="/snow/sizes" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-950 hover:border-amber-300 hover:bg-amber-100">
-          <span><span className="tabular-nums">{toCheck}</span> driveway{toCheck === 1 ? "" : "s"} need{toCheck === 1 ? "s" : ""} a size check before the next storm</span><ChevronRight className="size-4 shrink-0" aria-hidden />
+          <span><span className="tabular-nums">{figure(toCheck)}</span> driveway{toCheck === 1 ? "" : "s"} need{toCheck === 1 ? "s" : ""} a size check before the next storm</span><ChevronRight className="size-4 shrink-0" aria-hidden />
         </Link>
       )}
       <div className="grid items-start gap-5 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
@@ -66,31 +66,31 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
           </Card>
         </div>
         <div className="space-y-5 lg:col-span-2 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-          <Card title="Storms" actions={storms.length > 0 && <span className="text-xs font-medium tabular-nums text-ink-soft">{storms.length} storm{storms.length === 1 ? "" : "s"}</span>}>
+          <Card title="Storms" actions={storms.length > 0 && <span className="text-xs font-medium tabular-nums text-ink-soft">{figure(storms.length)} storm{storms.length === 1 ? "" : "s"}</span>}>
             {storms.length ? (
               <ul className="-my-1 divide-y divide-line-soft">
                 {shownStorms.map((s) => (
                   <li key={s.id}>
                     <Link href={`/snow/${s.id}`} className={row}>
                       <span className="min-w-0"><span className="font-semibold group-hover:text-blue-deep">{s.name}</span>
-                        <span className="block text-sm tabular-nums text-ink-soft">{(s.measuredCm ?? s.forecastCm) != null ? `${s.measuredCm ?? s.forecastCm} cm` : "Depth not measured"} · {s.visits.length} of {s._count.visits} done{s.pushCount > 1 ? ` · ${s.pushCount} pushes` : ""}</span></span>
+                        <span className="block text-sm tabular-nums text-ink-soft">{(s.measuredCm ?? s.forecastCm) != null ? `${s.measuredCm ?? s.forecastCm} cm` : "Depth not measured"} · {figure(s.visits.length)} of {figure(s._count.visits)} done{s.pushCount > 1 ? ` · ${s.pushCount} pushes` : ""}</span></span>
                       <Badge tone={STORM[s.status][1]}>{STORM[s.status][0]}</Badge>
                     </Link>
                   </li>
                 ))}
               </ul>
             ) : <Empty>No storms yet this season. When it snows, enter the depth under “It&apos;s snowing” to start one.</Empty>}
-            {storms.length > CAP && <Link href={listHref({ all: !allStorms })} scroll={false} className={moreCls}>{allStorms ? "Show the latest 10" : <span className="tabular-nums">Show all {storms.length} storms</span>}</Link>}
+            {storms.length > CAP && <Link href={listHref({ all: !allStorms })} scroll={false} className={moreCls}>{allStorms ? "Show the latest 10" : <span className="tabular-nums">Show all {figure(storms.length)} storms</span>}</Link>}
           </Card>
-          <Card title="Every-snowfall plans" actions={plans.length > 0 && <span className="text-xs font-medium tabular-nums text-ink-soft">{active.length} active{plans.length > active.length ? ` · ${plans.length - active.length} paused` : ""}</span>}>
+          <Card title="Every-snowfall plans" actions={plans.length > 0 && <span className="text-xs font-medium tabular-nums text-ink-soft">{figure(active.length)} active{plans.length > active.length ? ` · ${(plans.length - active.length).toLocaleString("en-CA")} paused` : ""}</span>}>
             {plans.length ? (
               <ul className="-my-1 divide-y divide-line-soft">
                 {shownPlans.map((p) => (
                   <li key={p.id}>
-                    <Link href={`/jobs/${p.id}`} className={`${row} text-sm`}>
+                    <Link href={`/jobs/${p.id}`} className={`${row} text-sm max-sm:flex-col max-sm:items-stretch max-sm:gap-0.5`}>
                       <span className="min-w-0"><span className="font-semibold group-hover:text-blue-deep">{clientName(p.client)}</span><span className="block text-ink-soft">{p.property.formatted}</span></span>
-                      <span className="flex shrink-0 flex-col items-end gap-1">
-                        <span className="text-right tabular-nums">{p.triggerCm ?? season?.defaultTriggerCm} cm · {p.snowBillingMode === "SEASONAL"
+                      <span className="flex shrink-0 gap-x-3 gap-y-1 max-sm:flex-wrap max-sm:items-center max-sm:justify-between sm:flex-col sm:items-end">
+                        <span className="tabular-nums sm:text-right">{p.triggerCm ?? season?.defaultTriggerCm} cm · {p.snowBillingMode === "SEASONAL"
                           ? `${cad(p.seasonalPriceCents ?? 0)} season · ${p.invoices.length}/${p.seasonalInstalments ?? 1} paid${p.iceMelt && !p.addonsIncluded ? " + melt" : ""}`
                           : `${parseTiers(p.depthTiers).length ? "from " : ""}${cad(p.pricePerPushCents ?? 3000)}${p.snowBillingMode === "PER_EVENT" ? " per storm" : ""}${p.iceMelt ? " + melt" : ""}`}</span>
                         {p.planPausedAt ? <Badge tone="amber">Paused</Badge> : p.property.community && <span className="text-xs text-ink-soft">{p.property.community.name}</span>}
@@ -100,7 +100,7 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
                 ))}
               </ul>
             ) : <Empty>No plans yet. Every-snowfall bookings land here.</Empty>}
-            {plans.length > CAP && <Link href={listHref({ plans: !allPlans })} scroll={false} className={moreCls}>{allPlans ? "Show the first 10" : <span className="tabular-nums">Show all {plans.length} plans</span>}</Link>}
+            {plans.length > CAP && <Link href={listHref({ plans: !allPlans })} scroll={false} className={moreCls}>{allPlans ? "Show the first 10" : <span className="tabular-nums">Show all {figure(plans.length)} plans</span>}</Link>}
           </Card>
         </div>
         <div className="space-y-5 lg:col-start-3 lg:row-start-2">
@@ -117,8 +117,8 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
             </form>
           </Card>
           <Card title="Plan renewals">
-            {sp.renewals != null && <Notice tone="good"><span className="tabular-nums">{String(sp.renewals)}</span> renewal email(s) queued.</Notice>}
-            <p className="text-sm text-ink-soft">{renewTarget ? <>Email everyone who had a plan before but isn&apos;t on <span className="font-semibold text-navy">{renewTarget.name}</span> yet (<span className="tabular-nums">{renewCount}</span>). They renew in one tap from their page.</> : "Set up next season in Settings first."}</p>
+            {sp.renewals != null && <Notice tone="good"><span className="tabular-nums">{figure(Number(sp.renewals))}</span> renewal email{sp.renewals === "1" ? "" : "s"} queued.</Notice>}
+            <p className="text-sm text-ink-soft">{renewTarget ? <>Email everyone who had a plan before but isn&apos;t on <span className="font-semibold text-navy">{renewTarget.name}</span> yet (<span className="tabular-nums">{figure(renewCount)}</span>). They renew in one tap from their page.</> : "Set up next season in Settings first."}</p>
             {renewTarget && renewCount > 0 && <form action={sendRenewals} className="mt-3"><Button variant="secondary" className="w-full">Send renewal emails</Button></form>}
           </Card>
         </div>

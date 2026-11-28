@@ -1,5 +1,6 @@
 // The phone app's admin screens (owners): Settings (business details, the automation switches, what else is set up)
 // and Marketing's campaigns, read-only. Read models only; writes go through ops/settings.ts, as on the web.
+import { dateOnly } from "../dates";
 import { db } from "../db";
 import { parseSettings, automationGroups, SETTING_DAYS, SETTING_LABELS, settingDescription, type Settings, type ToggleKey } from "../settings";
 import { smsEnabled } from "../sms";
@@ -19,7 +20,10 @@ function switchDetail(k: ToggleKey, s: Settings, cards: boolean) {
 }
 
 export async function settingsView(businessId: string) {
-  const biz = await db.business.findUniqueOrThrow({ where: { id: businessId } });
+  const [biz, seasons] = await Promise.all([
+    db.business.findUniqueOrThrow({ where: { id: businessId } }),
+    db.season.findMany({ where: { businessId }, orderBy: { startsOn: "desc" } }),
+  ]);
   const s = parseSettings(biz.settings);
   const cards = stripeEnabled(), texting = smsEnabled();
   return {
@@ -31,6 +35,8 @@ export async function settingsView(businessId: string) {
       title: g.title,
       switches: g.keys.map((k) => ({ key: k, label: SETTING_LABELS[k][0], description: settingDescription(SETTING_LABELS[k][1], { texting, cards }), on: s[k], detail: switchDetail(k, s, cards) })),
     })),
+    tax: { taxRegistered: biz.taxRegistered, taxNumber: biz.taxNumber, taxRatePct: biz.taxRateBps / 100, pricesIncludeTax: biz.pricesIncludeTax, terms: biz.defaultPaymentTerms },
+    seasons: seasons.map((x) => ({ id: x.id, name: x.name, startsOn: dateOnly(x.startsOn)!, endsOn: dateOnly(x.endsOn)!, defaultTriggerCm: x.defaultTriggerCm })),
     setUp: { cardPayments: cards, texting, tapToPay: tapEnabled() },
   };
 }

@@ -1,12 +1,11 @@
 "use client";
 // New/Edit client, laid out like Jobber's: primary contact, phones (label + receives texts), emails, lead source,
 // tags, the owner's custom fields, communication preferences, additional contacts, and (new clients) a property address.
-import Link from "next/link";
 import { useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { AddressField } from "./address-field";
 import { CustomFieldInputs, type FieldInput } from "./custom-field-inputs";
-import { Button, Card, Field, Notice, inputCls } from "./ui";
+import { Button, Card, Field, Notice, inputCls, FormActions } from "./ui";
 
 type Phone = { number: string; label: string; sms: boolean };
 type Email = { address: string; label: string };
@@ -79,9 +78,9 @@ export function ClientForm({ action, id, initial = emptyClient, isNew, mapsKey, 
             <p className={group} id="cf-phones">Phone</p>
             <div className="space-y-2" role="group" aria-labelledby="cf-phones">
               {v.phones.map((p, i) => (
-                <div key={i} className={`${rowCls} ${v.phones.length > 1 ? "grid-cols-[5.25rem_minmax(0,1fr)_auto_2.25rem] sm:grid-cols-[5.75rem_minmax(0,1fr)_auto_2.25rem]" : "grid-cols-[5.25rem_minmax(0,1fr)_auto] sm:grid-cols-[5.75rem_minmax(0,1fr)_auto]"}`}>
+                <div key={i} className={`${rowCls} ${v.phones.length > 1 ? "grid-cols-[5rem_minmax(0,1fr)_auto_2rem] sm:grid-cols-[5.75rem_minmax(0,1fr)_auto_2.25rem]" : "grid-cols-[5.25rem_minmax(0,1fr)_auto] sm:grid-cols-[5.75rem_minmax(0,1fr)_auto]"}`}>
                   <select aria-label="Phone type" value={p.label} onChange={(e) => set("phones", upd(v.phones, i, { label: e.target.value }))} className={sel}>{phoneLabels.map((l) => <option key={l}>{l}</option>)}</select>
-                  <input aria-label="Phone number" type="tel" inputMode="tel" placeholder="403-555-0101" value={p.number} onChange={(e) => set("phones", upd(v.phones, i, { number: e.target.value }))} className={inputCls} />
+                  <input aria-label="Phone number" type="tel" inputMode="tel" placeholder="(403) 555-0101" value={p.number} onChange={(e) => set("phones", upd(v.phones, i, { number: e.target.value }))} className={inputCls} />
                   <label className="flex min-h-10 items-center gap-1.5 text-[13px] font-medium sm:pl-1" title="This number can get text messages"><input type="checkbox" checked={p.sms} onChange={(e) => set("phones", upd(v.phones, i, { sms: e.target.checked }))} className="size-4" />Texts</label>
                   {v.phones.length > 1 && <button type="button" onClick={() => set("phones", v.phones.filter((_, j) => j !== i))} aria-label="Remove phone" className={del}><Trash2 className="size-4" aria-hidden /></button>}
                 </div>
@@ -160,16 +159,15 @@ export function ClientForm({ action, id, initial = emptyClient, isNew, mapsKey, 
                 <button type="button" onClick={() => set("contacts", [...v.contacts, { ...blankContact }])} className={add}><Plus className="size-4" aria-hidden />Add contact</button>
               </div>
             ) : (
-              <button type="button" onClick={() => { setShowContacts(true); if (!v.contacts.length) set("contacts", [{ ...blankContact }]); }} className={add}><Plus className="size-4" aria-hidden />Add a contact</button>
+              <button type="button" onClick={() => { setShowContacts(true); if (!v.contacts.length) set("contacts", [{ ...blankContact }]); }} className={add}><Plus className="size-4" aria-hidden />Add contact</button>
             )}
           </Card>
         </div>
       </div>
-      <div className="sticky bottom-[4.5rem] z-10 mt-5 flex flex-wrap items-center justify-end gap-2 rounded-xl border border-line bg-white/95 p-2.5 shadow-lift backdrop-blur sm:bottom-3">
-        <Link href={id ? `/clients/${id}` : "/clients"} className={`mr-auto inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-ink-soft hover:text-navy ${isNew ? "max-sm:hidden" : ""}`}>Cancel</Link>
+      <FormActions sticky className={`mt-5 ${isNew ? "max-sm:[&>a]:hidden" : ""}`} cancel={id ? `/clients/${id}` : "/clients"}>
+        <Button name="next" value="view" className="max-sm:px-3">Save client</Button>
         {isNew && <Button variant="secondary" name="next" value="another" className="max-sm:flex-1 max-sm:px-2.5">Save and create another</Button>}
-        <Button name="next" value="view" className={isNew ? "max-sm:px-3" : ""}>Save client</Button>
-      </div>
+      </FormActions>
     </form>
   );
 }

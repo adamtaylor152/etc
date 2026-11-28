@@ -29,7 +29,8 @@ export function Card({ children, className = "", title, actions }: { children: R
       {(title || actions) && (
         <div className="mb-3 flex items-center justify-between gap-2">
           {title && <h2 className="font-display text-[0.95rem] font-semibold">{title}</h2>}
-          {actions}
+          {/* A 44px link or a button beside the title doesn't make its card's header taller than the next one's. */}
+          {actions && (title ? <div className="-my-2.5 flex items-center gap-2">{actions}</div> : actions)}
         </div>
       )}
       {children}
@@ -86,7 +87,7 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 }
 
 // 16px on phones (iOS zooms the page on anything smaller), 14px from tablet up to match the rest of the app.
-export const inputCls = "w-full min-h-10 max-sm:min-h-11 rounded-lg border border-line bg-white px-3 py-2 text-base sm:text-sm outline-none hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 disabled:bg-tint disabled:text-ink-soft";
+export const inputCls = "w-full min-h-10 max-sm:min-h-11 rounded-lg border border-line bg-white px-3 py-2 text-base sm:text-sm hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 disabled:bg-tint disabled:text-ink-soft";
 
 export function Input(p: ComponentProps<"input">) {
   return <input {...p} className={`${inputCls} ${p.className ?? ""}`} />;
@@ -94,6 +95,40 @@ export function Input(p: ComponentProps<"input">) {
 
 export function Textarea(p: ComponentProps<"textarea">) {
   return <textarea {...p} className={`${inputCls} ${p.className ?? ""}`} />;
+}
+
+/**
+ * The end of every create/edit form, always in the same place: the save button first, a quiet Cancel after it, any small
+ * print underneath. `sticky` keeps it on screen on long forms.
+ */
+export function FormActions({ children, cancel, note, sticky = false, className = "" }: { children: ReactNode; cancel?: ComponentProps<typeof Link>["href"]; note?: ReactNode; sticky?: boolean; className?: string }) {
+  return (
+    <div className={`flex flex-wrap items-center gap-2 ${sticky ? "sticky bottom-[4.5rem] z-10 rounded-xl border border-line bg-white/95 p-2.5 shadow-lift backdrop-blur sm:bottom-3" : "border-t border-line-soft pt-5"} ${className}`}>
+      {children}
+      {cancel != null && <Link href={cancel} className="inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-ink-soft hover:bg-tint hover:text-navy max-sm:min-h-11">Cancel</Link>}
+      {note && <div className="w-full"><p className="max-w-[70ch] text-xs text-ink-soft">{note}</p></div>}
+    </div>
+  );
+}
+
+/** A choice chip: the label around a real radio or checkbox, a pill that fills in when it is the chosen one. */
+export const chip = "inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-line bg-white px-3.5 text-sm font-semibold text-ink-soft hover:border-ink-faint/60 hover:text-navy has-checked:border-blue/30 has-checked:bg-blue/8 has-checked:text-blue-deep has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-blue";
+
+/** Who does the work: a chip per person, posted as `userId`. Give it a legend, or `label` when the heading is already there. */
+export function PeopleChips({ people, checked = [], legend, label }: { people: { id: string; name: string; color?: string | null }[]; checked?: string[] | true; legend?: string; label?: string }) {
+  return (
+    <fieldset aria-label={legend ? undefined : label} className="min-w-0">
+      {legend && <legend className="mb-1.5 text-sm font-semibold">{legend}</legend>}
+      <div className="flex flex-wrap gap-2">
+        {people.map((p) => (
+          <label key={p.id} className={chip}>
+            <input type="checkbox" name="userId" value={p.id} defaultChecked={checked === true || checked.includes(p.id)} className="size-4" />
+            {p.color && <span className="size-2.5 rounded-full" style={{ background: p.color }} aria-hidden />}{p.name}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
 }
 
 /** Nothing here yet: say so plainly and, where there is one, point at the next step. */
@@ -120,13 +155,14 @@ export function Dl({ rows }: { rows: [string, ReactNode][] }) {
   );
 }
 
+// The rule under the strip is an inset shadow, not a border the tabs overlap: an overlap makes the strip scroll up and down.
 export function Tabs({ items, active }: { items: { href: string; label: string; count?: number }[]; active: string }) {
   return (
-    <nav className="mb-4 flex gap-1 overflow-x-auto border-b border-line">
+    <nav className="mb-4 flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--color-line)]">
       {items.map((t) => (
         <Link key={t.href} href={t.href} aria-current={t.label === active ? "page" : undefined}
-          className={`-mb-px inline-flex items-center whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold max-sm:min-h-11 ${t.label === active ? "border-blue text-navy" : "border-transparent text-ink-soft hover:border-line hover:text-navy"}`}>
-          {t.label}{t.count != null && <span className="ml-1.5 rounded-full bg-tint px-1.5 text-xs text-ink-soft tabular-nums">{t.count}</span>}
+          className={`inline-flex items-center whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold max-sm:min-h-11 ${t.label === active ? "border-blue text-navy" : "border-transparent text-ink-soft hover:border-line hover:text-navy"}`}>
+          {t.label}{t.count != null && <span className="ml-1.5 rounded-full bg-tint px-1.5 text-xs text-ink-soft tabular-nums">{figure(t.count)}</span>}
         </Link>
       ))}
     </nav>

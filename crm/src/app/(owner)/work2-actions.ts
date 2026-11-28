@@ -106,12 +106,12 @@ export async function collectPayments(f: FormData) {
   const ids = f.getAll("invoiceId").map(String);
   const rows = ids.map((id) => ({ id, cents: cents(str(f, `amount_${id}`)) })).filter((r) => r.cents > 0);
   try {
-    if (!rows.length) throw new TransitionError("Enter an amount for at least one invoice");
+    if (!rows.length) throw new TransitionError("Enter an amount for at least one invoice.");
     const open = await db.invoice.findMany({ where: { id: { in: rows.map((r) => r.id) }, businessId: user.businessId, clientId } });
     for (const r of rows) {
       const inv = open.find((i) => i.id === r.id);
       if (!inv) throw new TransitionError("An invoice changed. Refresh and try again.");
-      if (r.cents > inv.totalCents - inv.amountPaidCents) throw new TransitionError(`That's more than invoice #${inv.number} owes`);
+      if (r.cents > inv.totalCents - inv.amountPaidCents) throw new TransitionError(`That's more than invoice #${inv.number} owes.`);
     }
     for (const r of rows) {
       await recordPayment(user, { invoiceId: r.id, method, amountCents: r.cents, reference: str(f, "reference") || undefined, note: str(f, "note") || undefined, receivedAt: day.test(when) ? fromLocalInput(`${when}T12:00`) ?? undefined : undefined });

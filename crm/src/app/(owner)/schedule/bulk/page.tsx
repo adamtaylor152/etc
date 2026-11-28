@@ -2,7 +2,7 @@
 import { requireOwner } from "@/server/auth";
 import { Flash } from "@/components/flash";
 import { ScheduleTabs } from "@/components/schedule-tabs";
-import { Button, Card, Empty, Field, Input, inputCls, Notice } from "@/components/ui";
+import { Button, Card, Empty, Field, figure, Input, inputCls, Notice } from "@/components/ui";
 import { prettyMinutes, todayLocal } from "@/server/dates";
 import { businessId } from "@/server/db";
 import { loadAvailability } from "@/server/schedule-data";
@@ -30,7 +30,7 @@ export default async function Bulk({ searchParams }: PageProps<"/schedule/bulk">
     <>
       <ScheduleTabs active="/schedule/bulk" sub="For weather days or when someone is out: pick what is on the schedule, then move it or hand it to someone else." />
       <Flash error={sp.error} />
-      {typeof sp.done === "string" && <Notice tone="good">Updated {sp.done} item{sp.done === "1" ? "" : "s"}.</Notice>}
+      {typeof sp.done === "string" && <Notice tone="good">Updated {figure(Number(sp.done))} item{sp.done === "1" ? "" : "s"}.</Notice>}
       <Card className="mb-5">
         <form className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
           <div className="sm:w-40"><Field label="From"><Input type="date" name="from" defaultValue={from} /></Field></div>
@@ -43,7 +43,7 @@ export default async function Bulk({ searchParams }: PageProps<"/schedule/bulk">
         <form action={bulkSchedule} className="overflow-hidden rounded-xl border border-line bg-white shadow-card">
           <input type="hidden" name="back" value={`/schedule/bulk?from=${from}&to=${to}${who ? `&person=${who}` : ""}`} />
           <div className="border-b border-line px-4 py-3 sm:px-5">
-            <h2 className="font-display text-[0.95rem] font-semibold">On the schedule <span className="font-sans text-sm font-normal tabular-nums text-ink-soft">({rows.length})</span></h2>
+            <h2 className="font-display text-[0.95rem] font-semibold">On the schedule <span className="font-sans text-sm font-normal tabular-nums text-ink-soft">({figure(rows.length)})</span></h2>
             <p className="mt-0.5 text-xs text-ink-soft">Everything starts ticked. Untick anything that should stay as it is.</p>
           </div>
           <ul className="divide-y divide-line-soft text-sm">

@@ -9,7 +9,7 @@ import { ChevronLeft, ChevronRight, Eye, EyeOff, Navigation, Printer, TriangleAl
 import { DatePick } from "@/components/auto-submit";
 import { RouteReorder } from "@/components/field/route-reorder";
 import { RouteMap } from "@/components/route-map";
-import { Badge, Button, ButtonLink, Card, Empty, Field, Input, PageHeader, btn, inputCls } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, Empty, Field, Input, PageHeader, btn, figure, inputCls, PeopleChips } from "@/components/ui";
 import { addDays, fromLocalInput, prettyDate, prettyTime, todayLocal, toDbDate } from "@/server/dates";
 import { business, businessId, db } from "@/server/db";
 import { clientName } from "@/server/queries";
@@ -56,7 +56,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
     <>
       <PageHeader
         title={storm ? `Route · ${storm.name}` : `Route · ${prettyDate(day)}`}
-        sub={<span className="tabular-nums">{visits.length} stop{visits.length === 1 ? "" : "s"}{showDone ? "" : " left"}</span>}
+        sub={<span className="tabular-nums">{figure(visits.length)} stop{visits.length === 1 ? "" : "s"}{showDone ? "" : " left"}</span>}
         actions={<div className="no-print flex flex-wrap items-center gap-2">
           {!storm && (
             // One control: step a day either way, or pick one (the page reloads on the day picked).
@@ -103,10 +103,8 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
                     <summary className="flex min-h-8 items-center text-sm font-semibold max-sm:min-h-11">Split this route between people</summary>
                     <form action={routeSplit} className="mt-2">
                       <input type="hidden" name="back" value={here} />{storm ? <input type="hidden" name="storm" value={storm.id} /> : <input type="hidden" name="date" value={day} />}
-                      <div className="flex flex-wrap items-center gap-x-4">
-                        {team.map((u) => <label key={u.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="userId" value={u.id} defaultChecked className="size-5" />{who(u)}</label>)}
-                      </div>
-                      <Button variant="secondary" className="mt-1">Split route</Button>
+                      <PeopleChips people={team.map((u) => ({ id: u.id, name: who(u) }))} checked label="Split between" />
+                      <Button variant="secondary" className="mt-3">Split route</Button>
                       <p className="mt-2 text-xs text-ink-soft">Keeps each community together and evens out the estimated time (driving plus {times.serviceMin} min a stop). Replaces who&apos;s assigned to open stops.</p>
                     </form>
                   </details>
@@ -140,7 +138,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
         {groups.length ? (
           <div className="space-y-5">
             {groups.map((g) => (
-              <Card key={g.code ?? "none"} title={g.name} actions={<span className="text-xs font-medium tabular-nums text-ink-soft">{g.visits.length} stop{g.visits.length === 1 ? "" : "s"}</span>} className="print:break-inside-avoid">
+              <Card key={g.code ?? "none"} title={g.name} actions={<span className="text-xs font-medium tabular-nums text-ink-soft">{figure(g.visits.length)} stop{g.visits.length === 1 ? "" : "s"}</span>} className="print:break-inside-avoid">
                 <div className="-my-1">
                   <RouteReorder action={routeReorder} hidden={{ back: here }} start={stopNo.get(g.visits[0]?.id) ?? 1}
                     saves={[

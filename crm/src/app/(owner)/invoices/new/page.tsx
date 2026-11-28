@@ -7,7 +7,7 @@ import { ClientPick } from "@/components/client-pick";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
 import { LineItems } from "@/components/line-items";
-import { Button, Card, Field, Input, inputCls } from "@/components/ui";
+import { Button, Card, Field, Input, figure, inputCls, FormActions } from "@/components/ui";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
 import { clientName } from "@/server/queries";
@@ -37,7 +37,7 @@ export default async function NewInvoice({ searchParams }: PageProps<"/invoices/
   const ready = byJob.size > 0;
   return (
     <>
-      <DetailHeader back={{ href: `/clients/${client.id}`, label: clientName(client) }} title="New invoice" sub={<>For {clientName(client)} · <Link href="/invoices/new" className="font-semibold text-blue hover:text-blue-deep">Change client</Link></>} />
+      <DetailHeader back={{ href: `/clients/${client.id}`, label: clientName(client) }} title="New invoice" sub={<>For <Link href={`/clients/${client.id}`} className="font-semibold text-blue hover:text-blue-deep">{clientName(client)}</Link> · <Link href="/invoices/new" className="font-semibold text-blue hover:text-blue-deep">Change client</Link></>} />
       <div>
         <Flash error={s("error")} />
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] [&>*]:min-w-0">
@@ -47,7 +47,7 @@ export default async function NewInvoice({ searchParams }: PageProps<"/invoices/
                 <ul className="divide-y divide-line-soft text-sm">
                   {[...byJob.entries()].map(([id, j]) => (
                     <li key={id} className="flex items-baseline justify-between gap-3 py-2.5 first:pt-0">
-                      <span className="min-w-0"><Link href={`/jobs/${id}`} className="font-semibold text-blue hover:text-blue-deep">Job #{j.number} {j.title}</Link><span className="block text-xs tabular-nums text-ink-soft">{j.n} charge{j.n === 1 ? "" : "s"}</span></span>
+                      <span className="min-w-0"><Link href={`/jobs/${id}`} className="font-semibold text-blue hover:text-blue-deep">Job #{j.number} {j.title}</Link><span className="block text-xs tabular-nums text-ink-soft">{figure(j.n)} charge{j.n === 1 ? "" : "s"}</span></span>
                       <Amount cents={j.cents} className="font-medium" />
                     </li>
                   ))}
@@ -71,10 +71,7 @@ export default async function NewInvoice({ searchParams }: PageProps<"/invoices/
               </div>
               {client.properties.length > 1 && <Field label="Property"><select name="propertyId" className={inputCls}>{client.properties.map((p) => <option key={p.id} value={p.id}>{p.formatted}</option>)}</select></Field>}
               <LineItems services={services.map((sv) => ({ id: sv.id, name: sv.name, description: sv.description, unitPriceCents: sv.unitPriceCents }))} />
-              <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-4">
-                <Button variant={ready ? "secondary" : "primary"}>Save draft invoice</Button>
-                <span className="text-xs text-ink-soft">Saves as a draft. Send it, text it, or collect payment from the invoice page.</span>
-              </div>
+              <FormActions cancel={`/clients/${client.id}`} note="Saves as a draft. Send it, text it, or collect payment from the invoice page."><Button variant={ready ? "secondary" : "primary"}>Save draft invoice</Button></FormActions>
             </form>
           </Card>
         </div>

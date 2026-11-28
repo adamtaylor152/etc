@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bell, BellOff, ChevronDown, LogOut, Menu, MessageSquare, Plus, X } from "lucide-react";
+import { Bell, BellOff, ChevronDown, LogOut, Menu, MessageSquare, Plus, Settings, X } from "lucide-react";
 import { usePush } from "@/components/sw-register";
+import { figure } from "@/components/ui";
 import { CREATE, NAV } from "./nav";
 import { GlobalSearch } from "./global-search";
 
@@ -49,7 +50,7 @@ function CreateMenu({ onPick, align = "left" }: { onPick?: () => void; align?: "
 
 function Sidebar({ counts, onNavigate }: { counts: { unread: number; toMatch: number }; onNavigate?: () => void }) {
   const path = usePathname();
-  const badge = (b?: "unread" | "toMatch") => (b && counts[b] ? <span className="ml-auto rounded-full bg-sky px-1.5 text-[11px] font-bold leading-[18px] text-night tabular-nums">{counts[b]}</span> : null);
+  const badge = (b?: "unread" | "toMatch") => (b && counts[b] ? <span className="ml-auto rounded-full bg-sky px-1.5 text-[11px] font-bold leading-[18px] text-night tabular-nums">{figure(counts[b])}</span> : null);
   return (
     <div className="flex h-full flex-col bg-night text-white">
       <div className="flex h-14 shrink-0 items-center px-4">
@@ -102,7 +103,7 @@ function AccountMenu({ email, signOut, pushKey }: { email: string; signOut: (f: 
       {open && (
         <div role="menu" className="absolute right-0 top-full z-40 mt-2 w-60 overflow-hidden rounded-xl border border-line bg-white py-1.5 shadow-lg">
           <p className="truncate px-4 py-2 text-xs text-ink-soft">{email}</p>
-          <Link role="menuitem" href="/settings" onClick={() => setOpen(false)} className="flex items-center px-4 py-2 text-sm font-semibold hover:bg-tint max-sm:min-h-11">Settings</Link>
+          <Link role="menuitem" href="/settings" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-2 text-sm font-semibold hover:bg-tint max-sm:min-h-11"><Settings className="size-4" aria-hidden />Settings</Link>
           {push.state && (
             <button type="button" role="menuitem" onClick={push.toggle} disabled={push.state === "busy" || push.state === "blocked"}
               className="flex w-full items-start gap-2 px-4 py-2 text-left text-sm font-semibold hover:bg-tint disabled:font-medium disabled:text-ink-soft disabled:hover:bg-transparent max-sm:min-h-11">
@@ -123,30 +124,33 @@ export function AppShell({ children, counts, email, signOut, pushKey }: { childr
   // Ask the service worker to keep a copy of each page opened here, to show with no signal (public/sw.js "message").
   useEffect(() => { navigator.serviceWorker?.controller?.postMessage({ saveCopy: location.pathname + location.search }); }, [path]);
   const open = drawer === path;
+  const menu = useRef<HTMLDialogElement>(null);
+  useEffect(() => { if (open && !menu.current?.open) menu.current?.showModal(); }, [open]);
   return (
     <div data-owner-shell className="min-h-screen lg:pl-60">
       <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-60 lg:block"><Sidebar counts={counts} /></aside>
       {open && (
-        <div className="no-print fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
-          <button type="button" className="absolute inset-0 bg-night/60 backdrop-blur-[2px]" aria-label="Close menu" onClick={() => setDrawer(null)} />
+        // The browser's modal: focus moves in, stays in, Escape closes, and close() hands focus back to the menu button.
+        <dialog ref={menu} aria-label="Menu" onClose={() => setDrawer(null)} onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
+          className="no-print m-0 h-full max-h-none w-full max-w-none overflow-hidden bg-transparent p-0 backdrop:bg-night/60 backdrop:backdrop-blur-[2px]">
           <div className="relative h-full w-72 max-w-[85%] shadow-xl">
             <Sidebar counts={counts} onNavigate={() => setDrawer(null)} />
-            <button type="button" onClick={() => setDrawer(null)} className="absolute right-2 top-1.5 grid size-11 place-items-center rounded-full text-white/80 hover:bg-white/10" aria-label="Close menu"><X className="size-5" aria-hidden /></button>
+            <button type="button" onClick={(e) => e.currentTarget.closest("dialog")?.close()} className="absolute right-2 top-1.5 grid size-11 place-items-center rounded-full text-white/80 hover:bg-white/10" aria-label="Close menu"><X className="size-5" aria-hidden /></button>
           </div>
-        </div>
+        </dialog>
       )}
       {/* Icon buttons are 44px squares on phones (36px from tablet up), so the gaps between them close up to make room. */}
       <header className="no-print sticky top-0 z-20 flex h-14 items-center gap-1 border-b border-line bg-white/90 px-2 backdrop-blur-md sm:gap-3 sm:px-6">
         <button type="button" onClick={() => setDrawer(path)} className="grid size-11 place-items-center rounded-lg hover:bg-tint sm:size-9 lg:hidden" aria-label="Open menu"><Menu className="size-5" aria-hidden /></button>
         <Link href="/" aria-label="Home" className="flex min-h-11 items-center px-1 font-display text-xl font-bold lg:hidden">etc<span className="text-blue">.</span></Link>
         <div className="flex min-w-0 flex-1 justify-end lg:block"><GlobalSearch /></div>
-        <Link href="/messages" className="relative grid size-11 place-items-center rounded-full hover:bg-tint sm:size-9" aria-label={`Messages${counts.unread ? `, ${counts.unread} unread` : ""}`}>
+        <Link href="/messages" className="relative grid size-11 place-items-center rounded-full hover:bg-tint sm:size-9" aria-label={`Messages${counts.unread ? `, ${figure(counts.unread)} unread` : ""}`}>
           <MessageSquare className="size-5 text-navy" aria-hidden />
-          {counts.unread > 0 && <span className="absolute right-0.5 top-0.5 min-w-4 rounded-full bg-blue px-1 text-center text-[10px] font-bold leading-4 text-white sm:-right-0.5 sm:-top-0.5">{counts.unread}</span>}
+          {counts.unread > 0 && <span className="absolute right-0.5 top-0.5 min-w-4 rounded-full bg-blue px-1 text-center text-[10px] font-bold leading-4 text-white sm:-right-0.5 sm:-top-0.5">{figure(counts.unread)}</span>}
         </Link>
-        <Link href={counts.toMatch ? "/payments/unmatched" : "/activity"} className="relative hidden size-9 place-items-center rounded-full hover:bg-tint sm:grid" aria-label={counts.toMatch ? `Payments to match: ${counts.toMatch}` : "Activity"}>
+        <Link href={counts.toMatch ? "/payments/unmatched" : "/activity"} className="relative hidden size-9 place-items-center rounded-full hover:bg-tint sm:grid" aria-label={counts.toMatch ? `Payments to match: ${figure(counts.toMatch)}` : "Activity"}>
           <Bell className="size-5 text-navy" aria-hidden />
-          {counts.toMatch > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-amber-400 px-1 text-center text-[10px] font-bold leading-4 text-night">{counts.toMatch}</span>}
+          {counts.toMatch > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-amber-400 px-1 text-center text-[10px] font-bold leading-4 text-night">{figure(counts.toMatch)}</span>}
         </Link>
         <div className="max-sm:ml-1 lg:hidden"><CreateMenu align="right" /></div>
         <AccountMenu email={email} signOut={signOut} pushKey={pushKey} />

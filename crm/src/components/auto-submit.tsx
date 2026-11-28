@@ -23,7 +23,7 @@ export function DatePick({ date, who, night }: { date: string; who?: string; nig
 /** A <select> that submits its form on change (list filters). */
 export function AutoSubmit({ name, defaultValue, options }: { name: string; defaultValue: string; options: { value: string; label: string }[] }) {
   return (
-    <select name={name} defaultValue={defaultValue} onChange={(e) => e.currentTarget.form?.requestSubmit()} className="min-h-9 rounded-lg border border-line bg-white px-2.5 text-base outline-none hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-sm">
+    <select name={name} defaultValue={defaultValue} onChange={(e) => e.currentTarget.form?.requestSubmit()} className="min-h-9 rounded-lg border border-line bg-white px-2.5 text-base hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-sm">
       {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
   );

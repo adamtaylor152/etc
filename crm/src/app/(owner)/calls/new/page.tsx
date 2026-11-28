@@ -3,7 +3,7 @@ import { requireOwner } from "@/server/auth";
 import { ClientSelect } from "@/components/client-select";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
-import { Button, ButtonLink, Card, Field, Input, inputCls, Textarea } from "@/components/ui";
+import { Button, Card, Field, Input, inputCls, Textarea, FormActions } from "@/components/ui";
 import { toLocalInput } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { clientName } from "@/server/queries";
@@ -27,9 +27,9 @@ export default async function NewCall({ searchParams }: PageProps<"/calls/new">)
           <form action={callLog} className="space-y-3">
             <input type="hidden" name="back" value={back} />
             <Field label="Client">
-              <ClientSelect initial={client && { id: client.id, name: clientName(client) }} none="Not a client yet (enter the number below)" />
+              <ClientSelect initial={client && { id: client.id, name: clientName(client) }} />
             </Field>
-            <Field label="Phone number (if not a client)"><Input name="number" type="tel" autoComplete="off" placeholder="403-555-0101" /></Field>
+            <Field label="Phone number (if not a client)"><Input name="number" type="tel" autoComplete="off" placeholder="(403) 555-0101" /></Field>
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Direction"><select name="direction" className={inputCls}><option value="IN">They called</option><option value="OUT">We called</option></select></Field>
               <Field label="Outcome"><select name="status" className={inputCls}><option value="answered">Talked</option><option value="voicemail">Voicemail</option><option value="missed">Missed</option><option value="no_answer">No answer</option></select></Field>
@@ -37,10 +37,7 @@ export default async function NewCall({ searchParams }: PageProps<"/calls/new">)
             </div>
             <Field label="When"><Input name="startedAt" type="datetime-local" defaultValue={toLocalInput(new Date())} /></Field>
             <Field label="Notes"><Textarea name="notes" rows={4} placeholder="What was it about? Next steps?" /></Field>
-            <div className="flex flex-wrap gap-2 border-t border-line-soft pt-4">
-              <Button>Save call</Button>
-              <ButtonLink href={back}>Cancel</ButtonLink>
-            </div>
+            <FormActions cancel={back}><Button>Save call</Button></FormActions>
           </form>
         </Card>
       </div>

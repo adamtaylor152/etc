@@ -43,7 +43,7 @@ const lineRows = (lines: QuoteLineInput[]) => lines.map((l, i) => ({
 /** What gets stored: the options that have lines (at most 4); a line pointing at anything else is common to all. */
 function optionSet(options: QuoteOption[] | undefined, lines: QuoteLineInput[]) {
   const used = (options ?? []).filter((o) => lines.some((l) => l.optionKey === o.key)).slice(0, 4);
-  if (used.length === 1) throw new TransitionError('One option isn\'t a choice: put lines in a second option, or set every line back to "Every option"');
+  if (used.length === 1) throw new TransitionError('One option isn\'t a choice: put lines in a second option, or set every line back to “Every option”');
   const rec = used.find((o) => o.recommended)?.key;
   return {
     options: used.map((o, i) => ({ key: o.key, name: o.name.trim().slice(0, 60) || `Option ${i + 1}`, recommended: o.key === rec })),
@@ -51,8 +51,8 @@ function optionSet(options: QuoteOption[] | undefined, lines: QuoteLineInput[]) 
   };
 }
 
-/** `from`: a template or another quote ("create similar") whose discount and deposit settings carry over; the lines come from the form. */
-export async function createQuote(user: Actor, input: { clientId: string; propertyId?: string | null; requestId?: string | null; title: string; message?: string; lines: QuoteLineInput[]; options?: QuoteOption[]; from?: { templateId?: string; quoteId?: string } }) {
+/** `from`: a template or another quote ("create similar") whose discount and deposit settings carry over; the lines come from the form. A `discount` given wins over theirs. */
+export async function createQuote(user: Actor, input: { clientId: string; propertyId?: string | null; requestId?: string | null; title: string; message?: string; lines: QuoteLineInput[]; options?: QuoteOption[]; discount?: DiscountInput; from?: { templateId?: string; quoteId?: string } }) {
   await db.client.findFirstOrThrow({ where: { id: input.clientId, businessId: user.businessId } });
   const set = optionSet(input.options, input.lines);
   return db.$transaction(async (tx) => {
@@ -60,7 +60,7 @@ export async function createQuote(user: Actor, input: { clientId: string; proper
     const tpl = input.from?.templateId ? await tx.quoteTemplate.findFirst({ where: { id: input.from.templateId, businessId: user.businessId } }) : null;
     const like = input.from?.quoteId ? await tx.quote.findFirst({ where: { id: input.from.quoteId, businessId: user.businessId } }) : null;
     const src = tpl ?? like;
-    const d = discountOf(src ? { type: src.discountType, value: like && like.discountType !== "PERCENT" ? like.discountCents : src.discountValue } : { type: "FIXED", value: 0 });
+    const d = discountOf(input.discount ?? (src ? { type: src.discountType, value: like && like.discountType !== "PERCENT" ? like.discountCents : src.discountValue } : { type: "FIXED", value: 0 }));
     const q = await tx.quote.create({
       data: {
         businessId: user.businessId, number: await nextNumber(tx, user.businessId, "QUOTE"), clientId: input.clientId,
@@ -155,7 +155,7 @@ export async function approveQuote(quoteId: string, input: { name: string; selec
     await approveOnce(tx, q, { approvedAt: new Date(), approvedByName: input.name, approvedIp: input.ip, chosenOption: option?.key ?? null, ...(await money(tx, q.businessId, lines, q, option?.key)) }); // a percent discount follows the option and what they ticked
     await logActivity(tx, { businessId: q.businessId, type: "quote.approved", entityType: "Quote", entityId: quoteId, actorType: "CLIENT", actorClientId: q.clientId, clientId: q.clientId, data: { name: input.name, ...(option ? { option: option.name } : {}) } });
     await createDepositInvoice(tx, quoteId);
-    await notifyOwners(tx, q.businessId, `Quote #${q.number} approved`, `${input.name} approved "${q.title}"${option ? ` and chose "${option.name}"` : ""}. Convert it to a job and book a date.`, `/quotes/${quoteId}`, `quote:${quoteId}:approved`);
+    await notifyOwners(tx, q.businessId, `Quote #${q.number} approved`, `${input.name} approved “${q.title}”${option ? ` and chose “${option.name}”` : ""}. Convert it to a job and book a date.`, `/quotes/${quoteId}`, `quote:${quoteId}:approved`);
     await enqueue(tx, {
       businessId: q.businessId, template: "quote.approved", to: q.client.email, replyTo: env.helpEmail, priority: 3, props: { quoteId },
       dedupeKey: `quote:${quoteId}:approved-client`, clientId: q.clientId, entityType: "Quote", entityId: quoteId,
@@ -185,7 +185,7 @@ export async function declineQuote(quoteId: string, reason: string, user?: Actor
       businessId: q.businessId, type: "quote.declined", entityType: "Quote", entityId: quoteId, clientId: q.clientId, data: { reason },
       ...(user ? { actorType: "USER" as const, actorUserId: user.id } : { actorType: "CLIENT" as const, actorClientId: q.clientId }),
     });
-    if (!user) await notifyOwners(tx, q.businessId, `Quote #${q.number} declined`, `${clientName(q.client)} declined "${q.title}".${reason ? `\nReason: ${reason}` : " No reason given."}`, `/quotes/${quoteId}`, `quote:${quoteId}:declined:${Date.now()}`);
+    if (!user) await notifyOwners(tx, q.businessId, `Quote #${q.number} declined`, `${clientName(q.client)} declined “${q.title}”.${reason ? `\nReason: ${reason}` : " No reason given."}`, `/quotes/${quoteId}`, `quote:${quoteId}:declined:${Date.now()}`);
   });
   if (!user) kickOutbox();
 }
@@ -221,7 +221,7 @@ export async function convertQuote(user: Actor, quoteId: string, input: { date: 
     assertQuoteTransition(q.status, "CONVERTED");
     if (q.depositRequired && !input.skipDeposit) {
       const unpaid = await tx.invoice.findFirst({ where: { kind: "DEPOSIT", quoteId: q.id, status: { notIn: ["PAID", "VOID"] } } });
-      if (unpaid) throw new TransitionError(`The deposit (invoice #${unpaid.number}) hasn't been paid yet. Tick "book without the deposit" to go ahead anyway.`);
+      if (unpaid) throw new TransitionError(`The deposit (invoice #${unpaid.number}) hasn't been paid yet. Tick “book without the deposit” to go ahead anyway.`);
     }
     const propertyId = q.propertyId ?? q.request?.propertyId ?? (await tx.property.findFirst({ where: { clientId: q.clientId, archivedAt: null }, orderBy: { isDefault: "desc" } }))?.id;
     if (!propertyId) throw new TransitionError("The client needs an address first");
@@ -275,7 +275,7 @@ export async function saveQuoteTemplate(user: Actor, quoteId: string, name: stri
 }
 
 export async function renameQuoteTemplate(user: Actor, id: string, name: string) {
-  if (await db.quoteTemplate.findFirst({ where: { businessId: user.businessId, name, id: { not: id } } })) throw new TransitionError(`There's already a template called "${name}"`);
+  if (await db.quoteTemplate.findFirst({ where: { businessId: user.businessId, name, id: { not: id } } })) throw new TransitionError(`There's already a template called “${name}”`);
   await db.quoteTemplate.updateMany({ where: { id, businessId: user.businessId }, data: { name } });
 }
 

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Flash } from "@/components/flash";
 import { LineItems } from "@/components/line-items";
-import { Button, ButtonLink, Card, Field, Input, Textarea, inputCls } from "@/components/ui";
+import { Button, Card, Field, Input, Textarea, inputCls, FormActions } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
 import { Lock } from "lucide-react";
 import { requireOwner } from "@/server/auth";
@@ -42,7 +42,7 @@ export default async function EditJob({ params, searchParams }: PageProps<"/jobs
     </div>
   );
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="max-w-2xl">
       <DetailHeader back={{ href: `/jobs/${job.id}`, label: `Job #${job.number}` }} title={`Edit job #${job.number}`}
         sub={<>For <Link className="font-semibold text-blue hover:text-blue-deep" href={`/clients/${job.clientId}`}>{clientName(job.client)}</Link></>} />
       <Flash error={sp.error} />
@@ -71,7 +71,7 @@ export default async function EditJob({ params, searchParams }: PageProps<"/jobs
               </Field>
             ))}
           </div>
-          <div className="flex flex-wrap gap-2 border-t border-line-soft pt-5"><Button>Save changes</Button><ButtonLink href={`/jobs/${job.id}`}>Cancel</ButtonLink></div>
+          <FormActions cancel={`/jobs/${job.id}`}><Button>Save changes</Button></FormActions>
         </form>
       </Card>
     </div>

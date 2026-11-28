@@ -1,5 +1,6 @@
 // New quote from a request (/quotes/new?request=...) or for a client (?client=...), optionally pre-filled from a
 // saved template (&template=...) or another quote (&similar=..., "create similar quote").
+import { KeepForm } from "@/components/keep-form";
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,7 +9,7 @@ import { Flash } from "@/components/flash";
 import { Gallery } from "@/components/gallery";
 import { QuoteLinesEditor } from "@/components/quote-lines";
 import { DetailHeader } from "@/components/detail-header";
-import { Button, Card, Field, Input, Textarea, inputCls } from "@/components/ui";
+import { Button, Card, Field, Input, Textarea, inputCls, FormActions } from "@/components/ui";
 import { businessId, db } from "@/server/db";
 import { templateLines } from "@/server/ops/quotes";
 import { clientName } from "@/server/queries";
@@ -44,7 +45,7 @@ export default async function NewQuote({ searchParams }: PageProps<"/quotes/new"
   return (
     <div className="max-w-3xl">
       <DetailHeader back={request ? { href: `/requests/${request.id}`, label: `Request #${request.number}` } : { href: `/clients/${client.id}`, label: clientName(client) }} title="New quote"
-        sub={<>For <Link className={link} href={`/clients/${client.id}`}>{clientName(client)}</Link>{request && <> · from <Link className={link} href={`/requests/${request.id}`}>request #{request.number}</Link></>}{like && <> · like <Link className={link} href={`/quotes/${like.id}`}>quote #{like.number}</Link></>}</>} />
+        sub={<>For <Link className={link} href={`/clients/${client.id}`}>{clientName(client)}</Link>{!request && <> · <Link className={link} href={`/quotes/new${Object.keys(keep).length ? `?${new URLSearchParams(keep)}` : ""}`}>Change client</Link></>}{request && <> · from <Link className={link} href={`/requests/${request.id}`}>request #{request.number}</Link></>}{like && <> · like <Link className={link} href={`/quotes/${like.id}`}>quote #{like.number}</Link></>}</>} />
       <Flash error={sp.error} />
       {templates.length > 0 && !like && (
         <div className="mb-4 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Start from a template">
@@ -56,7 +57,7 @@ export default async function NewQuote({ searchParams }: PageProps<"/quotes/new"
         {photos.length > 0 && <Card title="Client's photos"><Gallery photos={photos} back={`/quotes/new?request=${request!.id}`} controls={false} /></Card>}
         {request?.notes && <Card title="Client's notes"><p className="max-w-[70ch] whitespace-pre-line text-sm">{request.notes}</p></Card>}
         <Card>
-          <form key={tpl?.id ?? like?.id ?? "blank"} action={quoteCreate} className="space-y-5">
+          <KeepForm key={tpl?.id ?? like?.id ?? "blank"} action={quoteCreate} className="space-y-5">
             <input type="hidden" name="clientId" value={client.id} />
             {tpl && <input type="hidden" name="templateId" value={tpl.id} />}
             {like && <input type="hidden" name="similarId" value={like.id} />}
@@ -68,15 +69,14 @@ export default async function NewQuote({ searchParams }: PageProps<"/quotes/new"
               </Field>
             </div>
             <div className="border-t border-line-soft pt-5">
-              <QuoteLinesEditor lines={lines} options={src?.options} services={services.map((s) => ({ name: s.name, description: s.description, unitPriceCents: s.unitPriceCents }))} />
+              <QuoteLinesEditor lines={lines} options={src?.options} services={services.map((s) => ({ id: s.id, name: s.name, description: s.description, unitPriceCents: s.unitPriceCents }))} />
             </div>
             <Field label="Message to the client (optional)"><Textarea name="message" rows={3} defaultValue={src?.message ?? ""} placeholder="Thanks for the photos! Here's what we'd do…" /></Field>
-            <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-3 border-t border-line-soft pt-4">
-              <p className="mr-auto max-w-[52ch] text-xs text-ink-soft">{src ? <>The options, discount and deposit settings come along too (line photos don&apos;t); check them on the next screen. The quote gets a new number and 30 days to respond.</> : "Saved as a draft. Discount, deposit and line photos are on the next screen, where you send it."}</p>
-              <Link href={request ? `/requests/${request.id}` : `/clients/${client.id}`} className="inline-flex min-h-10 items-center rounded-lg px-1 text-sm font-semibold text-ink-soft hover:text-navy">Cancel</Link>
+            <FormActions cancel={request ? `/requests/${request.id}` : `/clients/${client.id}`}
+              note={src ? <>The options, discount and deposit settings come along too (line photos don&apos;t); check them on the next screen. The quote gets a new number and 30 days to respond.</> : "Saved as a draft. Discount, deposit and line photos are on the next screen, where you send it."}>
               <Button>Create quote</Button>
-            </div>
-          </form>
+            </FormActions>
+          </KeepForm>
         </Card>
       </div>
     </div>

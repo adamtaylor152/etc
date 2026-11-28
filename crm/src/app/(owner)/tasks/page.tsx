@@ -2,7 +2,7 @@
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { Check, Plus } from "lucide-react";
-import { Badge, Button, ButtonLink, Empty, inputCls, PageHeader } from "@/components/ui";
+import { Badge, Button, ButtonLink, Empty, figure, inputCls, PageHeader } from "@/components/ui";
 import { addDays, dateOnly, prettyDate, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { clientName } from "@/server/queries";
@@ -46,7 +46,7 @@ export default async function Tasks({ searchParams }: PageProps<"/tasks">) {
         {groups.filter(([, list]) => list.length).map(([label, list]) => (
           <section key={label} className="overflow-hidden rounded-xl border border-line bg-white shadow-card">
             <h2 className="flex items-center gap-2 border-b border-line px-4 py-3 font-display text-[0.95rem] font-semibold sm:px-5">
-              {label}{label === "Overdue" ? <Badge tone="red">{list.length}</Badge> : <span className="font-sans text-sm font-normal tabular-nums text-ink-soft">({list.length})</span>}
+              {label}{label === "Overdue" ? <Badge tone="red">{figure(list.length)}</Badge> : <span className="font-sans text-sm font-normal tabular-nums text-ink-soft">({figure(list.length)})</span>}
             </h2>
             <ul className="divide-y divide-line-soft">
               {list.map((t) => (

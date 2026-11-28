@@ -21,7 +21,7 @@ export function samples(): Record<EmailKey, { props: object; el: ReactElement }>
   const quote: QuoteEmailData = { name, number: 207, title: "Fall yard cleanup", message: null, validUntil: "Fri, Dec 19", total: "$180", lines: [{ name: "Yard cleanup", amount: "$150", optional: false }, { name: "Haul away", amount: "$30", optional: true }], url, site, phone };
   const visit = { name, what: "Fall yard cleanup", date: "Tue, Dec 2", address, site, phone };
   return {
-    "booking.confirmation": { props: {}, el: <BookingConfirmation number={312} name={name} email="sam@example.com" phone="403-555-0101" address={address} access="" notes="" plan="One time" payment="e-Transfer" services={["Snow shovelling"]} serviceLines={["Snow shovelling (driveway + walk)"]} when="as soon as possible" estimate="$45" site={site} phone_={phone} helpEmail={env.helpEmail} etransferEmail="pay@example.com" /> },
+    "booking.confirmation": { props: {}, el: <BookingConfirmation number={312} name={name} email="sam@example.com" phone="(403) 555-0101" address={address} access="" notes="" plan="One time" payment="e-Transfer" services={["Snow shovelling"]} serviceLines={["Snow shovelling (driveway + walk)"]} when="as soon as possible" estimate="$45" site={site} phone_={phone} helpEmail={env.helpEmail} etransferEmail="pay@example.com" /> },
     "photo_upload.request": { props: {}, el: <PhotoUploadRequest name="Sam" services={["Yard cleanup"]} url={url} site={site} phone={phone} /> },
     "price.change": { props: {}, el: <PriceChange name={name} address="123 Sample St SW" size="Large" was="$45" now="$60" plan url={url} site={site} phone={phone} /> },
     "visit.scheduled": { props: {}, el: <VisitScheduled {...visit} /> },

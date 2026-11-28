@@ -3,6 +3,10 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ChevronLeft } from "lucide-react";
 
+// Three or more actions on a phone: tighter buttons that share the row, so Call, Text, Create and More fit on one line and
+// anything that does wrap fills its line instead of leaving a ragged end.
+const CROWDED = "max-sm:has-[>:nth-child(3)]:w-full max-sm:has-[>:nth-child(3)]:gap-1.5 max-sm:has-[>:nth-child(3)]:*:grow max-sm:has-[>:nth-child(3)]:[&>a]:px-2 max-sm:has-[>:nth-child(3)]:[&>div>button]:w-full max-sm:has-[>:nth-child(3)]:[&>div>button]:px-2 max-sm:has-[>:nth-child(3)]:[&>form>button]:px-2 max-sm:has-[>:nth-child(3)]:[&>form>button:only-of-type]:grow max-sm:has-[>:nth-child(3)]:[&>form]:flex";
+
 export function DetailHeader({ back, kind, status, title, sub, actions }: {
   back?: { href: string; label: string }; kind?: ReactNode; status?: ReactNode; title: ReactNode; sub?: ReactNode; actions?: ReactNode;
 }) {
@@ -15,7 +19,7 @@ export function DetailHeader({ back, kind, status, title, sub, actions }: {
           <h1 className="font-display text-[1.7rem] font-semibold leading-tight sm:text-[2rem]">{title}</h1>
           {sub && <div className="mt-1 max-w-[70ch] text-sm text-ink-soft">{sub}</div>}
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        {actions && <div className={`flex flex-wrap items-center gap-2 ${CROWDED}`}>{actions}</div>}
       </div>
     </div>
   );

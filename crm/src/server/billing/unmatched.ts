@@ -5,6 +5,14 @@ export type Suggestion = { invoice: OpenInvoice; score: number; reasons: string[
 
 const words = (s: string | null | undefined) => (s ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1);
 
+// The page scores every payment it shows against the same list, so each invoice's name is split once.
+const splitNames = new WeakMap<OpenInvoice, string[]>();
+const nameWordsOf = (inv: OpenInvoice) => {
+  let w = splitNames.get(inv);
+  if (!w) splitNames.set(inv, (w = words(inv.clientName)));
+  return w;
+};
+
 /**
  * Rank open invoices for a payment. Signals: exact balance, a balance the payment covers in full alongside others,
  * shared name words (last names count most), digits in the message that look like an invoice number, and recency.
@@ -13,12 +21,13 @@ export function suggestInvoices(p: { amountCents: number; sender: string | null;
   const senderWords = words(p.sender);
   const msgWords = words(p.message);
   const msgNumbers = new Set((p.message ?? "").match(/\d{1,6}/g) ?? []);
-  const scored = open.map((inv) => {
+  const scored: Suggestion[] = [];
+  for (const inv of open) {
     let score = 0;
     const reasons: string[] = [];
     if (inv.balanceCents === p.amountCents) { score += 50; reasons.push("same amount"); }
     else if (inv.balanceCents < p.amountCents) { score += 5; reasons.push("payment covers it"); }
-    const nameWords = words(inv.clientName);
+    const nameWords = nameWordsOf(inv);
     const last = nameWords.at(-1);
     const shared = nameWords.filter((w) => senderWords.includes(w) || msgWords.includes(w));
     if (last && shared.includes(last)) { score += 35; reasons.push("same last name"); }
@@ -26,9 +35,11 @@ export function suggestInvoices(p: { amountCents: number; sender: string | null;
     const emailUser = inv.email.split("@")[0]?.toLowerCase();
     if (emailUser && emailUser.length > 2 && (p.message ?? "").toLowerCase().includes(emailUser)) { score += 20; reasons.push("email in message"); }
     if (msgNumbers.has(String(inv.number))) { score += 30; reasons.push(`mentions #${inv.number}`); }
-    return { invoice: inv, score, reasons };
-  });
-  return scored.filter((s) => s.score > 0).sort((a, b) => b.score - a.score || (b.invoice.issuedOn ?? "").localeCompare(a.invoice.issuedOn ?? "")).slice(0, limit);
+    if (score > 0) scored.push({ invoice: inv, score, reasons });
+  }
+  // Dates are YYYY-MM-DD, so plain comparison is date order (and far quicker than localeCompare over thousands of ties).
+  const newest = (a: string, b: string) => (a === b ? 0 : a < b ? 1 : -1);
+  return scored.sort((a, b) => b.score - a.score || newest(a.invoice.issuedOn ?? "", b.invoice.issuedOn ?? "")).slice(0, limit);
 }
 
 export type Allocation = { invoiceId: string; amountCents: number };
