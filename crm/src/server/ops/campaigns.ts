@@ -146,7 +146,8 @@ export async function sendCampaign(user: Actor, campaignId: string, opts: { test
   if (c.channel === "EMAIL" && !biz.mailingAddress) throw new TransitionError("Add your business mailing address in Settings first (Canada's anti-spam law requires it in marketing emails)");
   if (c.channel === "EMAIL" && (!c.subject || !(c.blocks as Block[]).length)) throw new TransitionError("Add a subject and some content");
   if (c.channel === "SMS" && (!c.smsBody?.trim() || !smsEnabled())) throw new TransitionError(smsEnabled() ? "Write the text message" : "Texting isn't set up");
-  if (opts.testTo?.length) {
+  if (opts.testTo) { // a test, whoever it goes to: it must never fall through to the real send below
+    if (!opts.testTo.length) throw new TransitionError("There is nobody to send the test to: no owner email is set up");
     for (const to of opts.testTo) await enqueue(db, { businessId: user.businessId, template: "campaign.email", to, priority: 2, props: { campaignId: c.id, recipientId: "test", clientId: "" } });
     kickOutbox();
     return { queued: opts.testTo.length, days: 0 };
