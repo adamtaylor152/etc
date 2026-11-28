@@ -14,6 +14,7 @@ import { currentCharge, setWalkLine, snowPrices } from "./drive-size";
 import { jobEditLocks } from "../status/job";
 import { TransitionError } from "../status/visit";
 import { getSettings } from "../settings";
+import { lineTotal } from "../money";
 import { parseTiers, type DepthTier } from "../snow/tiers";
 
 type Actor = { id: string; businessId: string };
@@ -49,7 +50,7 @@ export async function createOneOffJob(user: Actor, input: {
   const checklistTemplateId = input.checklistTemplateId === undefined ? await defaultChecklistFor(user.businessId, input.lines.map((l) => l.name)) : input.checklistTemplateId;
   const prop = await db.property.findFirstOrThrow({ where: { id: input.propertyId, clientId: input.clientId, businessId: user.businessId } });
   return db.$transaction(async (tx) => {
-    const lines = input.lines.map((l, i) => ({ ...l, totalCents: Math.round(l.quantity * l.unitPriceCents), sortOrder: i, perVisit: input.billingType === "PER_VISIT" }));
+    const lines = input.lines.map((l, i) => ({ ...l, totalCents: lineTotal(l.quantity, l.unitPriceCents), sortOrder: i, perVisit: input.billingType === "PER_VISIT" }));
     const job = await tx.job.create({
       data: {
         businessId: user.businessId, number: await nextNumber(tx, user.businessId, "JOB"), clientId: input.clientId, propertyId: prop.id,
@@ -123,6 +124,10 @@ export async function updatePlan(by: Actor | { businessId: string; clientId: str
   const walkChanged = extraWalk != null && extraWalk !== currentCharge(job.lineItems).walk > 0;
   await db.$transaction(async (tx) => {
     await tx.job.update({ where: { id: job.id }, data: { ...rest, ...cols } });
+    // The plan's "per push" line is what the job page, the hub and the agreement show: it follows the new price.
+    if (rest.pricePerPushCents != null && rest.pricePerPushCents !== job.pricePerPushCents) {
+      await tx.jobLineItem.updateMany({ where: { jobId: job.id, name: { startsWith: "Snow shovelling" } }, data: { quantity: 1, unitPriceCents: rest.pricePerPushCents, totalCents: rest.pricePerPushCents } });
+    }
     if (walkChanged) {
       await setWalkLine(tx, job.id, extraWalk ? (await snowPrices(tx, by.businessId)).walk : 0);
       await tx.property.update({ where: { id: job.propertyId }, data: { extraWalk } }); // what the size check and the next booking start from
@@ -205,7 +210,7 @@ export async function updateJob(user: Actor, jobId: string, input: {
       // Same shape as createOneOffJob: every line follows the billing type, and a fixed price is the sum of its lines.
       const rows = (linesChanged ? input.lines! : current).map((l, i) => ({
         jobId, name: l.name, description: l.description || null, quantity: l.quantity, unitPriceCents: l.unitPriceCents,
-        totalCents: Math.round(l.quantity * l.unitPriceCents), sortOrder: i, perVisit: billingType === "PER_VISIT",
+        totalCents: lineTotal(l.quantity, l.unitPriceCents), sortOrder: i, perVisit: billingType === "PER_VISIT",
       }));
       await tx.jobLineItem.deleteMany({ where: { jobId } });
       await tx.jobLineItem.createMany({ data: rows });
@@ -287,7 +292,7 @@ export async function createRecurringJob(user: Actor, input: {
   const defaults = await defaultColumns(user, input.defaults ?? {});
   const job = await db.$transaction(async (tx) => {
     const fixed = billing.method === "FIXED_PRICE";
-    const lines = input.lines.map((l, i) => ({ ...l, totalCents: Math.round(l.quantity * l.unitPriceCents), sortOrder: i, perVisit: !fixed }));
+    const lines = input.lines.map((l, i) => ({ ...l, totalCents: lineTotal(l.quantity, l.unitPriceCents), sortOrder: i, perVisit: !fixed }));
     const j = await tx.job.create({
       data: {
         businessId: user.businessId, number: await nextNumber(tx, user.businessId, "JOB"), clientId: input.clientId, propertyId: prop.id,

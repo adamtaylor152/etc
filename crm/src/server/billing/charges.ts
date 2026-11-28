@@ -1,6 +1,7 @@
 // What a completed visit costs. Pure, unit-tested. Prices include tax (not GST-registered).
 import type { JobKind, SnowBillingMode } from "@/generated/prisma/client";
 import { parseTiers, tierFor } from "../snow/tiers";
+import { lineTotal } from "../money";
 
 export type ChargeLine = { name: string; quantity: number; unitPriceCents: number; totalCents: number };
 
@@ -24,7 +25,7 @@ export const RETURN_CHARGE = "Return visit";
 export const WALK_PREFIX = "Extra sidewalk"; // the job line booking and the size check add for a corner lot / long walk
 
 const line = (name: string, unitPriceCents: number, quantity = 1): ChargeLine =>
-  ({ name, quantity, unitPriceCents, totalCents: Math.round(quantity * unitPriceCents) });
+  ({ name, quantity, unitPriceCents, totalCents: lineTotal(quantity, unitPriceCents) });
 
 /** A one-off add-on the client put on this visit (VisitExtra). */
 export type ExtraForCharges = { serviceKey: string; name: string; unitPriceCents: number };
@@ -62,9 +63,11 @@ function jobCharges(job: JobForCharges, visit: VisitForCharges, iceMeltCents: nu
     return [clearing("Snow clearing (per push)"), ...walk, ...melt];
   }
   if (job.billingType === "FIXED_PRICE") return []; // invoiced from the job total (once, or once a month when recurring), not per visit
-  if (visit.overrides?.length) return visit.overrides.map((l) => line(l.name, l.unitPriceCents, l.quantity));
+  // Ice melt the crew said they didn't put down isn't billed, whether it came from the job's lines or this visit's own.
+  const melted = (l: { name: string }) => l.name !== "Ice melt" || visit.iceMeltApplied !== false;
+  if (visit.overrides?.length) return visit.overrides.filter(melted).map((l) => line(l.name, l.unitPriceCents, l.quantity));
   return job.lineItems
-    .filter((l) => l.perVisit && (l.name !== "Ice melt" || visit.iceMeltApplied !== false))
+    .filter((l) => l.perVisit && melted(l))
     .map((l) => line(l.name, l.unitPriceCents, l.quantity));
 }
 

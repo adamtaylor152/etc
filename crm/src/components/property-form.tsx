@@ -1,16 +1,20 @@
-// Add/edit a property: address (Places), label, community, access details.
+// Add/edit a property: address (Places), label, community, access details, the owner's custom fields.
 import Link from "next/link";
 import { propertySave } from "@/app/(owner)/client-actions";
+import { activeFieldDefs, formFields } from "@/server/custom-fields";
+import { businessId } from "@/server/db";
 import { AddressField } from "./address-field";
+import { CustomFieldInputs } from "./custom-field-inputs";
 import { Button, Card, Field, Input, Notice, Textarea } from "./ui";
 
 const heading = "font-display text-[0.95rem] font-semibold";
 const group = "space-y-3 border-t border-line-soft pt-5";
 
-export function PropertyForm({ clientId, p, mapsKey, communities, error }: {
+export async function PropertyForm({ clientId, p, mapsKey, communities, error }: {
   clientId: string; mapsKey?: string; communities: { code: string; name: string }[]; error?: string;
-  p?: { id: string; formatted: string; label: string | null; communityCode: string | null; lat: number | null; lng: number | null; accessNotes: string | null; gateCode: string | null; petNotes: string | null; hazards: string | null; isDefault: boolean; routePriority: boolean; steps: number | null; sidewalkM: number | null; lawnSqM: number | null };
+  p?: { id: string; formatted: string; label: string | null; communityCode: string | null; lat: number | null; lng: number | null; accessNotes: string | null; gateCode: string | null; petNotes: string | null; hazards: string | null; isDefault: boolean; routePriority: boolean; steps: number | null; sidewalkM: number | null; lawnSqM: number | null; customFields?: unknown };
 }) {
+  const fields = formFields(await activeFieldDefs(await businessId(), "PROPERTY"), p?.customFields);
   return (
     <form action={propertySave} className="max-w-2xl">
       <input type="hidden" name="clientId" value={clientId} />
@@ -39,6 +43,12 @@ export function PropertyForm({ clientId, p, mapsKey, communities, error }: {
             <Field label="Lawn (m²)" hint="For yard-care quotes"><Input name="lawnSqM" type="number" min={0} max={100000} defaultValue={p?.lawnSqM ?? ""} className="tabular-nums" /></Field>
           </div>
         </section>
+        {fields.length > 0 && (
+          <section className={group}>
+            <h2 className={heading}>More details</h2>
+            <CustomFieldInputs fields={fields} />
+          </section>
+        )}
         <section className="border-t border-line-soft pt-5">
           <h2 className={`${heading} mb-1`}>Routing</h2>
           <div className="divide-y divide-line-soft">

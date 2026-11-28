@@ -25,6 +25,7 @@ import { activityFeed } from "@/server/activity";
 import { invoiceView } from "@/server/billing/invoice";
 import { ledger } from "@/server/billing/ledger";
 import { dateOnly, prettyDate, prettyDateTime, todayLocal, toDbDate } from "@/server/dates";
+import { activeFieldDefs, filledFields } from "@/server/custom-fields";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
 import { notesFor } from "@/server/ops/notes";
@@ -74,11 +75,13 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
     tab === "files" ? db.attachment.findMany({ where: { businessId: bid, clientId: id, deletedAt: null }, orderBy: { createdAt: "desc" }, take: 120 }) : Promise.resolve([]),
   ]);
   const books = ledger(c.invoices, c.payments);
-  const [referredBy, referredCount, credits] = await Promise.all([
+  const [referredBy, referredCount, credits, defs] = await Promise.all([
     c.referredById ? db.client.findUnique({ where: { id: c.referredById } }) : null,
     db.referral.count({ where: { referrerId: c.id } }),
     db.clientCredit.findMany({ where: { clientId: c.id, appliedToInvoiceId: null }, orderBy: { createdAt: "asc" } }),
+    activeFieldDefs(bid),
   ]);
+  const ownFields = (target: "CLIENT" | "PROPERTY", values: unknown) => filledFields(defs.filter((d) => d.appliesTo === target), values);
   const credit = credits.reduce((n, k) => n + k.amountCents, 0);
   const lifetime = c.payments.reduce((n, p) => n + p.amountCents - p.refundedCents, 0);
   const lead = !jobs.length && !c.invoices.some((i) => i.status !== "DRAFT") && !c.quotes.some((q) => q.status === "APPROVED" || q.status === "CONVERTED");
@@ -269,6 +272,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
               ) : null],
               ["Messages", <span key="m" className="font-normal text-ink-soft">{[c.smsOptOutAt ? "Texted STOP" : c.smsOptIn ? "Text updates on" : "No text updates", c.visitReminders ? "visit reminders" : null, c.followUpQuotes ? "quote follow-ups" : null, c.followUpInvoices ? "invoice reminders" : null, c.marketingOptOut ? "no marketing" : null].filter(Boolean).join(" · ")}</span>],
               ["Client notes", c.notes ? <span key="n" className="font-normal">{c.notes}</span> : null],
+              ...ownFields("CLIENT", c.customFields).map(([k, v]): [string, ReactNode] => [k, <span key={k} className="font-normal [overflow-wrap:anywhere]">{v}</span>]),
             ]} />
             <div className="mt-3 border-t border-line-soft pt-3">
               <h3 className="mb-1 text-xs font-medium text-ink-soft">Last communication</h3>
@@ -291,7 +295,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
                     <MapPin className="mt-0.5 size-4 shrink-0 text-ink-soft" aria-hidden />
                     <div className="min-w-0 flex-1">
                       <a className={link} href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.formatted)}`} target="_blank" rel="noreferrer">{p.label ? `${p.label}: ` : ""}{p.formatted}</a>
-                      <div className="mt-0.5 text-xs text-ink-soft">{[p.isDefault && "Main", p.community?.name ?? "No community", p.gateCode && `Gate ${p.gateCode}`, p.accessNotes, p.petNotes && `Pets: ${p.petNotes}`, siteFacts(p)].filter(Boolean).join(" · ")}</div>
+                      <div className="mt-0.5 text-xs text-ink-soft">{[p.isDefault && "Main", p.community?.name ?? "No community", p.gateCode && `Gate ${p.gateCode}`, p.accessNotes, p.petNotes && `Pets: ${p.petNotes}`, siteFacts(p), ...ownFields("PROPERTY", p.customFields).map(([k, v]) => `${k}: ${v}`)].filter(Boolean).join(" · ")}</div>
                       <div className="mt-1 flex gap-4">
                         <Link href={`/properties/${p.id}/edit`} className={`${quiet} hover:text-navy max-sm:inline-flex max-sm:min-h-11 max-sm:items-center`}>Edit</Link>
                         {c.properties.length > 1 && <form action={propertyArchive}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="archive" value="1" /><ConfirmButton message={`Remove ${p.formatted.split(",")[0]} from this client?`} className={`${quiet} hover:text-red-700`}>Remove</ConfirmButton></form>}

@@ -13,7 +13,8 @@ import { InvoiceBadge } from "@/components/status";
 import { RecordPanel } from "@/components/record-panel";
 import { Badge, Button, ButtonLink, Card, Dl, Field, Input, Notice, btn, inputCls, type Tone } from "@/components/ui";
 import { refundableCents, refundRoute } from "@/server/billing/adjustments";
-import { TERMS_LABEL, invoiceView } from "@/server/billing/invoice";
+import { REFUND_KEPT_LINE, TERMS_LABEL, invoiceView } from "@/server/billing/invoice";
+import { refundToSettle } from "@/server/ops/invoices";
 import { MAX_ATTEMPTS, autoPayPending, cardLabel } from "@/server/billing/autopay";
 import { declineWords } from "@/server/billing/decline-words";
 import { dateOnly, prettyDate, prettyDateTime, todayLocal } from "@/server/dates";
@@ -21,7 +22,7 @@ import { business, businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
 import { clientName } from "@/server/queries";
 import { paymentRefund } from "../../billing-extras-actions";
-import { invoiceBadDebt, invoiceMarkSent, invoiceSend, invoiceVoid, paymentDelete, paymentRecord, viewAsClient } from "../../billing-actions";
+import { invoiceBadDebt, invoiceMarkSent, invoiceSend, invoiceSettleRefund, invoiceVoid, paymentDelete, paymentRecord, viewAsClient } from "../../billing-actions";
 
 const METHOD: Record<string, string> = { CASH: "Cash", ETRANSFER: "e-Transfer", CARD: "Card", CHEQUE: "Cheque", OTHER: "Other" };
 /** Why a try failed, in words (the stored code stays as it is). A paid try keeps its own note: the invoice was voided mid-charge. */
@@ -66,7 +67,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
   const balance = Math.max(0, inv.totalCents - inv.amountPaidCents);
   const here = `/invoices/${id}`;
   const open = inv.status === "DRAFT" || inv.status === "AWAITING_PAYMENT";
-  const refunded = inv.payments.reduce((n, p) => n + p.refundedCents, 0);
+  const settle = inv.status === "AWAITING_PAYMENT" ? await refundToSettle(inv.id) : 0; // a refund re-opened it: offer the clean exit
   const holdsMoney = inv.payments.some((p) => p.refundedCents < p.amountCents); // a fully refunded payment doesn't block a void
   const kept = await db.clientCredit.findMany({ where: { paymentId: { in: inv.payments.map((p) => p.id) } } }); // overpayments kept as credit
   const hidden = <><input type="hidden" name="id" value={inv.id} /><input type="hidden" name="back" value={here} /></>;
@@ -129,7 +130,10 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
     <>
       <Flash error={sp.error} />
       {sp.refunded && <Notice tone="good">Refund recorded. A refund receipt is on its way to the client.</Notice>}
-      {refunded > 0 && inv.status === "AWAITING_PAYMENT" && <Notice tone="warn">{cad(refunded)} was refunded, so this invoice shows {cad(balance)} owing again. If nothing more is owed, write it off{holdsMoney ? "" : " or void it"} from the More menu. No automatic reminders go out for it.</Notice>}
+      {settle > 0 && <>
+        <Notice tone="warn">A refund left {cad(settle)} of this invoice owing again. If the client doesn&apos;t owe that back, settle it: a &ldquo;{REFUND_KEPT_LINE}&rdquo; line takes it off and the invoice is paid. No automatic reminders go out for it meanwhile.</Notice>
+        <form action={invoiceSettleRefund} className="-mt-2 mb-4">{hidden}<Button variant="secondary">Settle {cad(settle)}, not owed</Button></form>
+      </>}
       {sp.sent && <Notice tone="good">Invoice emailed to {inv.client.email}.</Notice>}
       <DetailHeader
         back={{ href: "/invoices", label: "Invoices" }}
@@ -251,7 +255,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
                                     {route.via === "stripe"
                                       ? `Goes back to the client's card (5 to 10 business days). The card processing fee is not returned to you.${p.tipCents ? " The tip is not included: refund a tip from your card payments account." : ""}`
                                       : `This only records the refund. Send the ${METHOD[p.method].toLowerCase()} back to the client yourself.`}
-                                    {" "}The client is emailed a refund receipt, and the invoice shows the refunded amount as owing again.
+                                    {" "}The client is emailed a refund receipt, and the invoice shows the refunded amount as owing again (settle it there if the client doesn&apos;t owe it back).
                                   </p>
                                 </form>
                               )}

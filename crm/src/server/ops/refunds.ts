@@ -10,7 +10,8 @@ import { logActivity } from "../records";
 import { TransitionError } from "../status/visit";
 import { splitRefund, stripeEnabled } from "../stripe";
 import { refundCharge, type Refunder } from "../stripe-refunds";
-import { billingEmailFor, recomputeInvoice } from "./invoices";
+import { DEPOSIT_SPENT, billingEmailFor, recomputeInvoice, takeBackDeposit } from "./invoices";
+import { unqualifyReferral } from "./marketing";
 
 const lock = (tx: Tx, ids: string[]) => tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ANY(${ids}) FOR UPDATE`;
 
@@ -18,7 +19,14 @@ const lock = (tx: Tx, ids: string[]) => tx.$queryRaw`SELECT id FROM "Payment" WH
 async function applyRefund(tx: Tx, p: Payment, cents: number, by: { userId?: string; via: "stripe" | "manual" | "stripe-dashboard"; reason?: string }) {
   const refundedCents = p.refundedCents + cents;
   await tx.payment.update({ where: { id: p.id }, data: { refundedCents, status: paymentStatusAfterRefund({ amountCents: p.amountCents, refundedCents }) } });
+  // A deposit already taken off the job invoice: that invoice asks for the refunded part again (the form refused a refund
+  // it couldn't place; one made in Stripe is placed as far as it goes, and the owners are told about the rest).
+  const unplaced = await takeBackDeposit(tx, p.invoiceId, cents, true);
   const inv = await recomputeInvoice(p.invoiceId, tx);
+  await unqualifyReferral(tx, p.clientId);
+  if (unplaced > 0) {
+    for (const to of env.ownerEmails) await enqueue(tx, { businessId: p.businessId, template: "owner.notice", to, priority: 3, dedupeKey: `payment:${p.id}:refund-unplaced:${refundedCents}:${to}`, props: { title: `Deposit refund on invoice #${inv.number} needs a look`, body: `$${(unplaced / 100).toFixed(2)} of this refunded deposit had already been used as credit on another invoice. Check the client's invoices and adjust one if the client should pay it.`, path: `/invoices/${inv.id}` } });
+  }
   await logActivity(tx, {
     businessId: p.businessId, type: "payment.refunded", entityType: "Invoice", entityId: p.invoiceId, actorType: by.userId ? "USER" : "SYSTEM", actorUserId: by.userId,
     clientId: p.clientId, jobId: inv.jobId ?? undefined, data: { amountCents: cents, method: p.method, via: by.via, ...(by.reason ? { reason: by.reason } : {}) },
@@ -44,6 +52,7 @@ export async function refundPayment(user: { id: string; businessId: string }, in
     if (problem) throw new TransitionError(problem);
     const route = refundRoute(p);
     if (route.via === "none") throw new TransitionError(route.why);
+    if (await takeBackDeposit(tx, p.invoiceId, input.amountCents, false)) throw new TransitionError(DEPOSIT_SPENT);
     if (route.via === "stripe") {
       if (refund === refundCharge && !stripeEnabled()) throw new TransitionError("Card refunds need Stripe to be connected. Refund it in Stripe; it will show here.");
       try {

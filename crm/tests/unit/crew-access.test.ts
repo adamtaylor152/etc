@@ -157,7 +157,7 @@ describe("owner guard coverage", () => {
 
 // Every API route, by who may call it. A new route.ts must be added here, which is the moment to decide.
 const ROUTES: Record<string, "owner" | "crew" | "public" | "owner-or-signed"> = {
-  "export/clients": "owner", "export/expenses": "owner", "export/payments": "owner", "export/pdf/[kind]/[id]": "owner",
+  "export/accountant/[file]": "owner", "export/clients": "owner", "export/expenses": "owner", "export/payments": "owner", "export/pdf/[kind]/[id]": "owner",
   "export/report/[report]": "owner", "export/storm/[id]": "owner", "messages/send": "owner", search: "owner",
   run: "crew", uploads: "crew", // signed in, crew included: limited inside by visitScope / an owner check
   push: "crew", // signed in, crew included: only ever the caller's own device

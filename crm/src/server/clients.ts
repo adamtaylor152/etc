@@ -2,6 +2,7 @@
 // lead source, communication preferences, and a first property. phone/email columns mirror the first entry
 // so everything older (outbox, texting, booking upserts) keeps working unchanged.
 import { z } from "zod";
+import { cleanFieldValues, fieldDefs } from "./custom-fields";
 import { db } from "./db";
 import { normalizeAddress } from "./booking/create";
 import { communityFor } from "./communities";
@@ -33,6 +34,7 @@ export const ClientInput = z.object({
   marketingOptOut: z.boolean().default(false), smsOptIn: z.boolean().default(false), doNotService: z.boolean().default(false),
   contacts: z.array(Contact).max(10).default([]),
   property: PropertyInput.optional(),
+  customFields: z.record(z.string(), z.string()).optional(), // {fieldId: what was typed}; checked against each field's type
 });
 export type ClientInput = z.infer<typeof ClientInput>;
 
@@ -69,14 +71,17 @@ export async function saveClient(user: Actor, raw: unknown, clientId?: string) {
     followUpQuotes: input.followUpQuotes, followUpInvoices: input.followUpInvoices, visitReminders: input.visitReminders,
     marketingOptOut: input.marketingOptOut, smsOptIn: input.smsOptIn, doNotService: input.doNotService,
   };
+  const defs = await fieldDefs(user.businessId, "CLIENT");
   const id = await db.$transaction(async (tx) => {
     let id = clientId;
     if (id) {
       const old = await tx.client.findFirstOrThrow({ where: { id, businessId: user.businessId } });
+      // No customFields sent (not from the client form): leave the values as they are.
+      const customFields = input.customFields ? cleanFieldValues(defs, input.customFields, old.customFields) : (old.customFields ?? {});
       // A corrected address gets a fresh start: the bounce flag belonged to the old one.
-      await tx.client.update({ where: { id }, data: { ...data, ...(old.email.toLowerCase() !== data.email.toLowerCase() ? { emailBouncedAt: null } : {}) } });
+      await tx.client.update({ where: { id }, data: { ...data, customFields, ...(old.email.toLowerCase() !== data.email.toLowerCase() ? { emailBouncedAt: null } : {}) } });
     } else {
-      id = (await tx.client.create({ data: { ...data, businessId: user.businessId, source: "MANUAL" } })).id;
+      id = (await tx.client.create({ data: { ...data, customFields: cleanFieldValues(defs, input.customFields ?? {}, {}), businessId: user.businessId, source: "MANUAL" } })).id;
       await logActivity(tx, { businessId: user.businessId, actorType: "USER", actorUserId: user.id, type: "client.created", entityType: "Client", entityId: id, clientId: id });
     }
     // Contacts: replace the set (simple, and the form always sends all of them).

@@ -6,6 +6,7 @@ import { businessId, db } from "@/server/db";
 import { invoiceRecurringPeriods, invoiceUnbilled } from "@/server/ops/invoices";
 import { createRecurringJob, setJobClosed, setRecurringInvoicing, setRecurringPause, updateRecurrence } from "@/server/ops/jobs";
 import { setVisitLines, transitionVisit } from "@/server/ops/visits";
+import { periodsDue, prorate } from "@/server/billing/periods";
 
 async function setup(tag: string) {
   const bid = await businessId();
@@ -121,8 +122,11 @@ describe("recurring jobs", () => {
     const month = today.slice(0, 7);
     let invoices = await db.invoice.findMany({ where: { jobId: job.id }, orderBy: { number: "asc" }, include: { lineItems: { orderBy: { sortOrder: "asc" } } } });
     expect(invoices).toHaveLength(1);
-    expect(invoices[0]).toMatchObject({ status: "DRAFT", totalCents: 3500, instalmentKey: `${job.id}:${month}`, clientId: ids.clientId });
-    expect(invoices[0].lineItems.map((l) => [l.name, l.totalCents])).toEqual([["Bin cleaning", 2500], ["Deodorize", 1000]]);
+    // Started today: unless today is the 1st, this first month is billed for the days left in it.
+    const [p] = periodsDue({ startsOn: today, endsOn: null, invoiceDay: null }, today);
+    const part = (name: string, c: number) => (p.days ? [`${name} (${p.days} of ${p.ofDays} days)`, prorate(c, p)] : [name, c]);
+    expect(invoices[0]).toMatchObject({ status: "DRAFT", totalCents: prorate(2500, p) + prorate(1000, p), instalmentKey: `${job.id}:${month}`, clientId: ids.clientId });
+    expect(invoices[0].lineItems.map((l) => [l.name, l.totalCents])).toEqual([part("Bin cleaning", 2500), part("Deodorize", 1000)]);
 
     // A job that has been running since two months ago owes those months too, once each; a voided month is not re-issued.
     const [y, m] = today.split("-").map(Number);
