@@ -1,6 +1,7 @@
 // Stripe webhook (signature-checked). checkout.session.completed / async_payment_succeeded -> card payment(s);
 // several invoices in one checkout ("Pay all") become one payment row per invoice. charge.refunded -> refunds.
 // Idempotent: each row's stripePaymentIntentId is "<pi>" (one invoice) or "<pi>:<invoiceId>" (several).
+// Tap to Pay: payment_intent.succeeded with metadata.tap records the in-person payment (src/server/ops/tap.ts).
 // Card on file: setup_intent.succeeded / checkout.session.completed save a card, payment_intent.succeeded /
 // payment_intent.payment_failed settle an automatic payment, payment_method.detached forgets a card,
 // charge.dispute.created emails the owners. The endpoint in Stripe must be subscribed to all of these.
@@ -13,6 +14,7 @@ import { sessionTip } from "@/server/billing/adjustments";
 import { cardDetached, disputeOpened, saveCard, settleAttempt } from "@/server/ops/autopay";
 import { recordPayment } from "@/server/ops/invoices";
 import { syncStripeRefund } from "@/server/ops/refunds";
+import { settleTap } from "@/server/ops/tap";
 import { checkoutPaymentMethod, decodeAlloc, piResult, stripe, stripeFee } from "@/server/stripe";
 
 export async function POST(req: Request) {
@@ -68,6 +70,7 @@ export async function POST(req: Request) {
   if (event.type === "payment_intent.succeeded" || event.type === "payment_intent.payment_failed") {
     const pi = event.data.object;
     if (pi.metadata?.autoPayAttemptId) await settleAttempt(pi.metadata.autoPayAttemptId, piResult(pi));
+    if (pi.metadata?.tap === "1" && event.type === "payment_intent.succeeded") await settleTap(pi.id); // Tap to Pay, if the app didn't already
   }
   if (event.type === "payment_method.detached") await cardDetached(event.data.object.id);
   if (event.type === "charge.dispute.created") {

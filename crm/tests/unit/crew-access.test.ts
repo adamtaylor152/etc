@@ -167,12 +167,15 @@ const ROUTES: Record<string, "owner" | "crew" | "public" | "owner-or-signed"> = 
   "interac": "public", "interac/email": "public", // the Email Worker's shared secret (inboundAuthorized)
   "stripe/webhook": "public", "telnyx/webhook": "public", // the provider's signature
   "public/bookings": "public", "public/site": "public", "public/slots": "public", "public/uploads/[token]": "public", // the public site, by design
+  "tap/intent": "owner", "tap/invoices": "owner", "tap/settle": "owner", "tap/token": "owner", // the Tap to Pay app's bearer session
+  "tap/pair": "public", // trades a one-time owner link for the app's session
 };
 /** What a public route checks instead of a session. A route listed without one is open to anyone, on purpose. */
 const PUBLIC_CHECK: Record<string, RegExp> = {
   "cal/[key]": /\bfeedUser\(/, "m/c/[t]": /\bverifySigned\(/, "m/o/[t]": /\bverifySigned\(/,
   interac: /\binboundAuthorized\(req\)/, "interac/email": /\binboundAuthorized\(req\)/,
   "stripe/webhook": /constructEvent|webhooks\./, "telnyx/webhook": /\bverify\w*\(/, "public/uploads/[token]": /\bpeekToken\(/,
+  "tap/pair": /\bconsumeToken\(/,
 };
 
 describe("API routes", () => {
