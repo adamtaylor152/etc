@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { moveStatus } from "@/components/move-status";
 import { prettyPhone } from "@/components/phone";
-import { dateLabel, localDayStart, paidWhen, prettyDate, prettyDateTime } from "@/server/dates";
+import { dateLabel, dateOnly, localDayStart, paidWhen, prettyDate, prettyDateTime, toDbDate } from "@/server/dates";
 
 describe("prettyPhone", () => {
   it("shows every ten-digit number the same way", () => {
@@ -49,5 +49,15 @@ describe("dates name their year when it isn't this one", () => {
     expect(paidWhen(localDayStart("2025-01-15"), now)).toMatch(/^Jan\.? 15, 2025$/);
     const timed = new Date(localDayStart("2026-08-20").getTime() + 60_000);
     expect(paidWhen(timed, now)).toBe(prettyDateTime(timed, now));
+  });
+});
+
+describe("dateOnly", () => {
+  it("reads a calendar date as it is and an instant as its day in Calgary", () => {
+    expect(dateOnly(toDbDate("2026-11-28"))).toBe("2026-11-28");
+    expect(dateOnly(new Date("2026-08-01T02:30:00Z"))).toBe("2026-07-31"); // 8:30 p.m. the evening before
+    expect(dateOnly(new Date("2026-07-31T18:00:00Z"))).toBe("2026-07-31");
+    expect(dateOnly(localDayStart("2026-07-31"))).toBe("2026-07-31");
+    expect(dateOnly(null)).toBeNull();
   });
 });

@@ -369,7 +369,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
               ["Community", job.property.community?.name ?? "Unknown (no map pin)"],
               ["Instructions", job.instructions],
               ["From request", job.request ? <Link className="font-semibold text-blue hover:text-blue-deep" href={`/requests/${job.request.id}`}>#{job.request.number}</Link> : null],
-              ["Closed", job.closedAt ? `${prettyDate(job.closedAt.toISOString().slice(0, 10))}${job.closeReason ? ` (${job.closeReason})` : ""}` : null],
+              ["Closed", job.closedAt ? `${prettyDate(dateOnly(job.closedAt))}${job.closeReason ? ` (${job.closeReason})` : ""}` : null],
             ]} />
           </Card>
 

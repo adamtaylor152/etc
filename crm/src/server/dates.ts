@@ -8,9 +8,14 @@ export function todayLocal(now: Date = new Date()): string {
   return format(new TZDate(now, TZ), "yyyy-MM-dd");
 }
 
-/** @db.Date columns come back as UTC-midnight Dates; read them as YYYY-MM-DD with no TZ shift. */
+/**
+ * The Calgary day of a Date. @db.Date columns come back as UTC midnight and are read with no shift; any other time is an
+ * instant (a payment, a sign-up) and belongs to the day it was in Calgary, so 8 p.m. isn't "tomorrow".
+ * ponytail: an instant at exactly 00:00:00.000 UTC reads as a calendar date; a millisecond-wide case.
+ */
 export function dateOnly(d: Date | null | undefined): string | null {
-  return d ? d.toISOString().slice(0, 10) : null;
+  if (!d) return null;
+  return d.getTime() % 86_400_000 === 0 ? d.toISOString().slice(0, 10) : todayLocal(d);
 }
 
 /** YYYY-MM-DD -> Date for a @db.Date column. */
