@@ -31,6 +31,7 @@ import { cad } from "@/server/money";
 import { notesFor } from "@/server/ops/notes";
 import { clientName, jobsWithStatus } from "@/server/queries";
 import { visitStatus } from "@/server/status/job";
+import type { ClientSource } from "@/generated/prisma/client";
 import { prettyPhone } from "@/components/phone";
 
 export async function generateMetadata({ params }: PageProps<"/clients/[id]">) {
@@ -39,6 +40,8 @@ export async function generateMetadata({ params }: PageProps<"/clients/[id]">) {
   return { title: c ? clientName(c) : "Client" };
 }
 
+// How a client first got here, for when nobody has picked a lead source. Typed in by hand says nothing, so it isn't listed.
+const CAME_IN: Partial<Record<ClientSource, string>> = { BOOKING_FORM: "by online booking", PHONE: "by phone", REFERRAL: "by referral", CLIENT_HUB: "from their client page", IMPORT: "by import" };
 const TABS = ["overview", "activity", "communication", "files"] as const;
 const WORK = ["requests", "quotes", "jobs", "invoices"] as const;
 
@@ -148,7 +151,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
           ]} />
           <Menu label="More" items={[
             { label: "Edit client", href: `/clients/${id}/edit`, icon: <Pencil className="size-4 text-ink-soft" aria-hidden /> },
-            { label: "Email client hub link", action: sendHubLink, fields: { clientId: id }, icon: <Mail className="size-4 text-ink-soft" aria-hidden /> },
+            ...(c.email.trim() ? [{ label: "Email client page link", action: sendHubLink, fields: { clientId: id }, icon: <Mail className="size-4 text-ink-soft" aria-hidden /> }] : []),
             { divider: true },
             c.archivedAt
               ? { label: "Restore client", action: clientArchive, fields: { id, archive: "0" }, icon: <Archive className="size-4 text-ink-soft" aria-hidden /> }
@@ -158,6 +161,8 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
       />
 
       <Flash error={sp.error} />
+      {sp.hub === "sent" && c.email && <Notice tone="good">Client page link emailed to {c.email}.</Notice>}
+      {sp.paid && <Notice tone="good">Payment recorded.</Notice>}
       {c.doNotService && <Notice tone="bad"><span className="font-semibold">Do not service.</span> Check the notes before booking anything for this client.</Notice>}
       {dups.length > 0 && !c.archivedAt && (
         <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-950">
@@ -260,7 +265,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
             <Dl rows={[
               ["Phone", phones.length ? <>{phones.map((p) => <span key={p.number} className={point}><a href={`tel:${p.number}`} className={`${link} tabular-nums`}>{prettyPhone(p.number)}</a> <span className={pointLabel}>{p.label}{p.sms ? " · texts" : ""}</span></span>)}</> : <span className="font-normal text-ink-faint">None</span>],
               ["Email", emails.length ? <>{emails.map((m) => <span key={m.address} className={`${point} break-all`}><a href={`mailto:${m.address}`} className={link}>{m.address}</a> <span className={`${pointLabel} break-normal`}>{m.label}</span></span>)}</> : <span className="font-normal text-ink-faint">None</span>],
-              ["Lead source", <span key="s" className="inline-block font-normal first-letter:uppercase">{c.leadSource ?? c.source.replaceAll("_", " ").toLowerCase()}</span>],
+              ["Lead source", <span key="s" className="inline-block font-normal first-letter:uppercase">{c.leadSource ?? <span className="text-ink-soft">Not set{CAME_IN[c.source] && ` (came in ${CAME_IN[c.source]})`}</span>}</span>],
               ["Referrals", <span key="r" className="font-normal">{referredBy ? <>Referred by <Link className={link} href={`/clients/${referredBy.id}`}>{clientName(referredBy)}</Link>. </> : ""}{referredCount ? `Referred ${figure(referredCount)}. ` : ""}{c.referralCode ? <span className="text-ink-soft">Code {c.referralCode}</span> : <span className="text-ink-soft">Share code made on first hub visit</span>}</span>],
               ["Payment", c.preferredPayment ? <span key="p" className="inline-block font-normal first-letter:uppercase">{c.preferredPayment === "ETRANSFER" ? "e-Transfer" : c.preferredPayment.toLowerCase()}</span> : null],
               ["Card on file", c.cardPaymentMethodId ? (

@@ -110,7 +110,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
   return (
     <>
       <Flash error={sp.error} />
-      {sp.made && <Notice tone="good">{String(sp.made) === "1" ? "1 draft invoice created." : `${Number(sp.made).toLocaleString("en-CA")} draft invoices created.`} Review below, then send.</Notice>}
+      {sp.made === "0" ? <Notice>Nothing new to invoice.</Notice> : sp.made && <Notice tone="good">{String(sp.made) === "1" ? "1 draft invoice created." : `${Number(sp.made).toLocaleString("en-CA")} draft invoices created.`} Review below, then send.</Notice>}
       {sp.sent && <Notice tone="good">{String(sp.sent) === "1" ? "1 invoice sent." : `${Number(sp.sent).toLocaleString("en-CA")} invoices sent.`}</Notice>}
       <PageHeader title="Billing run" sub="Turn finished work into invoices: see what is unbilled, review the drafts, then send them."
         actions={<ButtonLink href="/invoices">All invoices</ButtonLink>} />

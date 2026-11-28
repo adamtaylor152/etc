@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { requireOwner } from "@/server/auth";
 import { db } from "@/server/db";
 import { clientIp } from "@/server/http";
-import { saveSignature } from "@/server/ops/signatures";
+import { invoiceSignable, saveSignature } from "@/server/ops/signatures";
 import { TransitionError } from "@/server/status/visit";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
@@ -16,10 +16,11 @@ export async function signInPerson(f: FormData) {
   const kind = str(f, "kind"), id = str(f, "id");
   const h = await headers();
   const target = kind === "quote" ? await db.quote.findFirst({ where: { id, businessId: user.businessId } })
-    : kind === "invoice" ? await db.invoice.findFirst({ where: { id, businessId: user.businessId } })
+    : kind === "invoice" ? await db.invoice.findFirst({ where: { id, businessId: user.businessId } }).then((i) => i && { clientId: i.clientId, closed: !invoiceSignable(i.status) })
     : await db.visit.findFirst({ where: { id, businessId: user.businessId }, include: { job: true } }).then((v) => v && { clientId: v.job.clientId });
   if (!target) redirect("/");
   const back = kind === "quote" ? `/quotes/${id}` : kind === "invoice" ? `/invoices/${id}` : `/visits/${id}`;
+  if ("closed" in target && target.closed) redirect(`${back}?error=${encodeURIComponent("This invoice is closed, so it can't be signed.")}`);
   try {
     await saveSignature({
       businessId: user.businessId, kind: kind === "quote" ? "QUOTE" : kind === "invoice" ? "INVOICE" : "VISIT",

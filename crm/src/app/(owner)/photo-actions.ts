@@ -26,6 +26,7 @@ export async function photoDelete(f: FormData) {
 export async function requestPhotos(f: FormData) {
   const user = await requireOwner();
   const r = await db.request.findFirstOrThrow({ where: { id: String(f.get("requestId")), businessId: user.businessId }, include: { client: true } });
+  if (!r.client.email.trim()) redirect(`${back(f)}?error=${encodeURIComponent(`${r.client.firstName} has no email address. Add one first.`)}`);
   await enqueue(db, {
     businessId: user.businessId, template: "photo_upload.request", to: r.client.email, replyTo: env.helpEmail, priority: 3,
     props: { requestId: r.id, name: r.client.firstName, services: r.services }, clientId: r.clientId, entityType: "Request", entityId: r.id,

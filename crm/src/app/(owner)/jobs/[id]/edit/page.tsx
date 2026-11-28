@@ -66,8 +66,8 @@ export default async function EditJob({ params, searchParams }: PageProps<"/jobs
               </div>
             )}
             {job.kind === "ONE_OFF" && !locks.lines && (locks.billing ? locked("Billing", locks.billing) : (
-              <Field label="Billing">
-                <select name="billingType" className={inputCls} defaultValue={job.billingType}><option value="PER_VISIT">Invoice per visit (charges added when each visit is done)</option><option value="FIXED_PRICE">Fixed price for the whole job (invoice when it&apos;s finished)</option></select>
+              <Field label="Billing" hint="Per visit: charges are added as each visit is done. Fixed price: one invoice when the job is finished.">
+                <select name="billingType" className={inputCls} defaultValue={job.billingType}><option value="PER_VISIT">Invoice per visit</option><option value="FIXED_PRICE">Fixed price for the whole job</option></select>
               </Field>
             ))}
           </div>

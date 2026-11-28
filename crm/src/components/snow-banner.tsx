@@ -5,6 +5,7 @@ import { CloudSnow, Snowflake } from "lucide-react";
 import { addDays, prettyDate, todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
 import { forecast, snowByDay } from "@/server/forecast";
+import { ON_ROUTE, depthWords, visitProgress } from "@/server/progress";
 import { figure } from "./ui";
 import { plansTriggered } from "@/server/snow/select";
 
@@ -13,15 +14,11 @@ const onDark = "inline-flex min-h-11 items-center justify-center gap-2 rounded-l
 export async function SnowBanner({ businessId }: { businessId: string }) {
   const active = await db.snowEvent.findFirst({ where: { businessId, status: "ACTIVE" }, orderBy: { activatedAt: "desc" } });
   if (active) {
-    const [total, done] = await Promise.all([
-      db.visit.count({ where: { snowEventId: active.id, state: { notIn: ["CANCELLED"] } } }),
-      db.visit.count({ where: { snowEventId: active.id, state: { in: ["COMPLETED", "SKIPPED"] } } }),
-    ]);
-    const pct = total ? Math.round((100 * done) / total) : 0;
+    const { done, total, skipped, pct } = visitProgress(await db.visit.findMany({ where: { businessId, snowEventId: active.id, ...ON_ROUTE }, select: { state: true } }));
     return (
       <section data-snow aria-label="Storm in progress" className="flex min-w-0 flex-col">
-        <p className="flex items-center gap-1.5 text-sm font-medium text-sky"><Snowflake className="size-4" strokeWidth={1.75} aria-hidden />Storm in progress · {active.measuredCm ?? "?"} cm</p>
-        <p className="mt-2 font-display text-[1.7rem] font-semibold leading-none tabular-nums">{figure(done)} of {figure(total)} <span className="text-base font-medium text-white/70">driveways done</span></p>
+        <p className="flex items-center gap-1.5 text-sm font-medium text-sky"><Snowflake className="size-4" strokeWidth={1.75} aria-hidden />Storm in progress · {depthWords(active)}</p>
+        <p className="mt-2 font-display text-[1.7rem] font-semibold leading-none tabular-nums">{figure(done)} of {figure(total)} <span className="text-base font-medium text-white/70">driveways done{skipped > 0 && <> · {figure(skipped)} skipped</>}</span></p>
         <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-label="Storm progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
           <div className="h-full rounded-full bg-emerald-400" style={{ width: `${pct}%` }} />
         </div>

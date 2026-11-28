@@ -3,7 +3,7 @@ import { invoiceAllowPartial } from "../../work2-actions";
 import { SignatureCard } from "@/components/signatures";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Ban, CircleCheck, CircleSlash, Eye, FileDown, Send, Undo2 } from "lucide-react";
+import { Ban, CircleCheck, CircleSlash, Eye, Download, Send, Undo2 } from "lucide-react";
 import { Amount, Ledger, type LedgerRow } from "@/components/billing/money";
 import { ConfirmButton } from "@/components/confirm-button";
 import { DetailHeader } from "@/components/detail-header";
@@ -14,7 +14,8 @@ import { RecordPanel } from "@/components/record-panel";
 import { Badge, Button, ButtonLink, Card, Dl, Field, Input, Notice, btn, inputCls, type Tone } from "@/components/ui";
 import { refundableCents, refundRoute } from "@/server/billing/adjustments";
 import { REFUND_KEPT_LINE, TERMS_LABEL, invoiceView } from "@/server/billing/invoice";
-import { refundToSettle } from "@/server/ops/invoices";
+import { billingEmailFor, refundToSettle } from "@/server/ops/invoices";
+import { invoiceSignable } from "@/server/ops/signatures";
 import { MAX_ATTEMPTS, autoPayPending, cardLabel } from "@/server/billing/autopay";
 import { declineWords } from "@/server/billing/decline-words";
 import { dateLabel, dateOnly, paidWhen, prettyDateTime, todayLocal } from "@/server/dates";
@@ -151,7 +152,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           {view === "PAID" && <span className="inline-flex min-h-10 items-center gap-1.5 px-1 text-sm font-semibold text-emerald-700"><CircleCheck className="size-4" strokeWidth={1.75} aria-hidden />Paid in full</span>}
           {inv.status === "AWAITING_PAYMENT" && <form action={invoiceSend}>{hidden}<Button variant="secondary">Resend</Button></form>}
           {inv.status === "DRAFT" && inv.kind !== "DEPOSIT" && <ButtonLink href={`${here}/edit`}>Edit</ButtonLink>}
-          <a href={`/api/export/pdf/invoice/${inv.id}`} target="_blank" rel="noreferrer" className={btn("secondary")}><FileDown className="size-4" strokeWidth={1.75} aria-hidden />PDF</a>
+          <a href={`/api/export/pdf/invoice/${inv.id}`} target="_blank" rel="noreferrer" className={btn("secondary")}><Download className="-ml-0.5 size-4" aria-hidden />PDF</a>
           <Menu items={more} />
         </>}
       />
@@ -162,7 +163,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           <form action={invoiceSettleRefund} className="mt-3">{hidden}<Button variant="secondary">Settle {cad(settle)}, not owed</Button></form>
         </div>
       )}
-      {sp.sent && <Notice tone="good">Invoice emailed to {inv.client.email}.</Notice>}
+      {sp.sent && <Notice tone="good">Invoice emailed to {await billingEmailFor(db, inv.client)}.</Notice>}
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
           {autoTrouble && autoPayCard}
@@ -201,8 +202,9 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           </Card>
 
           {canPay && (
-            <Card title="Record a payment" className="scroll-mt-20">
-              <form id="record-payment" action={paymentRecord} className="scroll-mt-24 space-y-3">
+            <div id="record-payment">
+            <Card title="Record a payment">
+              <form action={paymentRecord} className="space-y-3">
                 <input type="hidden" name="invoiceId" value={inv.id} /><input type="hidden" name="back" value={here} />
                 <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[9rem_10rem_1fr_auto]">
                   <Field label="Amount ($)"><Input name="amount" type="number" step="0.01" min="0.01" inputMode="decimal" defaultValue={(balance / 100).toFixed(2)} required className="text-right tabular-nums" /></Field>
@@ -218,6 +220,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
               </form>
               <p className="mt-3 text-xs text-ink-soft">A receipt is emailed automatically. e-Transfers should mention <span className="font-semibold text-navy">{inv.etransferRef}</span>.</p>
             </Card>
+            </div>
           )}
 
           <Card title="Payments">
@@ -295,7 +298,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
             ]} />
           </Card>
         </div>
-        <div className="space-y-5"><SignatureCard where={{ invoiceId: inv.id }} signHref={`/sign/invoice/${inv.id}`} /><RecordPanel businessId={bid} target={{ invoiceId: inv.id }} clientId={inv.clientId} path={here} /></div>
+        <div className="space-y-5"><SignatureCard where={{ invoiceId: inv.id }} signHref={invoiceSignable(inv.status) ? `/sign/invoice/${inv.id}` : undefined} /><RecordPanel businessId={bid} target={{ invoiceId: inv.id }} clientId={inv.clientId} path={here} /></div>
       </div>
     </>
   );

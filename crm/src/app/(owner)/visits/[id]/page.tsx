@@ -59,6 +59,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
   const here = `/visits/${id}`;
   const status = visitStatus({ state: v.state, scheduledDate: dateOnly(v.scheduledDate) }, todayLocal());
   const open = ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(v.state);
+  const notDone = v.state === "SKIPPED" ? "skipped" : v.state === "CANCELLED" ? "cancelled" : null;
   const hasIceMelt = v.job.iceMelt || v.job.lineItems.some((l) => l.name === "Ice melt");
   const invoice = await db.invoice.findFirst({ where: { businessId: bid, status: { not: "VOID" }, lineItems: { some: { visitId: v.id } } } });
   const owing = invoice ? invoice.totalCents - invoice.amountPaidCents : 0;
@@ -130,13 +131,13 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
 
         {v.isReturn && (
           <div className="[&>p]:mb-0">
-            <Notice><span className="font-semibold">Return visit.</span> <span className="font-normal">We&apos;ve already cleared this address this storm; this trip is for what came back (usually the city plough at the driveway end). {v.returnPriceCents ? <>Billable: <span className="font-semibold tabular-nums">{cad(v.returnPriceCents)}</span>, charged once when it&apos;s marked done.</> : "Included: no charge."}</span></Notice>
+            <Notice><span className="font-semibold">Return visit.</span> <span className="font-normal">We&apos;ve already cleared this address this storm; this trip is for what came back (usually the city plough at the driveway end). {v.returnPriceCents ? <>Billable: <span className="font-semibold tabular-nums">{cad(v.returnPriceCents)}</span>, {notDone ? `not charged: ${notDone}.` : "charged once when it's marked done."}</> : "Included: no charge."}</span></Notice>
           </div>
         )}
         {v.extras.length > 0 && (
           <Card title="Extras the client added">
             <ul className="divide-y divide-line-soft text-sm">{v.extras.map((e) => <li key={e.id} className="flex justify-between gap-2 py-2"><span className="font-semibold">{e.name}</span><span className="tabular-nums text-ink-soft">{cad(e.unitPriceCents)}</span></li>)}</ul>
-            <p className="mt-2 text-xs text-ink-soft">Added from their client page. Billed once, with this visit, when it&apos;s marked done.</p>
+            <p className="mt-2 text-xs text-ink-soft">Added from their client page. {notDone ? `Not billed: this visit was ${notDone}.` : "Billed once, with this visit, when it's marked done."}</p>
           </Card>
         )}
 
@@ -231,7 +232,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
               ["Reason", v.skipReason ? skipLabel(v.skipReason) : null],
               ["Note", v.skipNote],
               ["Location", v.completedLat != null ? <a className="font-semibold text-blue hover:text-blue-deep" href={`https://www.google.com/maps/search/?api=1&query=${v.completedLat},${v.completedLng}`}>Recorded</a> : null],
-              ["Charges", v.charges.length ? v.charges.map((c) => `${c.name}: ${cad(c.totalCents)}`).join("\n") : null],
+              ["Charges", !notDone && v.charges.length ? v.charges.map((c) => `${c.name}: ${cad(c.totalCents)}`).join("\n") : null],
             ]} />
             {v.state === "COMPLETED" && v.iceMeltApplied && (
               <form action={visitIceMeltBags} className="mt-3 flex items-end gap-2">
@@ -269,7 +270,15 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
           </Card>
         )}
 
-        {v.job.kind !== "SNOW_PLAN" && v.job.billingType === "PER_VISIT" && (
+        {/* Skipped or cancelled: the only charges are ones really made (kept because they are on an invoice). */}
+        {notDone && (
+          <Card title={v.charges.length ? "What this visit charged" : "Charges"}>
+            {v.charges.length ? (
+              <ul className="divide-y divide-line-soft text-sm">{v.charges.map((c) => <li key={c.id} className="flex justify-between gap-2 py-2"><span>{c.name}</span><span className="font-semibold tabular-nums">{cad(c.totalCents)}</span></li>)}</ul>
+            ) : <p className="text-sm text-ink-soft">Nothing charged: {notDone}.</p>}
+          </Card>
+        )}
+        {!notDone && v.job.kind !== "SNOW_PLAN" && v.job.billingType === "PER_VISIT" && (
           <Card title={overrides ? "This visit's own price" : "What this visit charges"}>
             <ul className="divide-y divide-line-soft text-sm">
               {priced.map((l, i) => <li key={i} className="flex justify-between gap-2 py-2"><span>{l.name}{Number(l.quantity) !== 1 && <span className="tabular-nums text-ink-soft"> × {Number(l.quantity)}</span>}</span><span className="font-semibold tabular-nums">{cad(Math.round(Number(l.quantity) * l.unitPriceCents))}</span></li>)}

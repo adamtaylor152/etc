@@ -4,7 +4,7 @@ import { Download } from "lucide-react";
 import { stripeEnabled } from "@/server/stripe";
 import { InvoicePay } from "@/components/invoice-pay";
 import { Done, Help, LinkProblem, PageTitle, Tap, TotalRow, cta, textLink } from "@/components/public/kit";
-import { Card, inputCls, Notice } from "@/components/ui";
+import { Badge, Card, inputCls, Notice } from "@/components/ui";
 import { InvoiceBadge } from "@/components/status";
 import { invoiceView } from "@/server/billing/invoice";
 import { dateLabel, dateOnly, todayLocal } from "@/server/dates";
@@ -17,7 +17,7 @@ import { peekToken } from "@/server/tokens";
 import { prettyDateTime } from "@/server/dates";
 import { signedMediaPath } from "@/server/media";
 import { SignaturePad } from "@/components/signature-pad";
-import { STATEMENTS } from "@/server/ops/signatures";
+import { invoiceSignable, STATEMENTS } from "@/server/ops/signatures";
 import { autoPayPending, cardLabel } from "@/server/billing/autopay";
 import { clientSignInvoice } from "./actions";
 
@@ -40,14 +40,16 @@ export default async function PublicInvoice({ params, searchParams }: PageProps<
   const cards = stripeEnabled() && parseSettings(biz.settings).autoPay, card = cardLabel(inv.client);
   const sig = await db.signature.findFirst({ where: { invoiceId: inv.id }, orderBy: { signedAt: "desc" } });
   const tips = parseSettings(biz.settings).tipsEnabled;
+  const closed = view === "BAD_DEBT"; // "written off" is bookkeeping, not something to say to a client
   const owing = balance > 0 && inv.status === "AWAITING_PAYMENT";
   const pdf = <a href={`/i/${token}/pdf`} className={textLink}><Download className="size-4" strokeWidth={1.75} aria-hidden />Download PDF</a>;
   return (
     <>
       {sp.paid && balance > 0 && <div className="no-print"><Notice tone="good">Thanks. Your payment is processing; a receipt is on its way by email.</Notice></div>}
+      {sp.signed && sig && <div className="no-print"><Notice tone="good">Thanks. Your signature is saved.</Notice></div>}
       {sp.error && <div className="no-print"><Notice tone="bad">{String(sp.error)}</Notice></div>}
-      <PageTitle eyebrow={`Invoice #${inv.number}`} aside={<InvoiceBadge s={view} />} title={inv.subject}
-        sub={<>For {clientName(inv.client)} · issued {dateLabel(dateOnly(inv.issuedOn))}{!owing && <> · due {dateLabel(dateOnly(inv.dueOn))}</>}</>} />
+      <PageTitle eyebrow={`Invoice #${inv.number}`} aside={closed ? <Badge>Closed</Badge> : <InvoiceBadge s={view} />} title={inv.subject}
+        sub={<>For {clientName(inv.client)} · issued {dateLabel(dateOnly(inv.issuedOn))}{!owing && !closed && <> · due {dateLabel(dateOnly(inv.dueOn))}</>}</>} />
       <div className="grid gap-5">
         {owing ? (
           <Card>
@@ -65,6 +67,10 @@ export default async function PublicInvoice({ params, searchParams }: PageProps<
           <Done title="Paid in full. Thank you.">
             <p className="tabular-nums">{cad(inv.totalCents)} received. There&apos;s nothing more to do.</p>
             <p className="no-print mt-1">{pdf}</p>
+          </Done>
+        ) : closed ? (
+          <Done tone="info" title="This invoice is closed">
+            <p>There&apos;s nothing to do here. Questions about it? Get in touch any time.</p>
           </Done>
         ) : null}
         {owing && autoPayPending(inv.autoPayState) && inv.autoPayOn && card && (
@@ -107,7 +113,7 @@ export default async function PublicInvoice({ params, searchParams }: PageProps<
         )}
         {sig ? (
           <Card title="Signed"><div className="flex items-center gap-3"><img src={signedMediaPath(sig.attachmentId, "sm", 30)} alt={`Signature of ${sig.signerName}`} className="h-14 w-36 rounded-lg border border-line bg-white object-contain" /><span>{sig.signerName}<span className="block text-sm text-ink-soft tabular-nums">{prettyDateTime(sig.signedAt)}</span></span></div></Card>
-        ) : (
+        ) : invoiceSignable(inv.status) && (
           <details className="no-print rounded-xl border border-line bg-white px-4 shadow-card sm:px-5">
             <summary className="py-3.5 font-semibold">Sign to confirm (optional)</summary>
             <form action={clientSignInvoice} className="space-y-3 pb-4">

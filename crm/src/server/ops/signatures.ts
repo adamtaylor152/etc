@@ -2,7 +2,7 @@
 // we keep who signed, the exact statement, a hash of the document at that moment, IP and browser.
 import { createHash } from "node:crypto";
 import sharp from "sharp";
-import type { SignatureKind } from "@/generated/prisma/client";
+import type { InvoiceStatus, SignatureKind } from "@/generated/prisma/client";
 import { db } from "../db";
 import { logActivity } from "../records";
 import { saveImage } from "../media";
@@ -14,6 +14,9 @@ export const STATEMENTS: Record<SignatureKind, string> = {
   VISIT: "The work was completed to my satisfaction.",
   INVOICE: "I confirm I received the work and this invoice.",
 };
+
+/** A void or written-off invoice has nothing left to confirm. */
+export const invoiceSignable = (s: InvoiceStatus) => s !== "VOID" && s !== "BAD_DEBT";
 
 /** "data:image/png;base64,..." -> PNG bytes (max 300 KB). Pure, unit-tested. */
 export function decodeSignature(dataUrl: string): Buffer {

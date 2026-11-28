@@ -6,16 +6,19 @@ import { requireOwner } from "@/server/auth";
 import type { GeoJsonObject } from "geojson";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Eye, EyeOff, Navigation, Printer, TriangleAlert } from "lucide-react";
+import { Flash } from "@/components/flash";
 import { DatePick } from "@/components/auto-submit";
 import { RouteReorder } from "@/components/field/route-reorder";
 import { RouteMap } from "@/components/route-map";
 import { Badge, Button, ButtonLink, Card, Empty, Field, Input, PageHeader, btn, figure, inputCls, PeopleChips } from "@/components/ui";
 import { addDays, fromLocalInput, prettyDate, prettyTime, todayLocal, toDbDate } from "@/server/dates";
 import { business, businessId, db } from "@/server/db";
+import { ON_ROUTE } from "@/server/progress";
 import { clientName } from "@/server/queries";
 import { depotOf, mapsLink, routeEtas, routeVisits } from "@/server/routing";
 import { duration } from "@/server/routing/eta";
 import { sizeNote } from "@/server/runner";
+import { VISIT_STATUS_LABEL } from "@/server/status/job";
 import { routeAutoOrder, routeReorder, routeSplit } from "../route-actions";
 
 export const metadata = { title: "Route" };
@@ -30,6 +33,9 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
   const showDone = sp.done === "1";
   const states = showDone ? undefined : { in: ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"] as ("SCHEDULED" | "EN_ROUTE" | "IN_PROGRESS")[] };
   const { visits, groups } = await routeVisits(bid, storm ? { snowEventId: storm.id, state: states } : { scheduledDate: toDbDate(day), state: states });
+  // An empty page is either a day with nothing on it or one that's all finished: only the second has done stops to show.
+  const finished = visits.length || showDone ? 0 : await db.visit.count({ where: { businessId: bid, ...ON_ROUTE, ...(storm ? { snowEventId: storm.id } : { scheduledDate: toDbDate(day) }) } });
+  const nothing = !visits.length && !finished && !showDone;
   // ETAs run from a set-off time: ?start=HH:MM, else now for today or a storm, else 8am.
   const setOff = /^\d{2}:\d{2}$/.test(String(sp.start)) ? String(sp.start) : null;
   const startAt = (!storm && fromLocalInput(`${day}T${setOff ?? "08:00"}`)) || new Date();
@@ -56,7 +62,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
     <>
       <PageHeader
         title={storm ? `Route · ${storm.name}` : `Route · ${prettyDate(day)}`}
-        sub={<span className="tabular-nums">{figure(visits.length)} stop{visits.length === 1 ? "" : "s"}{showDone ? "" : " left"}</span>}
+        sub={nothing ? "No stops" : <span className="tabular-nums">{figure(visits.length)} stop{visits.length === 1 ? "" : "s"}{showDone ? "" : " left"}</span>}
         actions={<div className="no-print flex flex-wrap items-center gap-2">
           {!storm && (
             // One control: step a day either way, or pick one (the page reloads on the day picked).
@@ -67,11 +73,12 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
               <Link href={`/routes?date=${addDays(day, 1)}`} className={dayBtn} aria-label="Next day"><ChevronRight className="size-4" aria-hidden /></Link>
             </div>
           )}
-          <ButtonLink href={`${base}${showDone ? "" : "&done=1"}`}>{showDone ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}{showDone ? "Hide done" : "Show done"}</ButtonLink>
+          {!nothing && <ButtonLink href={`${base}${showDone ? "" : "&done=1"}`}>{showDone ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}{showDone ? "Hide done" : "Show done"}</ButtonLink>}
           <a href="javascript:print()" className={btn("secondary")}><Printer className="size-4" aria-hidden />Print</a>
         </div>}
       />
-      <div className="grid items-start gap-5 lg:grid-cols-2 print:block">
+      <Flash error={sp.error} />
+      <div className="grid items-start gap-5 lg:grid-cols-2 print:block [&>*]:min-w-0">{/* min-w-0: the stops must wrap, not widen the page */}
         <div className="space-y-5 lg:sticky lg:top-20">
             {stops.length > 0 && (
               <div className="no-print">
@@ -166,7 +173,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
                           </Link>
                           <span className="flex shrink-0 flex-col items-end gap-1.5">
                             {eta && <span className="whitespace-nowrap pt-0.5 text-sm font-semibold tabular-nums" title={`${duration(eta.driveMin)} drive`}><span className="sr-only">Arriving about </span><span aria-hidden>~</span>{prettyTime(eta.eta)}</span>}
-                            {v.state !== "SCHEDULED" && <Badge tone={done ? "green" : v.state === "SKIPPED" ? "gray" : "blue"}>{done ? "Done" : v.state === "SKIPPED" ? "Skipped" : "On it"}</Badge>}
+                            {v.state !== "SCHEDULED" && <Badge tone={done ? "green" : v.state === "SKIPPED" || v.state === "CANCELLED" ? "gray" : "blue"}>{done ? "Done" : v.state === "SKIPPED" ? "Skipped" : v.state === "CANCELLED" ? "Cancelled" : VISIT_STATUS_LABEL[v.state as "EN_ROUTE" | "IN_PROGRESS"]}</Badge>}
                             <a href={mapsLink(v.property.formatted)} aria-label={`Navigate to ${v.property.formatted}`} className={btn("secondary", "no-print sm:min-h-9! px-3!")}><Navigation className="size-3.5" aria-hidden />Go</a>
                           </span>
                           <span className="hidden size-6 shrink-0 rounded border-2 border-navy print:block" aria-hidden />
@@ -177,7 +184,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
               </Card>
             ))}
           </div>
-        ) : <Empty action={!showDone && <ButtonLink href={`${base}&done=1`}>Show done stops</ButtonLink>}>{showDone ? `No stops on this route${storm ? "" : ` for ${prettyDate(day)}`}.` : "Nothing left on this route."}</Empty>}
+        ) : <Empty action={finished > 0 ? <ButtonLink href={`${base}&done=1`}>Show done stops</ButtonLink> : <ButtonLink href="/schedule">Open the schedule</ButtonLink>}>{finished > 0 ? "Nothing left on this route." : `No stops ${storm ? "in this storm" : `on ${prettyDate(day)}`}.`}</Empty>}
         </div>
       </div>
     </>

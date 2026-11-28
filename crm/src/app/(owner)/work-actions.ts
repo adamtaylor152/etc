@@ -194,11 +194,15 @@ export async function sendRenewals() {
   const season = await renewalSeason(user.businessId);
   if (!season) redirect("/snow?error=" + encodeURIComponent("Set up next season in Settings first"));
   const ids = await renewalCandidates(user.businessId, season.id);
-  const clients = await db.client.findMany({ where: { id: { in: ids }, marketingOptOut: false, emailBouncedAt: null, archivedAt: null } });
+  const due = await db.client.findMany({ where: { id: { in: ids }, marketingOptOut: false, emailBouncedAt: null, archivedAt: null, email: { not: "" } } });
+  const key = (id: string) => `renewal:${season.id}:${id}`;
+  // Once a season each: only the ones not asked yet are sent (and counted).
+  const asked = new Set((await db.emailMessage.findMany({ where: { businessId: user.businessId, dedupeKey: { in: due.map((c) => key(c.id)) } }, select: { dedupeKey: true } })).map((m) => m.dedupeKey));
+  const clients = due.filter((c) => !asked.has(key(c.id)));
   for (const c of clients) {
     await enqueue(db, {
       businessId: user.businessId, template: "plan.renewal", to: c.email, replyTo: env.helpEmail, priority: 7, props: { clientId: c.id, seasonId: season.id },
-      dedupeKey: `renewal:${season.id}:${c.id}`, clientId: c.id,
+      dedupeKey: key(c.id), clientId: c.id,
     });
   }
   kickOutbox();

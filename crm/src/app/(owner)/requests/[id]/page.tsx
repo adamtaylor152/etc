@@ -69,7 +69,7 @@ export default async function RequestPage({ params, searchParams }: PageProps<"/
       {open && quote && <Notice>Quote #{quote.number} was made from this request. Follow it up from the quote.</Notice>}
       {r.status === "NEW" && !quote && <Notice>New request. Next step: send a quote, or book it straight to a job.</Notice>}
       {r.status === "ASSESSMENT_SCHEDULED" && !quote && <Notice>Assessment booked{r.assessmentAt ? ` for ${prettyDateTime(r.assessmentAt)}` : ""}: after the visit, send a quote or book the job.</Notice>}
-      {sp.sent === "photos" && <Notice tone="good">Photo request sent to {r.client.firstName}.</Notice>}
+      {sp.sent === "photos" && <Notice tone="good">Photo request emailed to {r.client.email}.</Notice>}
       <div className="grid gap-5 lg:grid-cols-3 lg:items-start">
         <div className="min-w-0 space-y-5 lg:col-span-2">
           <Card title="What they asked for">
@@ -86,7 +86,7 @@ export default async function RequestPage({ params, searchParams }: PageProps<"/
               ["Notes", r.notes],
             ]} />
           </Card>
-          <Card title="Photos" actions={
+          <Card title="Photos" actions={r.client.email.trim() !== "" &&
             <form action={requestPhotos}><input type="hidden" name="requestId" value={r.id} /><input type="hidden" name="back" value={`/requests/${r.id}`} />
               <Button variant="secondary">{sp.sent === "photos" ? "Send again" : "Ask client for photos"}</Button></form>
           }>
