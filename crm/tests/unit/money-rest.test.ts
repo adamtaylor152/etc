@@ -2,7 +2,7 @@
 // refunds the client keeps, one job-revenue rule, whole-percent deposits, part months, instalment tax, stored quantities,
 // ice melt on a visit's own lines, and reminders that survive a skipped hour.
 import { describe, expect, it } from "vitest";
-import { depositOnJobInvoice, depositRefundSplit, depositSettingProblem, invoiceTotals, jobRevenueCents, refundSettleCents } from "@/server/billing/invoice";
+import { billsQuoteInFull, depositOnJobInvoice, depositRefundSplit, depositSettingProblem, invoiceTotals, jobRevenueCents, refundSettleCents, workNetCents } from "@/server/billing/invoice";
 import { splitCents } from "@/server/billing/instalments";
 import { periodsDue, prorate } from "@/server/billing/periods";
 import { chargesForVisit } from "@/server/billing/charges";
@@ -11,12 +11,18 @@ import { reminderDates } from "@/server/scheduler";
 
 describe("a deposit once the job's own invoice exists", () => {
   const d = { status: "AWAITING_PAYMENT" as const, totalCents: 50000, amountPaidCents: 0, appliedToInvoiceId: null };
-  it("unpaid: voided, so the client can't pay the deposit on top of the full invoice", () => expect(depositOnJobInvoice(d)).toBe("void"));
-  it("part-paid: brought down to what was paid (that part is the credit)", () => expect(depositOnJobInvoice({ ...d, amountPaidCents: 20000, appliedToInvoiceId: "inv" })).toBe("shrink"));
+  it("unpaid: voided, so the client can't pay the deposit on top of the full invoice", () => expect(depositOnJobInvoice(d, true)).toBe("void"));
+  it("part-paid: brought down to what was paid (that part is the credit)", () => expect(depositOnJobInvoice({ ...d, amountPaidCents: 20000, appliedToInvoiceId: "inv" }, true)).toBe("shrink"));
+  it("not billed in full yet (a visit, materials): left alone, still owed", () => {
+    expect(depositOnJobInvoice(d, false)).toBeNull();
+    expect(depositOnJobInvoice({ ...d, amountPaidCents: 20000 }, false)).toBeNull();
+    expect(billsQuoteInFull(2000, { subtotalCents: 100000, discountCents: 0 })).toBe(false);
+    expect(billsQuoteInFull(90000, { subtotalCents: 100000, discountCents: 10000 })).toBe(true);
+  });
   it("paid, void or already closed: left alone", () => {
-    expect(depositOnJobInvoice({ ...d, status: "PAID", amountPaidCents: 50000 })).toBeNull();
-    expect(depositOnJobInvoice({ ...d, status: "VOID" })).toBeNull();
-    expect(depositOnJobInvoice({ ...d, appliedToInvoiceId: "inv" })).toBeNull();
+    expect(depositOnJobInvoice({ ...d, status: "PAID", amountPaidCents: 50000 }, true)).toBeNull();
+    expect(depositOnJobInvoice({ ...d, status: "VOID" }, true)).toBeNull();
+    expect(depositOnJobInvoice({ ...d, appliedToInvoiceId: "inv" }, true)).toBeNull();
   });
 });
 
@@ -81,6 +87,11 @@ describe("seasonal instalments with GST on top", () => {
       const tax = parts.map((c, i) => invoiceTotals([c], 0, gst, parts.slice(0, i).reduce((a, b) => a + b, 0)).taxCents);
       expect(tax.reduce((a, b) => a + b, 0)).toBe(invoiceTotals([price], 0, gst).taxCents);
     }
+  });
+  it("with a discount on the first one, the earlier ones count as billed (after the discount)", () => {
+    const parts = splitCents(50_000, 3), off = [11, 0, 0];
+    const tax = parts.map((c, i) => invoiceTotals([c], off[i], gst, parts.slice(0, i).reduce((n, p, j) => n + workNetCents([{ totalCents: p }, { totalCents: -500 }], off[j]), 0)).taxCents);
+    expect(tax.reduce((a, b) => a + b, 0)).toBe(invoiceTotals([50_000], 11, gst).taxCents);
   });
   it("prices with GST included work the same way", () => {
     const inc = { ...gst, pricesIncludeTax: true }, parts = splitCents(100_001, 3);

@@ -201,8 +201,9 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
         });
       }
       // From the public form the address is unproven: repeat little, and not too often (the owners still get every booking).
+      // Counted in this transaction: a booking that rolls back uses up none of the address's allowance.
       const open = !meta.clientId && meta.source !== "IMPORT";
-      if (!open || !(await limited(`booking-confirm:${email}`, CONFIRMATIONS_PER_DAY, 86_400_000))) await enqueue(tx, {
+      if (!open || !(await limited(`booking-confirm:${email}`, CONFIRMATIONS_PER_DAY, 86_400_000, Date.now(), tx))) await enqueue(tx, {
         businessId, template: "booking.confirmation", to: b.email, replyTo: env.helpEmail, priority: 2,
         props: { ...(open ? confirmationEcho(props) : props), requestId: request.id, wantsPhotos: quoted.length > 0 },
         dedupeKey: `request:${request.id}:confirmation`, clientId: client.id, entityType: "Request", entityId: request.id,

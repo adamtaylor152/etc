@@ -1,6 +1,6 @@
 // Small helpers for public route handlers.
 import { BlockList, isIP } from "node:net";
-import { db } from "./db";
+import { db, type Db } from "./db";
 
 // ponytail: Cloudflare's published edge ranges (https://www.cloudflare.com/ips-v4 and /ips-v6), copied 2026-11. They
 // change rarely; if Cloudflare adds a range, visitors coming through it are counted by the edge's address instead of
@@ -39,11 +39,12 @@ export function clientIp(from: Request | Pick<Headers, "get">): string | null {
 /**
  * True once `key` has had more than `limit` hits in its current window. Counted in Postgres (one atomic upsert), so the
  * limit survives deploys and holds across containers. A fixed window: it opens on the first hit and the count starts
- * over once `windowMs` has passed. Every call counts, refused ones too.
+ * over once `windowMs` has passed. Every call counts, refused ones too. Pass the transaction (`client`) when the hit belongs to
+ * one, so a rolled-back booking uses none of it up.
  */
-export async function limited(key: string, limit = 5, windowMs = 600_000, now = Date.now()): Promise<boolean> {
+export async function limited(key: string, limit = 5, windowMs = 600_000, now = Date.now(), client: Db = db): Promise<boolean> {
   const at = new Date(now), stale = new Date(now - windowMs);
-  const [{ count }] = await db.$queryRaw<{ count: number }[]>`
+  const [{ count }] = await client.$queryRaw<{ count: number }[]>`
     INSERT INTO "RateLimit" ("key", "windowStart", "count") VALUES (${key.slice(0, 300)}, ${at}, 1)
     ON CONFLICT ("key") DO UPDATE SET
       "count" = CASE WHEN "RateLimit"."windowStart" <= ${stale} THEN 1 ELSE "RateLimit"."count" + 1 END,

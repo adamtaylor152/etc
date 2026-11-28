@@ -22,6 +22,10 @@ export function invoiceTotals(lineTotals: number[], discountCents: number, tax: 
 /** Credit lines (negative: "Less deposit", account credits) stand for a deposit or credit used once, so the draft editor leaves them alone. */
 export const isCreditLine = (l: { totalCents: number }) => l.totalCents < 0;
 
+/** What an invoice's tax was worked out on: its work lines (not credit lines) less its discount. Pure, unit-tested. */
+export const workNetCents = (lines: { totalCents: number }[], discountCents: number) =>
+  Math.max(0, lines.filter((l) => !isCreditLine(l)).reduce((n, l) => n + l.totalCents, 0) - discountCents);
+
 /**
  * Why an edited draft can't be saved, or null. `lineTotals` are the editable lines, `creditCents` what the fixed credit
  * lines take off: the lines must still cover the credits (or that money would vanish), then the discount, then what's been paid.
@@ -111,10 +115,13 @@ export function depositSettingProblem(type: string, value: number): string | nul
 /**
  * The job's own invoice now bills the full price, so its quote's deposit invoice must not stay payable on top (the client
  * would pay 150%). Unpaid: voided. Part-paid: brought down to what was paid (that part is the credit on the job invoice),
- * so nothing more is asked for. Paid in full, void, or already used: left alone. Pure, unit-tested.
+ * so nothing more is asked for. Paid in full, void, or already used: left alone. Not billed in full yet (a visit, a few
+ * dollars of materials): left alone too, it is still owed. Pure, unit-tested.
  */
-export function depositOnJobInvoice(d: { status: InvoiceStatus; totalCents: number; amountPaidCents: number; appliedToInvoiceId: string | null }): "void" | "shrink" | null {
-  if (d.status !== "AWAITING_PAYMENT") return null;
+/** The job's invoices so far (work lines, before discount) reach its quote's price, less the quote's discount. Pure, unit-tested. */
+export const billsQuoteInFull = (billedWorkCents: number, q: { subtotalCents: number; discountCents: number }) => billedWorkCents >= q.subtotalCents - q.discountCents;
+export function depositOnJobInvoice(d: { status: InvoiceStatus; totalCents: number; amountPaidCents: number; appliedToInvoiceId: string | null }, billedInFull: boolean): "void" | "shrink" | null {
+  if (d.status !== "AWAITING_PAYMENT" || !billedInFull) return null;
   if (d.amountPaidCents <= 0) return d.appliedToInvoiceId ? null : "void";
   return d.amountPaidCents < d.totalCents ? "shrink" : null;
 }

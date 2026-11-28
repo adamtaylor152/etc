@@ -21,7 +21,7 @@ async function applyRefund(tx: Tx, p: Payment, cents: number, by: { userId?: str
   await tx.payment.update({ where: { id: p.id }, data: { refundedCents, status: paymentStatusAfterRefund({ amountCents: p.amountCents, refundedCents }) } });
   // A deposit already taken off the job invoice: that invoice asks for the refunded part again (the form refused a refund
   // it couldn't place; one made in Stripe is placed as far as it goes, and the owners are told about the rest).
-  const unplaced = await takeBackDeposit(tx, p.invoiceId, cents, true);
+  const unplaced = await takeBackDeposit(tx, p.invoiceId, cents, true, true);
   const inv = await recomputeInvoice(p.invoiceId, tx);
   await unqualifyReferral(tx, p.clientId);
   if (unplaced > 0) {
