@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { HubOrderResult } from "@/components/booking-form";
-import { placeBooking } from "@/server/booking/create";
+import { bookingPrices, placeBooking } from "@/server/booking/create";
 import { slotText } from "@/server/booking/slots";
 import { BookingError, bookingLabels, serviceLines, validate } from "@/server/booking/validate";
 import { prettyDate, todayLocal } from "@/server/dates";
@@ -72,7 +72,7 @@ export async function hubOrder(token: string, raw: unknown): Promise<HubOrderRes
       ...d, name: `${client.firstName} ${client.lastName}`.trim().slice(0, 100), email: client.email, phone: client.phone ?? "",
       // One of their addresses: its own details, and the driveway size we already have, beat anything in the form.
       ...(property ? { address: property.formatted, access: "", lat: null, lng: null, placeId: "", postalCode: "", ...(property.driveSize ? { size: SIZES[property.driveSize].short, extraWalk: property.extraWalk } : {}) } : {}),
-    }, todayLocal(), bookingLabels(services));
+    }, todayLocal(), bookingLabels(services), await bookingPrices(db, client.businessId));
   } catch (e) {
     if (e instanceof BookingError) return { ok: false, error: e.message.charAt(0).toUpperCase() + e.message.slice(1) + "." };
     throw e;

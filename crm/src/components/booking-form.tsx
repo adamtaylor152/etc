@@ -12,6 +12,7 @@ import { shrink } from "./photo-uploader";
 import { cta } from "./public/kit";
 import { inputCls } from "./ui";
 import { prettyPhone } from "./phone";
+import { priceLabels, type EstimatePrices } from "@/server/booking/validate";
 
 type Service = { label: string; description?: string | null; price: string | null };
 type Slots = { windows: { key: string; label: string; hint: string }[]; days: { date: string; windows: string[] }[] };
@@ -28,7 +29,7 @@ const field = `${inputCls} min-h-12`;
 const labelCls = "mb-1 block font-semibold";
 // A choice you tap anywhere on: the row lights up when its box or dot is on.
 const choice = "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-lg border border-line bg-white px-3.5 py-2.5 hover:border-ink-faint/60 has-[:checked]:border-blue has-[:checked]:bg-blue/5";
-const SIZE_OPTIONS = [["Standard", "1–2 car, front walk and steps"], ["Large", "3 car, extra long or wide (+$15)"], ["Oversized", "Acreage, back lane, shared or commercial (we'll quote)"]];
+const SIZE_OPTIONS = [["Standard", "1–2 car, front walk and steps"], ["Large", "3 car, extra long or wide"], ["Oversized", "Acreage, back lane, shared or commercial (we'll quote)"]];
 
 /** One numbered step of the form: a card with "2 · When" and where you are ("Step 2 of 4"). */
 function Step({ n, of, title, hint, children, id }: { n: number; of: number; title: string; hint?: ReactNode; children: ReactNode; id?: string }) {
@@ -46,7 +47,7 @@ function Step({ n, of, title, hint, children, id }: { n: number; of: number; tit
   );
 }
 
-export function BookingForm({ services, phone, mapsKey, refCode, utm, hub }: { services: Service[]; phone: string; mapsKey?: string; refCode?: string; utm?: string; hub?: HubOrder }) {
+export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hub }: { services: Service[]; prices: EstimatePrices; phone: string; mapsKey?: string; refCode?: string; utm?: string; hub?: HubOrder }) {
   // Open times for the look-and-quote visit. ponytail: arrival windows only; the API also takes exact start times.
   const [slots, setSlots] = useState<Slots | null>(null);
   const [slot, setSlot] = useState<{ date: string; window: string } | null>(null);
@@ -58,6 +59,7 @@ export function BookingForm({ services, phone, mapsKey, refCode, utm, hub }: { s
   const known = hub?.properties.find((p) => p.id === where)?.size ?? null; // this address already has a driveway size
   const [plan, setPlan] = useState("One-time visit");
   const [size, setSize] = useState("Standard");
+  const words = priceLabels(prices, plan === "Every snowfall"); // the price book's prices, as the server's estimate uses them
   const [photos, setPhotos] = useState<File[]>([]);
   const [state, setState] = useState<{ status: "idle" | "sending" | "done" | "error"; msg?: string; at?: "services"; upload?: string; estimate?: string; id?: number; sent?: number; unsent?: number; lines?: string[]; next?: string }>({ status: "idle" });
   const shovel = picked.includes("Snow shovelling");
@@ -183,7 +185,7 @@ export function BookingForm({ services, phone, mapsKey, refCode, utm, hub }: { s
               <div className="grid gap-2 sm:grid-cols-2">
                 {["One-time visit", "Every snowfall"].map((p) => (
                   <label key={p} className={choice}><input type="radio" name="plan" checked={plan === p} onChange={() => setPlan(p)} className="size-5 shrink-0" />
-                    <span><span className="font-semibold">{p}</span>{p === "Every snowfall" && <span className="block text-sm text-ink-soft">$5 off every time</span>}</span></label>
+                    <span><span className="font-semibold">{p}</span>{p === "Every snowfall" && words.planOff && <span className="block text-sm text-ink-soft">{words.planOff}</span>}</span></label>
                 ))}
               </div>
             </fieldset>
@@ -192,7 +194,7 @@ export function BookingForm({ services, phone, mapsKey, refCode, utm, hub }: { s
                 <legend className="mb-2 font-semibold">How big is the driveway?</legend>
                 <div className="space-y-2">
                   {SIZE_OPTIONS.map(([v, d]) => (
-                    <label key={v} className={choice}><input type="radio" name="size" value={v} checked={size === v} onChange={() => setSize(v)} className="size-5 shrink-0" /> <span><span className="font-semibold">{v}</span> <span className="block text-sm text-ink-soft">{d}</span></span></label>
+                    <label key={v} className={choice}><input type="radio" name="size" value={v} checked={size === v} onChange={() => setSize(v)} className="size-5 shrink-0" /> <span><span className="font-semibold">{v}</span> <span className="block text-sm text-ink-soft">{d}{v === "Large" && words.large}</span></span></label>
                   ))}
                 </div>
               </fieldset>
@@ -200,8 +202,8 @@ export function BookingForm({ services, phone, mapsKey, refCode, utm, hub }: { s
             <fieldset>
               <legend className="mb-2 font-semibold">Add-ons</legend>
               <div className="space-y-2">
-                {!known && <label className={choice}><input type="checkbox" name="extraWalk" className="size-5 shrink-0" /> <span className="flex-1">Corner lot or extra sidewalk</span><span className="shrink-0 font-semibold tabular-nums">+$10</span></label>}
-                <label className={choice}><input type="checkbox" name="icemelt" className="size-5 shrink-0" /> <span className="flex-1">Add ice melt</span><span className="shrink-0 font-semibold tabular-nums">+$5</span></label>
+                {!known && <label className={choice}><input type="checkbox" name="extraWalk" className="size-5 shrink-0" /> <span className="flex-1">Corner lot or extra sidewalk</span><span className="shrink-0 font-semibold tabular-nums">{words.walk}</span></label>}
+                <label className={choice}><input type="checkbox" name="icemelt" className="size-5 shrink-0" /> <span className="flex-1">Add ice melt</span><span className="shrink-0 font-semibold tabular-nums">{words.iceMelt}</span></label>
               </div>
             </fieldset>
             {!known && <p className="text-sm text-ink-soft">Prices are for the size you pick. We check every driveway on the map before the first visit; if it&apos;s bigger, we&apos;ll send you the right price to OK first.</p>}

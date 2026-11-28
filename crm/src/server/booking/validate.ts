@@ -1,6 +1,8 @@
 // Port of validate() / estimate() / service_lines() from the Python site's server.py, except that the services a
 // booking may name now come from the price book (passed in, so this file stays pure).
 // tests/unit/booking.test.ts pins the same cases as tests/test_server.py.
+import { money } from "../money";
+
 export const OTHER = "Something else"; // the catch-all: always accepted, always quoted
 /** Labels a booking may send: each active + bookable service's booking label (or its name), plus the catch-all. */
 export const bookingLabels = (services: { name: string; bookingLabel: string | null }[]) => [...new Set([...services.map((s) => s.bookingLabel || s.name), OTHER])];
@@ -34,8 +36,9 @@ function text(d: Record<string, unknown>, key: string, limit: number, required =
 // Calgary-ish bounding box: reject geo that's obviously wrong rather than trusting the client.
 const inCalgary = (lat: number, lng: number) => lat > 50.7 && lat < 51.4 && lng > -114.5 && lng < -113.7;
 
-/** todayLocal = Calgary's YYYY-MM-DD. Python allowed 1 day of slack for timezones; we keep it. allowed = bookingLabels(...). */
-export function validate(d: Record<string, unknown>, todayLocal: string, allowed: readonly string[]): Booking {
+/** todayLocal = Calgary's YYYY-MM-DD. Python allowed 1 day of slack for timezones; we keep it. allowed = bookingLabels(...),
+ *  prices = bookingPrices(...) (the price book), so the estimate says what the job will charge. */
+export function validate(d: Record<string, unknown>, todayLocal: string, allowed: readonly string[], prices: EstimatePrices = SEED_PRICES): Booking {
   const b = {
     name: text(d, "name", 100, true),
     email: text(d, "email", 200, true),
@@ -74,17 +77,33 @@ export function validate(d: Record<string, unknown>, todayLocal: string, allowed
     ...b, services: uniq, icemelt: shovel && d.icemelt === true, estimate: "", size, extraWalk: shovel && size !== "Oversized" && d.extraWalk === true,
     lat: geoOk ? lat : null, lng: geoOk ? lng : null,
   };
-  out.estimate = estimate(out);
+  out.estimate = estimate(out, prices);
   return out;
 }
 
-/** Prices are tax included. Shovelling has a fixed price by driveway size (oversized is quoted); everything else is quoted. */
-export function estimate(b: Pick<Booking, "services" | "plan" | "icemelt"> & Partial<Pick<Booking, "size" | "extraWalk">>): string {
+/** What a booking estimate is built from, in cents: the price book's snow rows (snowPrices) and ice melt. */
+export type EstimatePrices = { once: Record<"STANDARD" | "LARGE", number>; push: Record<"STANDARD" | "LARGE", number>; walk: number; iceMelt: number };
+/** The price book as first seeded (and snowPrices' fallbacks): only for callers with no price book to hand. */
+export const SEED_PRICES: EstimatePrices = { once: { STANDARD: 3500, LARGE: 5000 }, push: { STANDARD: 3000, LARGE: 4500 }, walk: 1000, iceMelt: 500 };
+
+/** Prices are tax included. Shovelling has a fixed price by driveway size (oversized is quoted); everything else is quoted. Pure, unit-tested. */
+export function estimate(b: Pick<Booking, "services" | "plan" | "icemelt"> & Partial<Pick<Booking, "size" | "extraWalk">>, prices: EstimatePrices = SEED_PRICES): string {
   const quoted = b.services.filter((s) => s !== "Snow shovelling");
   if (!b.services.includes("Snow shovelling") || b.size === "Oversized") return "Quote";
-  const base = (b.plan === "Every snowfall" ? 30 : 35) + (b.size === "Large" ? 15 : 0); // every-snowfall plan gets $5 off; keep in sync with book.html
-  const money = `$${base + (b.icemelt ? 5 : 0) + (b.extraWalk ? 10 : 0)}` + (b.plan === "Every snowfall" ? " / snowfall" : "");
-  return money + (quoted.length ? " + quote" : "");
+  const plan = b.plan === "Every snowfall";
+  const base = (plan ? prices.push : prices.once)[b.size === "Large" ? "LARGE" : "STANDARD"];
+  return money(base + (b.icemelt ? prices.iceMelt : 0) + (b.extraWalk ? prices.walk : 0)) + (plan ? " / snowfall" : "") + (quoted.length ? " + quote" : "");
+}
+
+/** The price words the booking forms show beside each choice, from the same prices as the estimate. Pure, unit-tested. */
+export function priceLabels(p: EstimatePrices, plan: boolean) {
+  const off = p.once.STANDARD - p.push.STANDARD, rate = plan ? p.push : p.once;
+  return {
+    from: `from ${money(Math.min(p.once.STANDARD, p.push.STANDARD))}`,
+    planOff: off > 0 ? `${money(off)} off every time` : null,
+    large: rate.LARGE > rate.STANDARD ? ` (+${money(rate.LARGE - rate.STANDARD)})` : "",
+    walk: `+${money(p.walk)}`, iceMelt: `+${money(p.iceMelt)}`,
+  };
 }
 
 export function serviceLines(b: Pick<Booking, "services" | "plan" | "icemelt"> & Partial<Pick<Booking, "size" | "extraWalk">>): string[] {

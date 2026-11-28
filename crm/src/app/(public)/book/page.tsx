@@ -15,11 +15,11 @@ export const metadata = { title: { absolute: "Book · etc. snow shovelling & odd
 export default async function Book({ searchParams }: PageProps<"/book">) {
   const sp = await searchParams;
   const ref = sp.ref; // referral links: /book?ref=CODE
-  const { list } = await bookingMenu(await businessId());
+  const { list, prices } = await bookingMenu(await businessId());
   return (
     <>
       <PageTitle title="Book etc." sub="Snow shovelling &amp; odd jobs in Evergreen and SW Calgary. Prices include tax; pay after the job. Every job helps Silas get to electrician school." />
-      <BookingForm services={list} phone={env.phone} mapsKey={mapsKey()} refCode={typeof ref === "string" ? ref.slice(0, 20) : undefined} utm={typeof sp.utm_source === "string" ? sp.utm_source.slice(0, 40) : undefined} />
+      <BookingForm services={list} prices={prices} phone={env.phone} mapsKey={mapsKey()} refCode={typeof ref === "string" ? ref.slice(0, 20) : undefined} utm={typeof sp.utm_source === "string" ? sp.utm_source.slice(0, 40) : undefined} />
     </>
   );
 }

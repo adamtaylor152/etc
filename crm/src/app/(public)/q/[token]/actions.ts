@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/server/db";
 import { approveQuote, declineQuote, requestQuoteChanges } from "@/server/ops/quotes";
 import { dateOnly, todayLocal } from "@/server/dates";
-import { limited } from "@/server/http";
+import { clientIp, limited } from "@/server/http";
 import { assertApprovable, quoteOptions } from "@/server/status/quote";
 import { TransitionError } from "@/server/status/visit";
 import { peekToken } from "@/server/tokens";
@@ -22,7 +22,7 @@ export async function clientApprove(f: FormData) {
   const h = await headers();
   const name = String(f.get("name") ?? "").trim().slice(0, 100);
   if (!name) redirect(`/q/${token}?error=${encodeURIComponent("Type your name to approve")}`);
-  const ip = h.get("cf-connecting-ip") ?? h.get("x-forwarded-for")?.split(",").pop()?.trim() ?? null;
+  const ip = clientIp(h);
   const q = await db.quote.findUniqueOrThrow({ where: { id: quoteId } });
   // A quote with options needs exactly one of them chosen; the signature below is recorded against that choice.
   const option = String(f.get("option") ?? "");

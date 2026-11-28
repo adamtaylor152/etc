@@ -5,7 +5,7 @@ import { saveSignature } from "@/server/ops/signatures";
 import { TransitionError } from "@/server/status/visit";
 import { tipCents } from "@/server/billing/adjustments";
 import { db } from "@/server/db";
-import { limited } from "@/server/http";
+import { clientIp, limited } from "@/server/http";
 import { getSettings } from "@/server/settings";
 import { cardsOffered, customerFor } from "@/server/ops/autopay";
 import { checkoutForInvoice, stripeEnabled } from "@/server/stripe";
@@ -53,7 +53,7 @@ export async function clientSignInvoice(f: FormData) {
   if (inv.status === "DRAFT" || inv.status === "VOID" || await limited(`invoice-sign:${inv.id}`, 5, 3_600_000)) redirect(`/i/${encodeURIComponent(token)}`);
   const h = await headers();
   try {
-    await saveSignature({ businessId: inv.businessId, kind: "INVOICE", invoiceId: inv.id, clientId: inv.clientId, dataUrl: String(f.get("signature") ?? ""), signerName: String(f.get("name") ?? ""), ip: h.get("cf-connecting-ip"), userAgent: h.get("user-agent"), inPerson: false });
+    await saveSignature({ businessId: inv.businessId, kind: "INVOICE", invoiceId: inv.id, clientId: inv.clientId, dataUrl: String(f.get("signature") ?? ""), signerName: String(f.get("name") ?? ""), ip: clientIp(h), userAgent: h.get("user-agent"), inPerson: false });
   } catch (e) {
     if (e instanceof TransitionError) redirect(`/i/${encodeURIComponent(token)}?error=${encodeURIComponent(e.message)}`);
     throw e;

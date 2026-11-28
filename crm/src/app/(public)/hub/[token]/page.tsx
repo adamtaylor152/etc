@@ -15,7 +15,7 @@ import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { signedMediaPath } from "@/server/media";
 import { cad } from "@/server/money";
-import { mintToken, peekToken } from "@/server/tokens";
+import { childToken, peekToken } from "@/server/tokens";
 import { currentCharge, snowPrices } from "@/server/ops/drive-size";
 import { renewalSeason } from "@/server/ops/jobs";
 import { addOnServices } from "@/server/ops/visits";
@@ -59,8 +59,8 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
   const cards = stripeEnabled() && settings.autoPay, card = cardLabel(c); // saved cards are optional: only with Stripe keys and the business switch on
   const creditLeft = (await db.clientCredit.aggregate({ where: { clientId: c.id, appliedToInvoiceId: null }, _sum: { amountCents: true } }))._sum.amountCents ?? 0;
   const payments = await db.payment.findMany({ where: { clientId: c.id }, include: { invoice: { select: { number: true } } }, orderBy: { receivedAt: "desc" }, take: 20 });
-  // Fresh scoped links for each quote / invoice / visit report.
-  const link = async (purpose: "QUOTE" | "INVOICE" | "VISIT_REPORT", ref: Record<string, string>) => mintToken(db, c.businessId, purpose, { clientId: c.id, ...ref });
+  // Scoped links for each quote / invoice / visit report: the same ones every view, and none outlives this hub link.
+  const link = async (purpose: "QUOTE" | "INVOICE" | "VISIT_REPORT", ref: Record<string, string>) => childToken(db, t.token, purpose, { clientId: c.id, ...ref });
   const upcoming = visits.filter((v) => v.state !== "COMPLETED" && v.state !== "SKIPPED").reverse();
   const past = visits.filter((v) => v.state === "COMPLETED").slice(0, 10);
   const quoteLinks = await Promise.all(quotes.map((q) => link("QUOTE", { quoteId: q.id })));

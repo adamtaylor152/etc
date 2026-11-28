@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/server/auth";
 import { db } from "@/server/db";
+import { clientIp } from "@/server/http";
 import { saveAnswers, type Answers } from "@/server/ops/checklists";
 import { saveSignature } from "@/server/ops/signatures";
 import { visitScope } from "@/server/runner";
@@ -50,7 +51,7 @@ export async function stopSign(f: FormData) {
     assertOpen(visit.state);
     await saveSignature({
       businessId: user.businessId, kind: "VISIT", visitId: visit.id, clientId: visit.job.clientId, dataUrl: str(f, "signature"), signerName: str(f, "name"),
-      ip: h.get("cf-connecting-ip"), userAgent: h.get("user-agent"), inPerson: true, actorUserId: user.id,
+      ip: clientIp(h), userAgent: h.get("user-agent"), inPerson: true, actorUserId: user.id,
     });
   } catch (e) { fail(visit.id, e); }
   revalidatePath(`/stop/${visit.id}`);

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireOwner } from "@/server/auth";
 import { db } from "@/server/db";
+import { clientIp } from "@/server/http";
 import { saveSignature } from "@/server/ops/signatures";
 import { TransitionError } from "@/server/status/visit";
 
@@ -23,7 +24,7 @@ export async function signInPerson(f: FormData) {
     await saveSignature({
       businessId: user.businessId, kind: kind === "quote" ? "QUOTE" : kind === "invoice" ? "INVOICE" : "VISIT",
       quoteId: kind === "quote" ? id : undefined, invoiceId: kind === "invoice" ? id : undefined, visitId: kind === "visit" ? id : undefined,
-      clientId: target.clientId, dataUrl: str(f, "signature"), signerName: str(f, "name"), ip: h.get("cf-connecting-ip"), userAgent: h.get("user-agent"), inPerson: true, actorUserId: user.id,
+      clientId: target.clientId, dataUrl: str(f, "signature"), signerName: str(f, "name"), ip: clientIp(h), userAgent: h.get("user-agent"), inPerson: true, actorUserId: user.id,
     });
   } catch (e) {
     if (e instanceof TransitionError) redirect(`/sign/${kind}/${id}?error=${encodeURIComponent(e.message)}`);

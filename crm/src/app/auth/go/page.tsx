@@ -14,7 +14,8 @@ export default async function Go({ searchParams }: PageProps<"/auth/go">) {
   const peek = await peekToken(db, t, ["LOGIN", "OWNER_DEEP_LINK"]);
   // Already signed in on this device: just go there, don't spend the token.
   if (await currentUser()) redirect(safeNext(peek.ok ? peek.token.redirectPath : "/"));
-  if (!peek.ok) redirect("/login?error=link");
+  // A notice link that was already used or is past its day: ask for a fresh sign-in link that still lands on that page.
+  if (!peek.ok) redirect(`/login?error=link${peek.row?.purpose === "OWNER_DEEP_LINK" && peek.row.redirectPath ? `&next=${encodeURIComponent(safeNext(peek.row.redirectPath))}` : ""}`);
   return (
     <main id="main" className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-4 py-10">
       <div className="overflow-hidden rounded-xl border border-line bg-white shadow-card">

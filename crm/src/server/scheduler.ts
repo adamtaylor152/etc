@@ -24,6 +24,7 @@ import { runAutoPay } from "./ops/autopay";
 import { followUpDue } from "./status/quote";
 import { plansTriggered } from "./snow/select";
 import { enqueue, enqueueSms, processOutbox } from "./email/outbox";
+import { addressBounced } from "./email/bounce";
 
 const TICK_MS = 60_000;
 const g = globalThis as unknown as { etcScheduler?: NodeJS.Timeout };
@@ -221,6 +222,10 @@ async function snowAlert() {
   }
 }
 
+/** A reminder to `to` would bounce: the client's own address carries its flag; any other address, its last send. */
+export const reminderBlocked = async (businessId: string, to: string, client: { email: string; emailBouncedAt: Date | null }) =>
+  to.toLowerCase() === client.email.toLowerCase() ? !!client.emailBouncedAt : addressBounced(businessId, to);
+
 async function invoiceReminders() {
   const today = todayLocal();
   const due = await db.invoice.findMany({
@@ -230,11 +235,13 @@ async function invoiceReminders() {
   });
   for (const inv of due) {
     const n = reminderDue({ status: inv.status, dueOn: dateOnly(inv.dueOn), remindersSent: inv.remindersSent }, today);
-    if (!n || inv.client.emailBouncedAt) continue;
-    if (autoPayPending(inv.autoPayState)) continue; // the card will be charged (or retried): its own emails cover this
+    if (!n || autoPayPending(inv.autoPayState)) continue; // auto-pay: the card will be charged (or retried), its own emails cover this
+    // The bounce that matters is the address this goes to: the billing contact's when there is one, not the client's own.
+    const to = await billingEmailFor(db, inv.client);
+    if (await reminderBlocked(inv.businessId, to, inv.client)) continue;
     await db.$transaction(async (tx) => {
       await enqueue(tx, {
-        businessId: inv.businessId, template: "invoice.reminder", to: await billingEmailFor(tx, inv.client), replyTo: env.helpEmail, priority: 6,
+        businessId: inv.businessId, template: "invoice.reminder", to, replyTo: env.helpEmail, priority: 6,
         props: { invoiceId: inv.id, n }, dedupeKey: `invoice:${inv.id}:reminder:${n}`, clientId: inv.clientId, entityType: "Invoice", entityId: inv.id,
       });
       await tx.invoice.update({ where: { id: inv.id }, data: { remindersSent: n, lastReminderAt: new Date() } });

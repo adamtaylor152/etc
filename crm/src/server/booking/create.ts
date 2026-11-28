@@ -6,12 +6,13 @@ import { todayLocal, toDbDate } from "../dates";
 import { db, type Tx } from "../db";
 import { env } from "../env";
 import { enqueue, kickOutbox } from "../email/outbox";
+import { limited } from "../http";
 import { logActivity, nextNumber } from "../records";
 import { mintToken } from "../tokens";
 import { BASE_NAME, snowCharge, snowPrices, sizeFromLabel, WALK_NAME } from "../ops/drive-size";
 import { bookAssessment, claimSlot, slotText } from "./slots";
 import { money } from "../money";
-import { OTHER, serviceLines, whenText, type Booking } from "./validate";
+import { OTHER, priceLabels, SEED_PRICES, serviceLines, whenText, type Booking, type EstimatePrices } from "./validate";
 
 export type BookingMeta = {
   businessId: string; source: ClientSource; ip?: string; userAgent?: string; raw?: unknown;
@@ -25,15 +26,32 @@ export type BookingMeta = {
 const PAYMENT: Record<string, PaymentMethod> = { Cash: "CASH", "e-Transfer": "ETRANSFER" };
 export const normalizeAddress = (s: string) => s.toLowerCase().replace(/[.,#]/g, " ").split(/\s+/).filter(Boolean).join(" ");
 
-async function price(tx: Tx, businessId: string, key: string, fallback: number) {
+async function price(tx: Tx | typeof db, businessId: string, key: string, fallback: number) {
   const s = await tx.service.findUnique({ where: { businessId_key: { businessId, key } } });
   return s?.unitPriceCents ?? fallback;
 }
 
+/** The price book's prices for a booking estimate: the same rows the shovelling job is made from below. */
+export async function bookingPrices(tx: Tx | typeof db, businessId: string): Promise<EstimatePrices> {
+  const [snow, iceMelt] = await Promise.all([snowPrices(tx, businessId), price(tx, businessId, "ice_melt", SEED_PRICES.iceMelt)]);
+  return { ...snow, iceMelt };
+}
+
+/**
+ * What the confirmation to the address typed into the public form may repeat. Anyone can type any address there, so
+ * it must not carry their words to a stranger's inbox from our domain: the first name (short), the address as a
+ * place, the services, time and estimate. Access notes and free-text notes go to the owners only. Pure, unit-tested.
+ */
+export function confirmationEcho<P extends { name: string; address: string; access: string; notes: string }>(p: P): P {
+  return { ...p, name: p.name.split(" ")[0].slice(0, 30), address: p.address.slice(0, 120), access: "", notes: "" };
+}
+/** Booking confirmations to one address: at most this many a day, so the form can't be used to mail someone over and over. */
+export const CONFIRMATIONS_PER_DAY = 3;
+
 /** The season covering a date; creates "Winter YYYY–YY" (Oct 1 – Apr 30) if none exists yet. */
 export async function seasonFor(tx: Tx, businessId: string, day: string) {
   const d = toDbDate(day);
-  const found = await tx.season.findFirst({ where: { businessId, startsOn: { lte: d }, endsOn: { gte: d } } });
+  const found = await tx.season.findFirst({ where: { businessId, startsOn: { lte: d }, endsOn: { gte: d } }, orderBy: { startsOn: "desc" } }); // overlapping seasons: the latest one
   if (found) return found;
   const y = Number(day.slice(0, 4));
   const startY = Number(day.slice(5, 7)) >= 7 ? y : y - 1;
@@ -182,9 +200,11 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
           dedupeKey: `request:${request.id}:owner:${to}`, clientId: client.id, entityType: "Request", entityId: request.id,
         });
       }
-      await enqueue(tx, {
+      // From the public form the address is unproven: repeat little, and not too often (the owners still get every booking).
+      const open = !meta.clientId && meta.source !== "IMPORT";
+      if (!open || !(await limited(`booking-confirm:${email}`, CONFIRMATIONS_PER_DAY, 86_400_000))) await enqueue(tx, {
         businessId, template: "booking.confirmation", to: b.email, replyTo: env.helpEmail, priority: 2,
-        props: { ...props, requestId: request.id, wantsPhotos: quoted.length > 0 },
+        props: { ...(open ? confirmationEcho(props) : props), requestId: request.id, wantsPhotos: quoted.length > 0 },
         dedupeKey: `request:${request.id}:confirmation`, clientId: client.id, entityType: "Request", entityId: request.id,
       });
     }
@@ -199,15 +219,15 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
 
 /** What /book and the client hub offer: the active + bookable price book, one row per booking label, plus the catch-all. */
 export async function bookingMenu(businessId: string) {
-  const services = await db.service.findMany({ where: { businessId, active: true, bookable: true }, orderBy: { sortOrder: "asc" } });
+  const [services, prices] = await Promise.all([db.service.findMany({ where: { businessId, active: true, bookable: true }, orderBy: { sortOrder: "asc" } }), bookingPrices(db, businessId)]);
   // Several price-book rows can share one label (e.g. the snow variants); the first in price-book order wins.
   const byLabel = new Map<string, (typeof services)[number]>();
   for (const s of services) if (!byLabel.has(s.bookingLabel || s.name)) byLabel.set(s.bookingLabel || s.name, s);
   const list = [...byLabel].map(([label, s]) => ({
-    label, description: s.description, price: label === "Snow shovelling" ? "from $30" : s.unitPriceCents != null ? money(s.unitPriceCents) : null,
+    label, description: s.description, price: label === "Snow shovelling" ? priceLabels(prices, false).from : s.unitPriceCents != null ? money(s.unitPriceCents) : null,
   }));
   if (!byLabel.has(OTHER)) list.push({ label: OTHER, description: null, price: null }); // the API always takes the catch-all
-  return { services, list };
+  return { services, list, prices }; // prices: for the form's "+$10"-style words (priceLabels), same as the estimate
 }
 
 /** A validated booking plus the assessment time they picked, if any: what the public form and the client hub both do.

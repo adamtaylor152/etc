@@ -1,12 +1,12 @@
 // Email outbox. Writers enqueue inside their own transaction (so a mail outage never loses a booking);
 // processOutbox() claims rows with FOR UPDATE SKIP LOCKED, so two containers during a deploy can't double-send.
-import { markBounced, permanentRejection } from "./bounce";
+import { BOUNCED, markBounced, permanentRejection } from "./bounce";
 import { render, toPlainText } from "@react-email/render";
 import nodemailer, { type Transporter } from "nodemailer";
 import type { EmailMessage, Prisma } from "@/generated/prisma/client";
 import { db, type Db } from "../db";
 import { env } from "../env";
-import { unsubscribeUrl } from "../ops/campaigns";
+import { nextTextWindow, unsubscribeUrl } from "../ops/campaigns";
 import { clip, sendSms, smsEnabled, smsFrom, toE164 } from "../sms";
 import { logoPath } from "../media";
 import { parseSettings } from "../settings";
@@ -113,7 +113,7 @@ async function sendOne(m: EmailMessage) {
     console.error(`email ${m.id} (${m.template}) failed`, e);
     await db.emailMessage.update({
       where: { id: m.id },
-      data: { status: failed ? "FAILED" : "QUEUED", lastError: String(e).slice(0, 1000), nextAttemptAt: new Date(Date.now() + backoffMin * 60_000) },
+      data: { status: failed ? "FAILED" : "QUEUED", lastError: `${dead ? BOUNCED : ""}${String(e)}`.slice(0, 1000), nextAttemptAt: new Date(Date.now() + backoffMin * 60_000) },
     });
   }
 }
@@ -172,6 +172,17 @@ async function sendText(m: EmailMessage) {
       await db.emailMessage.update({ where: { id: m.id }, data: { status: "SUPPRESSED", lastError: "client texted STOP" } });
       return;
     }
+    // A retry (or a text whose time came round late) that lands in quiet hours: wait for morning, or drop a stale live one.
+    // Texts to the team (assignment alerts) are the owner's own call to their crew, whatever the hour.
+    const when = m.entityType === "User" ? "now" : textTiming(m.template, new Date(), m.attempts > 1);
+    if (when === "drop") {
+      await db.emailMessage.update({ where: { id: m.id }, data: { status: "SUPPRESSED", lastError: "too late to send: quiet hours" } });
+      return;
+    }
+    if (when !== "now") {
+      await db.emailMessage.update({ where: { id: m.id }, data: { status: "QUEUED", attempts: { decrement: 1 }, nextAttemptAt: when } }); // waiting is not a failed try
+      return;
+    }
     const body = clip(await renderSms(m.template as SmsTemplateName, m.props, { businessId: m.businessId }));
     const sid = await sendSms(m.to, body);
     await db.emailMessage.update({ where: { id: m.id }, data: { status: "SENT", sentAt: new Date(), providerMessageId: sid, lastError: null } });
@@ -186,15 +197,36 @@ async function sendText(m: EmailMessage) {
   }
 }
 
-/** Queue a text for a client who opted in. No-op otherwise. (id null: a number that isn't a client yet, e.g. a missed caller.) */
+// Quiet hours for texts: 9 p.m. to 8 a.m. Calgary time. Texts sent as the crew works go at once (a storm run can start
+// at 5 a.m. and "on my way" is no use at 8); everything automatic waits for 8 a.m.
+const TEXT_HOURS = { from: 8, to: 21 };
+const LIVE_TEXTS: ReadonlySet<string> = new Set<SmsTemplateName>(["sms.on_my_way", "sms.visit_done", "sms.visit_skipped", "sms.storm_heads_up"]);
+// Queued for a time their caller already chose by its own hours (Marketing; missed-call text-back hours): the first try keeps it.
+const SELF_TIMED: ReadonlySet<string> = new Set<SmsTemplateName>(["sms.campaign", "sms.missed_call"]);
+
+/**
+ * When a text may go: "now", a later time (quiet hours), or "drop". A live text (see LIVE_TEXTS) goes on its first try
+ * whatever the hour, but a retry that falls in quiet hours is dropped: by morning "on my way" or "done" would be wrong,
+ * and nobody should be woken by a stale one. Pure, unit-tested.
+ */
+export function textTiming(template: string, now: Date, retry: boolean): "now" | "drop" | Date {
+  const open = nextTextWindow(now, TEXT_HOURS.from, TEXT_HOURS.to);
+  if (open === now || (!retry && SELF_TIMED.has(template))) return "now";
+  if (LIVE_TEXTS.has(template)) return retry ? "drop" : "now";
+  return open;
+}
+
+/** Queue a text for a client who opted in. No-op otherwise. (id null: a number that isn't a client yet, e.g. a missed caller.)
+ *  Without `sendAfter` an automatic text queued in quiet hours waits for morning (textTiming); a caller that picks its own time keeps it. */
 export async function enqueueSms<T extends SmsTemplateName>(tx: Db, m: {
   businessId: string; template: T; client: { id: string | null; phone: string | null; smsOptIn: boolean; smsOptOutAt?: Date | null }; props: Parameters<(typeof smsTemplates)[T]>[0]; dedupeKey: string; entityType?: string; entityId?: string; sendAfter?: Date;
 }) {
   const to = toE164(m.client.phone);
   if (!m.client.smsOptIn || m.client.smsOptOutAt || !to) return null;
+  const now = new Date(), when = m.sendAfter ? "now" : textTiming(m.template, now, false);
   const data = {
     businessId: m.businessId, template: m.template, to, cc: [], subject: m.template, props: m.props as Prisma.InputJsonValue,
-    priority: 3, dedupeKey: m.dedupeKey, clientId: m.client.id, entityType: m.entityType, entityId: m.entityId, nextAttemptAt: m.sendAfter ?? new Date(),
+    priority: 3, dedupeKey: m.dedupeKey, clientId: m.client.id, entityType: m.entityType, entityId: m.entityId, nextAttemptAt: m.sendAfter ?? (when instanceof Date ? when : now),
   };
   return tx.emailMessage.upsert({ where: { businessId_dedupeKey: { businessId: m.businessId, dedupeKey: m.dedupeKey } }, create: data, update: {} });
 }

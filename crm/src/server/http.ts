@@ -1,11 +1,38 @@
 // Small helpers for public route handlers.
+import { BlockList, isIP } from "node:net";
 import { db } from "./db";
 
-/** Real client IP: Cloudflare sets CF-Connecting-IP; otherwise the LAST X-Forwarded-For hop (earlier hops are client-supplied). */
-export function clientIp(req: Request): string {
-  return req.headers.get("cf-connecting-ip")
-    ?? req.headers.get("x-forwarded-for")?.split(",").pop()?.trim()
-    ?? "unknown";
+// ponytail: Cloudflare's published edge ranges (https://www.cloudflare.com/ips-v4 and /ips-v6), copied 2026-11. They
+// change rarely; if Cloudflare adds a range, visitors coming through it are counted by the edge's address instead of
+// their own (limits get stricter, never looser) until the list is refreshed here. Upgrade: fetch the lists at boot.
+const CLOUDFLARE = [
+  "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18",
+  "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+  "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+  "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+];
+const edge = new BlockList();
+for (const r of CLOUDFLARE) { const [net, bits] = r.split("/"); edge.addSubnet(net, Number(bits), net.includes(":") ? "ipv6" : "ipv4"); }
+
+/** True when `ip` is one of Cloudflare's edge servers. Pure, unit-tested. */
+export function fromCloudflare(ip: string) {
+  const v4 = ip.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, ""); // an IPv4 peer as Node sometimes writes it
+  const kind = isIP(v4);
+  return kind === 4 ? edge.check(v4, "ipv4") : kind === 6 ? edge.check(v4, "ipv6") : false;
+}
+
+/**
+ * The visitor's IP, for rate limits and as evidence on signatures. The one place an IP is read. Pure, unit-tested.
+ * The chain is Cloudflare -> Traefik -> Next. Traefik puts the address that connected to it LAST in X-Forwarded-For
+ * (anything earlier is what the caller sent). CF-Connecting-IP is believed only when that connecting address is a
+ * Cloudflare edge: a request sent straight to the origin can set the header to anything. Otherwise the connecting
+ * address is the visitor. Null when neither header is there.
+ */
+export function clientIp(from: Request | Pick<Headers, "get">): string | null {
+  const h = "headers" in from ? from.headers : from;
+  const hop = h.get("x-forwarded-for")?.split(",").pop()?.trim() || null;
+  const cf = h.get("cf-connecting-ip")?.trim();
+  return hop && cf && isIP(cf) && fromCloudflare(hop) ? cf : hop;
 }
 
 /**
@@ -24,7 +51,7 @@ export async function limited(key: string, limit = 5, windowMs = 600_000, now = 
   return count > limit;
 }
 
-/** Hourly sweep: windows are an hour at most, so anything a day old is long finished. */
+/** Hourly sweep: windows are a day at most (booking confirmations per address), so anything a day old is finished. */
 export const sweepRateLimits = (now = Date.now()) => db.rateLimit.deleteMany({ where: { windowStart: { lt: new Date(now - 86_400_000) } } });
 
 /**

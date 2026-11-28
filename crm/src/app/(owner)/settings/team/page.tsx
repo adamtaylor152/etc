@@ -7,11 +7,11 @@ import { ConfirmButton } from "@/components/confirm-button";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
 import { Saved, SwitchRow } from "@/components/settings/fields";
-import { Badge, Button, Card, Empty, Field, Input, inputCls } from "@/components/ui";
+import { Badge, btn, Button, Card, Empty, Field, Input, inputCls } from "@/components/ui";
 import { mapsKey } from "@/server/clients";
 import { businessId, db } from "@/server/db";
 import { personName } from "@/server/schedule";
-import { teamSave } from "./actions";
+import { calendarReset, teamSave } from "./actions";
 import { hoursSave, timeOffAdd, timeOffDelete } from "./availability-actions";
 import { dateOnly, prettyDate, todayLocal, toDbDate } from "@/server/dates";
 
@@ -79,7 +79,7 @@ export default async function Team({ searchParams }: PageProps<"/settings/team">
       <div id="hours" className="scroll-mt-20 space-y-5">
         {users.map((u) => {
           const h = (u.workHours ?? {}) as Record<string, [string, string]>;
-          const feed = `${env.appUrl}${feedPath(u.id)}.ics`;
+          const feed = `${env.appUrl}${feedPath(u)}.ics`;
           return (
             <Card key={u.id}>
               <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -114,7 +114,11 @@ export default async function Team({ searchParams }: PageProps<"/settings/team">
                   <span className="mb-1 block text-sm font-semibold">Calendar feed</span>
                   <input readOnly value={feed} aria-describedby={`feed-${u.id}`} className="min-h-10 w-full select-all rounded-lg border border-line bg-tint px-3 py-2 font-mono text-base outline-none focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-[13px]" />
                 </label>
-                <p id={`feed-${u.id}`} className="mt-1 max-w-[70ch] text-xs text-ink-soft">Click the link to select it, then copy. Add it to Google, Apple or Outlook as a subscribed calendar; anyone with this link can see {personName(u)}&apos;s schedule.</p>
+                <p id={`feed-${u.id}`} className="mt-1 max-w-[70ch] text-xs text-ink-soft">Click the link to select it, then copy. Add it to Google, Apple or Outlook as a subscribed calendar; anyone with this link can see {personName(u)}&apos;s schedule. Reset it if the link got out or they leave.</p>
+                <form action={calendarReset} className="mt-3">
+                  <input type="hidden" name="userId" value={u.id} />
+                  <ConfirmButton message={`Make a new calendar link for ${personName(u)}? The old link stops working, so any calendar using it stops updating until the new one is added.`} className={btn("secondary")}>Reset calendar link</ConfirmButton>
+                </form>
               </div>
             </Card>
           );

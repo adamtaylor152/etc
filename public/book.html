@@ -182,17 +182,17 @@
       </div>
       <div class="sub" id="shovel-opts" hidden>
         <div class="choices two">
-          <label class="choice"><input type="radio" name="plan" value="One-time visit" checked><div><b>One-time</b><span>Just this once</span></div><span class="price">$35</span></label>
-          <label class="choice"><input type="radio" name="plan" value="Every snowfall"><div><b>Every snowfall</b><span>We come automatically all winter</span></div><span class="price">$30</span></label>
+          <label class="choice"><input type="radio" name="plan" value="One-time visit" checked><div><b>One-time</b><span>Just this once</span></div><span class="price" id="p-once">$35</span></label>
+          <label class="choice"><input type="radio" name="plan" value="Every snowfall"><div><b>Every snowfall</b><span>We come automatically all winter</span></div><span class="price" id="p-push">$30</span></label>
         </div>
         <div class="group-title">How big is the driveway?</div>
         <div class="choices">
-          <label class="choice"><input type="radio" name="size" value="Standard" checked><div><b>Standard</b><span>1–2 car driveway, front walk and steps</span></div><span class="price" data-size="0"></span></label>
-          <label class="choice"><input type="radio" name="size" value="Large"><div><b>Large</b><span>3 car, extra long or wide</span></div><span class="price" data-size="15"></span></label>
+          <label class="choice"><input type="radio" name="size" value="Standard" checked><div><b>Standard</b><span>1–2 car driveway, front walk and steps</span></div><span class="price" data-size="STANDARD"></span></label>
+          <label class="choice"><input type="radio" name="size" value="Large"><div><b>Large</b><span>3 car, extra long or wide</span></div><span class="price" data-size="LARGE"></span></label>
           <label class="choice"><input type="radio" name="size" value="Oversized"><div><b>Oversized</b><span>Acreage, back lane, shared or commercial</span></div><span class="price">Quote</span></label>
         </div>
-        <label class="choice" id="walk-opt"><input type="checkbox" name="extraWalk" value="yes"><div><b>Corner lot or extra sidewalk</b><span>Long public sidewalk, side walk or back walkway</span></div><span class="price">+$10</span></label>
-        <label class="choice"><input type="checkbox" name="icemelt" value="yes"><div><b>Add ice melt</b><span>Pet-safe, works down to –31°C</span></div><span class="price">+$5</span></label>
+        <label class="choice" id="walk-opt"><input type="checkbox" name="extraWalk" value="yes"><div><b>Corner lot or extra sidewalk</b><span>Long public sidewalk, side walk or back walkway</span></div><span class="price" id="p-walk">+$10</span></label>
+        <label class="choice"><input type="checkbox" name="icemelt" value="yes"><div><b>Add ice melt</b><span>Pet-safe, works down to –31°C</span></div><span class="price" id="p-ice">+$5</span></label>
         <p class="muted" style="font-size:.9rem;margin:-6px 0 14px">Prices are for the size you pick. We check every driveway on the map before the first visit; if it's bigger, we'll send you the right price to OK first.</p>
       </div>
       <div class="choices">
@@ -305,10 +305,16 @@
     form.plan.value = "One-time visit";
     form.date.value = preDate;
   }
-  // Size prices follow the plan: one-time $35/$50, every snowfall $30/$45 (keep in sync with the CRM's estimate()).
+  // Prices in cents. These are the price book as first set up; when the CRM takes bookings, its /slots answer carries
+  // the owner's current prices (the same ones its estimate and the job use) and they replace these.
+  let prices = { once: { STANDARD: 3500, LARGE: 5000 }, push: { STANDARD: 3000, LARGE: 4500 }, walk: 1000, iceMelt: 500 };
+  const dollars = c => `$${c % 100 ? (c / 100).toFixed(2) : c / 100}`;
+  // Size prices follow the plan (one-time or every snowfall).
   function syncSize() {
-    const base = form.plan.value === "Every snowfall" ? 30 : 35;
-    form.querySelectorAll("[data-size]").forEach(el => el.textContent = `$${base + Number(el.dataset.size)}`);
+    const rate = form.plan.value === "Every snowfall" ? prices.push : prices.once;
+    form.querySelectorAll("[data-size]").forEach(el => el.textContent = dollars(rate[el.dataset.size]));
+    $("p-once").textContent = dollars(prices.once.STANDARD); $("p-push").textContent = dollars(prices.push.STANDARD);
+    $("p-walk").textContent = "+" + dollars(prices.walk); $("p-ice").textContent = "+" + dollars(prices.iceMelt);
     const big = form.size.value === "Oversized";
     $("walk-opt").hidden = big;
     if (big) form.extraWalk.checked = false;
@@ -383,6 +389,7 @@
       const r = await fetch(slotsUrl, { cache: "no-store" });
       const body = r.ok ? await r.json() : {};
       slotDays = body.days || []; slotWindows = body.windows || [];
+      if (body.prices && body.prices.once && body.prices.push) { prices = body.prices; syncSize(); }
     } catch { slotDays = []; }
     if (pickedSlot && !slotDays.some(d => d.date === pickedSlot.date && (pickedSlot.window ? (d.windows || []).includes(pickedSlot.window) : d.times.some(t => t.start === pickedSlot.start)))) pickedSlot = null;
     renderSlots();
@@ -419,7 +426,7 @@
     const shovel = services.includes("Snow shovelling");
     const ice = shovel && form.icemelt.checked;
     const size = form.size.value, big = shovel && size === "Oversized", walk = shovel && !big && form.extraWalk.checked;
-    const perVisit = shovel && !big ? (form.plan.value === "Every snowfall" ? 30 : 35) + (size === "Large" ? 15 : 0) + (ice ? 5 : 0) + (walk ? 10 : 0) : 0; // keep in sync with the CRM's estimate()
+    const perVisit = shovel && !big ? (form.plan.value === "Every snowfall" ? prices.push : prices.once)[size === "Large" ? "LARGE" : "STANDARD"] + (ice ? prices.iceMelt : 0) + (walk ? prices.walk : 0) : 0; // cents, as the CRM's estimate()
     const quoted = services.filter(s => s !== "Snow shovelling" || big);
     return {
       raw: services,
@@ -433,7 +440,7 @@
 
   function estimate(d) {
     if (!d.shovel) return "We'll quote you";
-    const money = `$${d.perVisit}${d.every ? " / snowfall" : ""}`;
+    const money = `${dollars(d.perVisit)}${d.every ? " / snowfall" : ""}`;
     return d.quoted.length ? `${money} + quote` : money;
   }
 

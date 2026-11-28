@@ -3,6 +3,8 @@ import sharp from "sharp";
 import { afterEach, describe, expect, it } from "vitest";
 import { cappedFormData, ONE_FILE_BODY } from "@/server/http";
 import { feedPath, feedUser } from "@/server/ical";
+
+const U1 = { id: "u1", calendarKey: null };
 import { signedMediaPath } from "@/server/media";
 import { clickUrl, signed, verifyClick, verifySigned } from "@/server/ops/campaigns";
 import { rate } from "@/server/ops/marketing";
@@ -32,7 +34,7 @@ describe("signing secret", () => {
   };
   afterEach(() => set(before.secret, before.node ?? "test"));
 
-  it("production refuses a missing, short or .env.example secret, for photos and campaign links alike", () => {
+  it("production refuses a missing, short or .env.example secret, for photos and campaign links alike", async () => {
     for (const s of [undefined, "", "too-short", "change-me-to-32-random-bytes"]) {
       set(s, "production");
       expect(configuredSecret()).toBeNull();
@@ -40,15 +42,15 @@ describe("signing secret", () => {
       expect(() => signed("client1")).toThrow(/MEDIA_SIGNING_SECRET/);
       expect(() => clickUrl("r1", "https://etccrew.ca")).toThrow(/MEDIA_SIGNING_SECRET/);
       expect(() => signedMediaPath("a1", "md")).toThrow(/MEDIA_SIGNING_SECRET/);
-      expect(feedUser(feedPath("u1").split("/").pop()!)).toBeNull(); // no secret = no calendar feed, not an error
+      expect(await feedUser(feedPath(U1).split("/").pop()!, async () => U1)).toBeNull(); // no secret = no calendar feed, not an error
     }
   });
-  it("development falls back to a fixed value; a real secret is used as is", () => {
+  it("development falls back to a fixed value; a real secret is used as is", async () => {
     set(undefined, "development");
     expect(signingSecret()).toBe("dev-only-media-secret-change-me");
     set("a-real-secret-of-32-characters!!", "production");
     expect(signingSecret()).toBe("a-real-secret-of-32-characters!!");
-    expect(feedUser(feedPath("u1").split("/").pop()!)).toBe("u1");
+    expect(await feedUser(feedPath(U1).split("/").pop()!, async () => U1)).toBe(U1);
   });
   it("campaign links verify only with their own signature", () => {
     set("a-real-secret-of-32-characters!!", "production");
