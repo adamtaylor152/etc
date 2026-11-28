@@ -40,13 +40,15 @@ export async function tick() {
   await processOutbox();
   markTick(); // heartbeat for /api/healthz: set once the outbox run finishes
   await retryTextMedia();
+  // The "last run" clocks are set only once this container holds the lock: one that found another container mid-run (a
+  // deploy overlapping the old one) tries again next minute instead of waiting a whole hour. Every run is idempotent.
   if (Date.now() - lastCallSync > 5 * 60_000) {
-    lastCallSync = Date.now();
-    await exclusive(LOCK_CALLS, async () => { for (const b of await db.business.findMany({ select: { id: true } })) await syncTelnyxCalls(b.id).catch((e) => console.error("call sync failed", e)); });
+    const at = Date.now();
+    await exclusive(LOCK_CALLS, async () => { lastCallSync = at; for (const b of await db.business.findMany({ select: { id: true } })) await syncTelnyxCalls(b.id).catch((e) => console.error("call sync failed", e)); }, 4 * 60_000);
   }
   if (Date.now() - lastHourly > 3_600_000) {
-    lastHourly = Date.now();
-    await exclusive(LOCK_HOURLY, hourly);
+    const at = Date.now();
+    await exclusive(LOCK_HOURLY, async () => { lastHourly = at; await hourly(); }, 55 * 60_000);
   }
 }
 
@@ -130,10 +132,15 @@ async function monthlyInvoices() {
   }
 }
 
-/** Which days' visits get a reminder this hour: the first one N days ahead at the chosen hour, plus 7am on the day if on. Pure, unit-tested. */
+/**
+ * Which days' visits get a reminder this hour: N days ahead from the chosen hour, plus the day itself from 7am if on.
+ * "From", not "at": the hourly run drifts and can skip a clock hour, so a reminder still due goes out on a later hour of
+ * the same day (until 9pm; the day-of one until 11am). Each reminder's dedupe key (visit + date) sends it once whatever
+ * the hours do, so repeating the hours is safe. Pure, unit-tested.
+ */
 export function reminderDates(today: string, hour: number, s: { visitReminders: boolean; reminderDaysBefore: number; reminderHour: number; reminderMorningOf: boolean }) {
   if (!s.visitReminders) return [];
-  return [...(hour === s.reminderHour ? [addDays(today, s.reminderDaysBefore)] : []), ...(s.reminderMorningOf && hour === 7 ? [today] : [])];
+  return [...(hour >= s.reminderHour && hour <= 21 ? [addDays(today, s.reminderDaysBefore)] : []), ...(s.reminderMorningOf && hour >= 7 && hour <= 11 ? [today] : [])];
 }
 
 /** Reminders for scheduled (non-snow) visits, by email and (if they opted in) text. Timing is per business (Settings). */
@@ -242,10 +249,16 @@ async function invoiceReminders() {
   }
 }
 
-/** Run fn only if no other container is running it right now (lock released when the transaction ends). */
-export async function exclusive(lockKey: number, fn: () => Promise<void>) {
-  await db.$transaction(async (tx) => {
+/**
+ * Run fn only if no other container is running it right now (lock released when the transaction ends). Returns whether
+ * it ran. `timeoutMs` must outlast the longest run: past it the transaction ends and the lock goes while fn carries on,
+ * so a second container could start the same work. ponytail: holds one pooled connection for the whole run; a lease row
+ * (AutomationRun-style, expiring) would free it if runs ever get long.
+ */
+export async function exclusive(lockKey: number, fn: () => Promise<void>, timeoutMs = 120_000) {
+  return db.$transaction(async (tx) => {
     const [{ got }] = await tx.$queryRaw<{ got: boolean }[]>`SELECT pg_try_advisory_xact_lock(${lockKey}) AS got`;
     if (got) await fn();
-  }, { timeout: 120_000 });
+    return got;
+  }, { timeout: timeoutMs, maxWait: 10_000 });
 }

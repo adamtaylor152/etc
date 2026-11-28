@@ -8,16 +8,15 @@ export type TaxSettings = { taxRegistered: boolean; taxRateBps: number; pricesIn
  * Not GST-registered (etc. today): no tax at all. Registered + tax-included prices: total unchanged, and
  * taxCents is the GST portion inside it (shown as "includes GST"). Registered + tax-extra: GST added on top.
  */
-export function invoiceTotals(lineTotals: number[], discountCents: number, tax: TaxSettings) {
+export function invoiceTotals(lineTotals: number[], discountCents: number, tax: TaxSettings, priorNetCents = 0) {
   const subtotalCents = lineTotals.reduce((a, b) => a + b, 0);
   const net = Math.max(0, subtotalCents - discountCents);
   if (!tax.taxRegistered) return { subtotalCents, discountCents, taxCents: 0, totalCents: net, taxIncluded: false };
-  if (tax.pricesIncludeTax) {
-    const taxCents = Math.round(net - net / (1 + tax.taxRateBps / 10_000));
-    return { subtotalCents, discountCents, taxCents, totalCents: net, taxIncluded: true };
-  }
-  const taxCents = Math.round((net * tax.taxRateBps) / 10_000);
-  return { subtotalCents, discountCents, taxCents, totalCents: net + taxCents, taxIncluded: false };
+  // priorNetCents: earlier pieces of one price billed in parts (seasonal instalments). A piece's tax is what the running
+  // total's tax grew by, so the pieces' tax adds up to exactly the tax on the whole price (no cent drift from rounding each).
+  const taxOn = tax.pricesIncludeTax ? (n: number) => Math.round(n - n / (1 + tax.taxRateBps / 10_000)) : (n: number) => Math.round((n * tax.taxRateBps) / 10_000);
+  const taxCents = taxOn(priorNetCents + net) - taxOn(priorNetCents);
+  return { subtotalCents, discountCents, taxCents, totalCents: tax.pricesIncludeTax ? net : net + taxCents, taxIncluded: tax.pricesIncludeTax };
 }
 
 /** Credit lines (negative: "Less deposit", account credits) stand for a deposit or credit used once, so the draft editor leaves them alone. */
@@ -43,8 +42,8 @@ export function draftEditProblem(lineTotals: number[], creditCents: number, disc
  * neither under-charged nor under-reported. `lineTotals` are the work lines only (no negative credit lines).
  * subtotalCents stays "every line added up", credits included, as it is stored and shown.
  */
-export function invoiceTotalsWithCredits(lineTotals: number[], creditCents: number, discountCents: number, tax: TaxSettings) {
-  const t = invoiceTotals(lineTotals, discountCents, tax);
+export function invoiceTotalsWithCredits(lineTotals: number[], creditCents: number, discountCents: number, tax: TaxSettings, priorNetCents = 0) {
+  const t = invoiceTotals(lineTotals, discountCents, tax, priorNetCents);
   return { ...t, subtotalCents: t.subtotalCents - creditCents, totalCents: Math.max(0, t.totalCents - creditCents) };
 }
 
@@ -52,10 +51,15 @@ export const TERMS_LABEL: Record<PaymentTerms, string> = { DUE_ON_RECEIPT: "On r
 export const TERMS_DAYS:Record<PaymentTerms, number> = { DUE_ON_RECEIPT: 0, NET_7: 7, NET_15: 15, NET_30: 30 };
 export const dueDate = (issuedOn: string, terms: PaymentTerms) => addDays(issuedOn, TERMS_DAYS[terms]);
 
-/** Status after payments change. Draft/void/bad debt are only changed by explicit actions, except a draft paid in full. */
+/**
+ * Status after payments change. Draft/void are only changed by explicit actions, except a draft paid in full. A written-off
+ * invoice that gets paid in full after all is paid (part-paid, it stays written off). A sent invoice with nothing left to
+ * pay (its total brought down to what was paid) is paid; a $0 draft stays a draft until it is issued.
+ */
 export function statusAfterPayments(current: InvoiceStatus, totalCents: number, paidCents: number): InvoiceStatus {
-  if (current === "VOID" || current === "BAD_DEBT") return current;
-  if (totalCents > 0 && paidCents >= totalCents) return "PAID";
+  if (current === "VOID") return current;
+  if (paidCents >= totalCents && (totalCents > 0 || (current !== "DRAFT" && current !== "BAD_DEBT"))) return "PAID";
+  if (current === "BAD_DEBT") return current;
   if (current === "PAID") return "AWAITING_PAYMENT"; // a payment was removed/refunded
   return current;
 }
@@ -97,6 +101,64 @@ export function lateFeeDue(
 }
 
 export const etransferRef = (number: number) => `ETC-${number}`;
+
+/** Why a deposit setting can't be saved, or null. A percent is a whole number: it is stored, shown and printed as one. */
+export function depositSettingProblem(type: string, value: number): string | null {
+  if (type === "PERCENT" && (!Number.isInteger(value) || value < 0 || value > 100)) return "Use a whole percent from 0 to 100 for the deposit, or a $ amount";
+  return null;
+}
+
+/**
+ * The job's own invoice now bills the full price, so its quote's deposit invoice must not stay payable on top (the client
+ * would pay 150%). Unpaid: voided. Part-paid: brought down to what was paid (that part is the credit on the job invoice),
+ * so nothing more is asked for. Paid in full, void, or already used: left alone. Pure, unit-tested.
+ */
+export function depositOnJobInvoice(d: { status: InvoiceStatus; totalCents: number; amountPaidCents: number; appliedToInvoiceId: string | null }): "void" | "shrink" | null {
+  if (d.status !== "AWAITING_PAYMENT") return null;
+  if (d.amountPaidCents <= 0) return d.appliedToInvoiceId ? null : "void";
+  return d.amountPaidCents < d.totalCents ? "shrink" : null;
+}
+
+/**
+ * Money refunded from a deposit that was already taken off a job invoice. It comes back first out of the deposit's unused
+ * remainder (account credit), then out of the "Less deposit" line on that invoice (which then asks for it again). What
+ * neither covers was already spent on another invoice: `unplaced`, which the refund form refuses. Pure, unit-tested.
+ */
+export function depositRefundSplit(refundCents: number, restCreditCents: number, lineCreditCents: number) {
+  const fromRest = Math.min(refundCents, Math.max(0, restCreditCents));
+  const fromLine = Math.min(refundCents - fromRest, Math.max(0, lineCreditCents));
+  return { fromRest, fromLine, unplaced: refundCents - fromRest - fromLine };
+}
+
+/** The line a refund the client keeps leaves on a sent invoice (refundSettleCents): it lowers what the invoice asks for. */
+export const REFUND_KEPT_LINE = "Refunded, not owed";
+
+/**
+ * A refund on a paid invoice re-opens it for the refunded amount. When the client doesn't owe that back (goodwill, a
+ * price correction), this is how much to take off the invoice so it is paid again: refunds not already settled this way,
+ * never more than the balance. Pure, unit-tested.
+ */
+export function refundSettleCents(i: { status: InvoiceStatus; totalCents: number; amountPaidCents: number; refundedCents: number; settledCents: number }) {
+  if (i.status !== "AWAITING_PAYMENT") return 0;
+  return Math.max(0, Math.min(i.totalCents - i.amountPaidCents, i.refundedCents - i.settledCents));
+}
+
+/**
+ * A job's revenue from its invoices, one rule for the job page, the jobs report and the snow plan report: the lines that
+ * are this job's work (the line's job, or its visit's job), less its share of each invoice's discount. Credit lines ("Less
+ * deposit", account credit) carry no job: they are money already paid, not revenue. Callers leave out deposit invoices
+ * (the work is billed in full on the job's own invoice), void and written-off invoices. An invoice for several jobs counts
+ * for each only its own lines. Pure, unit-tested.
+ */
+export function jobRevenueCents(jobId: string, invoices: { discountCents: number; lines: { totalCents: number; jobId: string | null }[] }[]) {
+  let cents = 0;
+  for (const inv of invoices) {
+    const work = inv.lines.filter((l) => l.jobId), mine = work.filter((l) => l.jobId === jobId).reduce((n, l) => n + l.totalCents, 0);
+    const all = work.reduce((n, l) => n + l.totalCents, 0);
+    cents += mine - (all > 0 ? Math.round((inv.discountCents * mine) / all) : 0);
+  }
+  return cents;
+}
 
 /** Deposit amount for a quote total. Pure, unit-tested. */
 export function depositCents(totalCents: number, type: string, value: number) {

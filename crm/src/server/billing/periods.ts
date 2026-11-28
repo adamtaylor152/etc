@@ -18,7 +18,8 @@ export type PeriodTerms = {
   invoiceDay: number | null;
   pausedFrom?: string | null; pausedUntil?: string | null;
 };
-export type Period = { period: string; dueOn: string };
+/** `days` of `ofDays`: a first or last month the job only partly runs in, billed for its share (prorate). */
+export type Period = { period: string; dueOn: string; days?: number; ofDays?: number };
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate(); // m is 1-12
@@ -26,6 +27,8 @@ const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate
 /**
  * Months whose flat price is due by `today`: each month from the start month to the end month, on the invoice day
  * (the first month on the start day if that's later). A month that falls wholly inside the pause is not billed.
+ * The month the job starts in (after the 1st) or ends in (before the last day) carries the days it runs, so it is billed
+ * for its share, not a full month for a few days. ponytail: a month partly inside a pause is still billed in full.
  */
 export function periodsDue(t: PeriodTerms, today: string): Period[] {
   const out: Period[] = [];
@@ -35,10 +38,17 @@ export function periodsDue(t: PeriodTerms, today: string): Period[] {
     const period = `${y}-${pad(m)}`;
     const day = `${period}-${pad(t.invoiceDay ?? 1)}`, dueOn = day < t.startsOn ? t.startsOn : day;
     const paused = (t.pausedFrom || t.pausedUntil) && (!t.pausedFrom || t.pausedFrom <= `${period}-01`) && (!t.pausedUntil || t.pausedUntil >= `${period}-${pad(lastDay(y, m))}`);
-    if (dueOn <= today && !paused) out.push({ period, dueOn });
+    if (dueOn > today || paused) continue;
+    const ofDays = lastDay(y, m);
+    const from = t.startsOn.slice(0, 7) === period ? Number(t.startsOn.slice(8)) : 1;
+    const to = t.endsOn && t.endsOn.slice(0, 7) === period ? Number(t.endsOn.slice(8)) : ofDays;
+    out.push(from > 1 || to < ofDays ? { period, dueOn, days: to - from + 1, ofDays } : { period, dueOn });
   }
   return out;
 }
+
+/** A month's price for the days a part month runs (Period.days of ofDays), to the cent. A full month is the full price. */
+export const prorate = (cents: number, p: Pick<Period, "days" | "ofDays">) => (p.days && p.ofDays ? Math.round((cents * p.days) / p.ofDays) : cents);
 
 /** Unique marker on a period's invoice (Invoice.instalmentKey, as seasonal instalments use): a month is never invoiced twice. */
 export const periodKey = (jobId: string, period: string) => `${jobId}:${period}`;

@@ -5,6 +5,7 @@ import { TransitionError } from "../status/visit";
 import { addDays, localDayStart, toDbDate } from "../dates";
 import { clockPlan, type ClockAction } from "../status/clock";
 import { MAX_ON_SITE, onSiteMinutes } from "./visit-times";
+import { jobRevenueCents } from "../billing/invoice";
 
 type Actor = { id: string; businessId: string };
 export const EXPENSE_CATEGORIES = ["Materials", "Ice melt / salt", "Fuel", "Dump fees", "Equipment", "Subcontractor", "Other"];
@@ -163,16 +164,29 @@ export function planProfit(p: {
   };
 }
 
-/** A job's numbers: invoiced (not void) + work done but not billed yet, or the fixed price if nothing's billed. */
+/**
+ * Invoiced revenue per job, by the one rule in jobRevenueCents: each job's own lines (by line or by visit) on standard
+ * invoices that are not void or written off, less its share of the discount. Deposits and credit lines are not revenue.
+ */
+export async function invoicedByJob(businessId: string, jobIds: string[]) {
+  const invoices = jobIds.length ? await db.invoice.findMany({
+    where: { businessId, kind: "STANDARD", status: { notIn: ["VOID", "BAD_DEBT"] }, lineItems: { some: { OR: [{ jobId: { in: jobIds } }, { visit: { jobId: { in: jobIds } } }] } } },
+    select: { discountCents: true, lineItems: { select: { totalCents: true, jobId: true, visit: { select: { jobId: true } } } } },
+  }) : [];
+  const rows = invoices.map((i) => ({ discountCents: i.discountCents, lines: i.lineItems.map((l) => ({ totalCents: l.totalCents, jobId: l.jobId ?? l.visit?.jobId ?? null })) }));
+  return new Map(jobIds.map((id) => [id, jobRevenueCents(id, rows.filter((r) => r.lines.some((l) => l.jobId === id)))]));
+}
+
+/** A job's numbers: invoiced (invoicedByJob) + work done but not billed yet, or the fixed price if nothing's billed. */
 export async function jobProfit(businessId: string, jobId: string) {
   const [job, invoiced, unbilled, time, expenses] = await Promise.all([
     db.job.findFirstOrThrow({ where: { id: jobId, businessId }, include: { lineItems: true, visits: { where: { state: { notIn: ["CANCELLED", "SKIPPED"] } }, select: { id: true } } } }),
-    db.invoice.aggregate({ where: { businessId, jobId, status: { notIn: ["VOID", "BAD_DEBT"] } }, _sum: { totalCents: true } }),
+    invoicedByJob(businessId, [jobId]).then((m) => m.get(jobId) ?? 0),
     db.visitCharge.aggregate({ where: { businessId, invoiceLineItemId: null, visit: { jobId } }, _sum: { totalCents: true } }),
     db.timeEntry.findMany({ where: { businessId, jobId, endedAt: { not: null } }, include: { user: true }, orderBy: { startedAt: "desc" } }),
     db.expense.findMany({ where: { businessId, jobId }, orderBy: { date: "desc" } }),
   ]);
-  const billed = (invoiced._sum.totalCents ?? 0) + (unbilled._sum.totalCents ?? 0);
+  const billed = invoiced + (unbilled._sum.totalCents ?? 0);
   // Nothing billed yet: estimate from the job's line items (per visit × visits, or the fixed price), like Jobber does.
   const perVisit = job.lineItems.reduce((n, l) => n + l.totalCents, 0);
   const revenue = billed || (job.billingType === "FIXED_PRICE" ? job.totalCents ?? perVisit : perVisit * Math.max(1, job.visits.length));
