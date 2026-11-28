@@ -67,3 +67,24 @@ test("quote to paid invoice", async ({ page }) => {
   const queued = await sql<{ template: string }>(`select template from "EmailMessage" where "clientId" = $1 order by "createdAt"`, [client.id]);
   expect(queued.map((r) => r.template)).toEqual(expect.arrayContaining(["quote.sent", "invoice.sent", "payment.receipt"]));
 });
+
+test("a quote that can't be saved keeps what was typed, on create and on edit", async ({ page }) => {
+  const client = await newClient(page, "Keep");
+  await page.goto(`/quotes/new?client=${client.id}`);
+  await page.getByLabel("Title").fill("Fence repair");
+  await page.getByRole("combobox", { name: "Item 1 name" }).fill("Posts");
+  const price = page.getByRole("spinbutton", { name: "Price" }).first();
+  await price.fill("999999"); // over the limit
+  await page.getByRole("button", { name: "Create quote" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Check the title, prices and quantities" })).toBeVisible();
+  await expect(page.getByLabel("Title")).toHaveValue("Fence repair");
+  await expect(page.getByRole("combobox", { name: "Item 1 name" })).toHaveValue("Posts");
+  await price.fill("80");
+  await page.getByRole("button", { name: "Create quote" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Fence repair" })).toBeVisible();
+  await page.getByLabel("Title").fill("Fence and gate");
+  await page.getByRole("spinbutton", { name: "Price" }).first().fill("999999");
+  await page.getByRole("button", { name: /^Save/ }).first().click();
+  await expect(page.getByRole("alert").filter({ hasText: "Check the title" })).toBeVisible();
+  await expect(page.getByLabel("Title")).toHaveValue("Fence and gate");
+});

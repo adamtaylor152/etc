@@ -1,5 +1,6 @@
 // New quote from a request (/quotes/new?request=...) or for a client (?client=...), optionally pre-filled from a
 // saved template (&template=...) or another quote (&similar=..., "create similar quote").
+import { KeepForm } from "@/components/keep-form";
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -56,7 +57,7 @@ export default async function NewQuote({ searchParams }: PageProps<"/quotes/new"
         {photos.length > 0 && <Card title="Client's photos"><Gallery photos={photos} back={`/quotes/new?request=${request!.id}`} controls={false} /></Card>}
         {request?.notes && <Card title="Client's notes"><p className="max-w-[70ch] whitespace-pre-line text-sm">{request.notes}</p></Card>}
         <Card>
-          <form key={tpl?.id ?? like?.id ?? "blank"} action={quoteCreate} className="space-y-5">
+          <KeepForm key={tpl?.id ?? like?.id ?? "blank"} action={quoteCreate} className="space-y-5">
             <input type="hidden" name="clientId" value={client.id} />
             {tpl && <input type="hidden" name="templateId" value={tpl.id} />}
             {like && <input type="hidden" name="similarId" value={like.id} />}
@@ -76,7 +77,7 @@ export default async function NewQuote({ searchParams }: PageProps<"/quotes/new"
               <Link href={request ? `/requests/${request.id}` : `/clients/${client.id}`} className="inline-flex min-h-10 items-center rounded-lg px-1 text-sm font-semibold text-ink-soft hover:text-navy">Cancel</Link>
               <Button>Create quote</Button>
             </div>
-          </form>
+          </KeepForm>
         </Card>
       </div>
     </div>

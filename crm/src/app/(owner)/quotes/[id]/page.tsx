@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-img-element -- private line photos, our own variants */
+import { KeepForm } from "@/components/keep-form";
 import { requireOwner } from "@/server/auth";
 import { depositCents } from "@/server/billing/invoice";
 import { SignatureCard } from "@/components/signatures";
@@ -130,7 +131,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
           )}
           {editable ? (
             <Card title="Edit quote">
-              <form action={quoteUpdate} className="space-y-5">
+              <KeepForm action={quoteUpdate} className="space-y-5">
                 {hidden}
                 <Field label="Title"><Input name="title" defaultValue={q.title ?? ""} required /></Field>
                 <QuoteLinesEditor key={q.lineItems.map((l) => l.id).join()} quoteId={q.id} options={options} lines={q.lineItems.map((l) => ({ ...l, quantity: Number(l.quantity), photoId: l.photoId && shown.has(l.photoId) ? l.photoId : null }))} services={services.map((s) => ({ id: s.id, name: s.name, description: s.description, unitPriceCents: s.unitPriceCents }))} />
@@ -164,7 +165,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
                   {textable && <Button variant="secondary" name="send" value="sms" className="max-sm:flex-1 max-sm:px-3"><span>Save and text<span className="max-sm:hidden"> to {first}</span></span></Button>}
                   <Button name="send" value="1" className="max-sm:flex-1 max-sm:px-3"><span>Save and send<span className="max-sm:hidden"> to {first}</span></span></Button>
                 </div>
-              </form>
+              </KeepForm>
             </Card>
           ) : (
             <Card title="What we quoted">
