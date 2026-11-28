@@ -5,8 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireOwner } from "@/server/auth";
-import { db } from "@/server/db";
-import { archiveField, createField, updateField } from "@/server/ops/fields";
+import { archiveField, createField, orderFields, updateField } from "@/server/ops/fields";
 import { TransitionError } from "@/server/status/visit";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "");
@@ -41,6 +40,6 @@ export async function fieldArchive(f: FormData) {
 export async function fieldOrder(f: FormData) {
   const user = await requireOwner();
   const ids = z.array(z.string().min(1).max(40)).max(200).parse(s(f, "ids").split(",").filter(Boolean));
-  await db.$transaction(ids.map((id, i) => db.customField.updateMany({ where: { id, businessId: user.businessId }, data: { sortOrder: i } })));
+  await orderFields(user, ids);
   done();
 }

@@ -4,9 +4,10 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { currentOwner } from "@/server/auth";
 import { moreSettings } from "@/server/ops/app-settings";
-import { archiveField, createField, updateField } from "@/server/ops/fields";
+import { archiveField, createField, orderFields, updateField } from "@/server/ops/fields";
+import { deleteQuoteTemplate, renameQuoteTemplate } from "@/server/ops/quotes";
 import { saveCommunityOrder } from "@/server/ops/routes";
-import { patchSettings, saveAutomations, saveQuickReplies, saveSchedule } from "@/server/ops/settings";
+import { patchSettings, saveAutomations, saveBrandColor, saveBusinessDetails, saveQuickReplies, saveSchedule, saveSnowPricing } from "@/server/ops/settings";
 import { resetWording, saveWording, sendWordingTest } from "@/server/ops/wording";
 import { TransitionError } from "@/server/status/visit";
 
@@ -33,6 +34,13 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("fieldCreate"), name: z.string().max(200), appliesTo: z.string(), type: z.string(), options: text, showCrew: z.boolean() }),
   z.object({ action: z.literal("fieldUpdate"), id, name: z.string().max(200), options: text, showCrew: z.boolean() }),
   z.object({ action: z.literal("fieldArchive"), id, archive: z.boolean() }),
+  z.object({ action: z.literal("fieldOrder"), ids: z.array(id).max(200) }),
+  z.object({ action: z.literal("start"), address: z.string().max(300), lat: z.number().min(-90).max(90).nullable(), lng: z.number().min(-180).max(180).nullable() }),
+  z.object({ action: z.literal("snow"), tiers: z.array(z.object({ cm: z.string().max(6), add: z.string().max(10) })).max(4), returnVisitPct: z.number() }),
+  z.object({ action: z.literal("brandColor"), color: z.string().max(7).nullable() }),
+  z.object({ action: z.literal("logoRemove") }),
+  z.object({ action: z.literal("templateRename"), id, name: z.string().trim().min(1).max(80) }),
+  z.object({ action: z.literal("templateDelete"), id }),
   z.object({ action: z.literal("replies"), replies: z.array(z.string().max(300)).max(8) }),
   z.object({ action: z.literal("wording"), ...wording }),
   z.object({ action: z.literal("wordingTest"), ...wording }),
@@ -60,6 +68,13 @@ export async function POST(req: Request) {
       case "fieldCreate": await createField(user, b); break;
       case "fieldUpdate": await updateField(user, b.id, b); break;
       case "fieldArchive": await archiveField(user, b.id, b.archive); break;
+      case "fieldOrder": await orderFields(user, b.ids); break;
+      case "start": await saveBusinessDetails(user, { depotAddress: b.address, depotLat: b.lat === null ? null : String(b.lat), depotLng: b.lng === null ? null : String(b.lng) }); break;
+      case "snow": await saveSnowPricing(user, { cms: b.tiers.map((x) => x.cm), adds: b.tiers.map((x) => x.add), returnVisitPct: b.returnVisitPct }); break;
+      case "brandColor": await saveBrandColor(user, b.color); break;
+      case "logoRemove": await patchSettings(user, { logoId: null }); break;
+      case "templateRename": await renameQuoteTemplate(user, b.id, b.name); break;
+      case "templateDelete": await deleteQuoteTemplate(user, b.id); break;
       case "replies": await saveQuickReplies(user, b.replies); break;
       case "wording": unknown = await saveWording(user, b.key, b); break;
       case "wordingTest": await sendWordingTest(user, b.key, b); break;

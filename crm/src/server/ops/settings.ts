@@ -6,6 +6,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { toDbDate } from "../dates";
 import { db } from "../db";
 import { SETTING_DAYS, SETTING_LABELS, SettingsSchema, type Settings, type ToggleKey } from "../settings";
+import { tiersFromRows } from "../snow/tiers";
 import { TransitionError } from "../status/visit";
 
 type Owner = { businessId: string };
@@ -90,3 +91,13 @@ export const saveQuickReplies = (user: Owner, replies: string[]) => {
   const quickReplies = replies.map((r) => r.trim()).filter(Boolean);
   return patchSettings(user, { quickReplies: quickReplies.length ? quickReplies : undefined });
 };
+
+/** Snow pricing: the depth tiers a new plan starts from (blank rows dropped), and what a billable return visit costs. */
+export async function saveSnowPricing(user: Owner, d: { cms: string[]; adds: string[]; returnVisitPct: string | number | undefined }) {
+  const pct = z.coerce.number().int().min(0).max(200).safeParse(d.returnVisitPct === "" ? undefined : d.returnVisitPct);
+  if (d.returnVisitPct !== undefined && d.returnVisitPct !== "" && !pct.success) throw new TransitionError("The return visit share is a whole number from 0 to 200");
+  await patchSettings(user, { depthTiers: tiersFromRows(d.cms, d.adds), returnVisitPct: pct.success ? pct.data : undefined });
+}
+
+/** Their own brand colour; etc. blue or null = no colour of their own. A colour too light to read is refused. */
+export const saveBrandColor = (user: Owner, color: string | null) => patchSettings(user, { brandColor: color?.trim().toLowerCase().replace("#1d6fd8", "") || null });

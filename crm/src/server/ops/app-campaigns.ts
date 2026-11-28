@@ -7,7 +7,7 @@ import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { smsEnabled } from "@/server/sms";
 import { TransitionError } from "@/server/status/visit";
-import { Audience, audienceClients, type Block, CAMPAIGN_EMAILS_PER_DAY, createCampaign, saveCampaignDraft, sendCampaign } from "./campaigns";
+import { Audience, audienceClients, Block, CAMPAIGN_EMAILS_PER_DAY, createCampaign, saveCampaignDraft, sendCampaign } from "./campaigns";
 
 type Actor = { id: string; businessId: string };
 type Channel = "EMAIL" | "SMS";
@@ -18,9 +18,9 @@ export const AppAudience = Audience.extend({
   lastVisitBefore: z.union([z.iso.date(), z.literal("")]).default(""), lastVisitAfter: z.union([z.iso.date(), z.literal("")]).default(""),
 });
 
-/** What the app writes: `body` is the email's text (one text block) or the text message. */
+/** What the app writes: an email's `blocks` (or, from an older app, `body` as one text block); a text message's `body`. */
 export const CampaignFields = z.object({
-  name: z.string().max(120).optional(), subject: z.string().max(200).optional(), body: z.string().max(4000).optional(), audience: AppAudience.optional(),
+  name: z.string().max(120).optional(), subject: z.string().max(200).optional(), body: z.string().max(4000).optional(), blocks: z.array(Block).max(30).optional(), audience: AppAudience.optional(),
 });
 export type CampaignFields = z.infer<typeof CampaignFields>;
 
@@ -56,7 +56,7 @@ export async function appCampaignDraft(businessId: string, id: string) {
   const audience = Audience.parse(c.audience);
   const body = c.channel === "EMAIL" ? bodyOf(blocks) : c.smsBody ?? "";
   return {
-    id: c.id, name: c.name, channel: c.channel, status: c.status, subject: c.subject, body: body ?? "", bodyEditable: c.status === "DRAFT" && body !== null,
+    id: c.id, name: c.name, channel: c.channel, status: c.status, subject: c.subject, blocks: c.channel === "EMAIL" ? blocks : [], body: body ?? "", bodyEditable: c.status === "DRAFT" && body !== null,
     audience, ...(c.status === "DRAFT" ? await audienceCount(businessId, audience, c.channel) : { count: null, days: null }),
   };
 }
@@ -64,14 +64,14 @@ export async function appCampaignDraft(businessId: string, id: string) {
 function contentOf(channel: Channel, f: CampaignFields) {
   return {
     name: f.name, audience: f.audience,
-    ...(channel === "EMAIL" ? { subject: f.subject, ...(f.body !== undefined ? { blocks: blocksFor(f.body) } : {}) } : { smsBody: f.body }),
+    ...(channel === "EMAIL" ? { subject: f.subject, ...(f.blocks ? { blocks: f.blocks } : f.body !== undefined ? { blocks: blocksFor(f.body) } : {}) } : { smsBody: f.body }),
   };
 }
 
 /** A new draft from the app. A text needs texting set up, as sending does. */
 export async function appCreateCampaign(user: Actor, channel: Channel, f: CampaignFields) {
   if (channel === "SMS" && !smsEnabled()) throw new TransitionError("Texting isn't set up");
-  const c = await createCampaign(user, { name: f.name, channel, blocks: channel === "EMAIL" ? blocksFor(f.body ?? "") : [] });
+  const c = await createCampaign(user, { name: f.name, channel, blocks: channel === "EMAIL" ? f.blocks ?? blocksFor(f.body ?? "") : [] });
   await saveCampaignDraft(user, c.id, contentOf(channel, f));
   return c.id;
 }
@@ -80,7 +80,7 @@ export async function appCreateCampaign(user: Actor, channel: Channel, f: Campai
 export async function appSaveCampaign(user: Actor, id: string, f: CampaignFields) {
   const c = await db.campaign.findFirst({ where: { id, businessId: user.businessId, automation: null } });
   if (!c) throw new TransitionError("That campaign is gone");
-  if (c.channel === "EMAIL" && f.body !== undefined && bodyOf((Array.isArray(c.blocks) ? c.blocks : []) as Block[]) === null) {
+  if (c.channel === "EMAIL" && !f.blocks && f.body !== undefined && bodyOf((Array.isArray(c.blocks) ? c.blocks : []) as Block[]) === null) {
     throw new TransitionError("This email has headings or buttons: edit its content on the web");
   }
   await saveCampaignDraft(user, id, contentOf(c.channel, f));

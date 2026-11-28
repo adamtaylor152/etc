@@ -30,3 +30,8 @@ export async function updateField(user: Owner, id: string, raw: { name: string; 
 export async function archiveField(user: Owner, id: string, archive: boolean) {
   await db.customField.updateMany({ where: { id, businessId: user.businessId }, data: { archivedAt: archive ? new Date() : null } });
 }
+
+/** New order: ids top to bottom. */
+export async function orderFields(user: Owner, ids: string[]) {
+  await db.$transaction(ids.map((id, i) => db.customField.updateMany({ where: { id, businessId: user.businessId }, data: { sortOrder: i } })));
+}

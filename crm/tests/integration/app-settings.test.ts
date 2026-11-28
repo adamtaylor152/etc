@@ -3,8 +3,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/server/db";
 import { moreSettings } from "@/server/ops/app-settings";
-import { archiveField, createField, updateField } from "@/server/ops/fields";
-import { patchSettings, saveAutomations, saveQuickReplies, saveSchedule } from "@/server/ops/settings";
+import { archiveField, createField, orderFields, updateField } from "@/server/ops/fields";
+import { patchSettings, saveAutomations, saveBrandColor, saveBusinessDetails, saveQuickReplies, saveSchedule, saveSnowPricing } from "@/server/ops/settings";
+import { saveCommunityOrder } from "@/server/ops/routes";
 import { resetWording, saveWording, sendWordingTest } from "@/server/ops/wording";
 import { QUICK_REPLIES } from "@/server/settings";
 import { SMS_META } from "@/server/email/wording";
@@ -74,5 +75,37 @@ describe("app settings: the rest", () => {
     expect((await view()).quickReplies).toEqual(["On it", "Thanks"]);
     await saveQuickReplies(user, []);
     expect((await view()).quickReplies).toEqual(QUICK_REPLIES);
+  });
+
+  it("saves snow pricing, the route start, the brand colour and the field order, and refuses bad ones", async () => {
+    await saveSnowPricing(user, { cms: ["10", "20", ""], adds: ["15", "30.50", ""], returnVisitPct: 60 });
+    expect((await view()).snow).toEqual({ tiers: [{ overCm: 10, addCents: 1500 }, { overCm: 20, addCents: 3050 }], returnVisitPct: 60 });
+    await expect(saveSnowPricing(user, { cms: ["20", "20"], adds: ["1", "2"], returnVisitPct: 60 })).rejects.toBeInstanceOf(TransitionError);
+    await expect(saveSnowPricing(user, { cms: [], adds: [], returnVisitPct: 999 })).rejects.toThrow("0 to 200");
+    expect((await view()).snow.tiers).toHaveLength(2);
+
+    await saveBusinessDetails(user, { depotAddress: "1 Depot Rd", depotLat: "51.05", depotLng: "-114.07" });
+    expect((await view()).start).toEqual({ address: "1 Depot Rd", lat: 51.05, lng: -114.07 });
+
+    await saveBrandColor(user, "#7A1F1F");
+    expect((await view()).brand).toEqual({ color: "#7a1f1f", logoUrl: null });
+    await expect(saveBrandColor(user, "#ffff00")).rejects.toThrow("too light");
+    await saveBrandColor(user, "#1d6fd8"); // etc. blue = no colour of their own
+    expect((await view()).brand.color).toBeNull();
+
+    await createField(user, { name: "A", appliesTo: "CLIENT", type: "TEXT", showCrew: false });
+    await createField(user, { name: "B", appliesTo: "CLIENT", type: "TEXT", showCrew: false });
+    const client = async () => (await view()).fields.filter((f) => f.appliesTo === "CLIENT");
+    const [a, b] = await client();
+    await orderFields(user, [b.id, a.id]);
+    expect((await client()).map((f) => f.name)).toEqual(["B", "A"]);
+  });
+
+  it("saves the community order for this business only", async () => {
+    const community = await db.community.findMany({ take: 2, orderBy: { code: "asc" } });
+    await db.serviceCommunity.createMany({ data: community.map((x, i) => ({ businessId: user.businessId, communityCode: x.code, sortOrder: i })) });
+    await saveCommunityOrder({ id: "u", businessId: user.businessId }, community.map((x) => x.code).reverse());
+    expect((await view()).route.communities.map((x) => x.code)).toEqual(community.map((x) => x.code).reverse());
+    await db.serviceCommunity.deleteMany({ where: { businessId: user.businessId } });
   });
 });
