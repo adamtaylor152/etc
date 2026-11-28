@@ -4,7 +4,7 @@ import { createDepositInvoice } from "./invoices";
 import { addDays, dateOnly, todayLocal, toDbDate } from "../dates";
 import { db, type Tx } from "../db";
 import { z } from "zod";
-import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
+import { enqueue, enqueueSms, kickOutbox, queuedRecently } from "../email/outbox";
 import { env } from "../env";
 import { clientName } from "../queries";
 import { logActivity, nextNumber } from "../records";
@@ -115,9 +115,11 @@ export async function sendQuote(user: Actor, quoteId: string, via: "EMAIL" | "SM
       const queued = await enqueueSms(tx, { businessId: user.businessId, template: "sms.quote", client: q.client, props: { quoteId }, dedupeKey: `quote:${quoteId}:sent-sms:${Math.floor(Date.now() / 60_000)}`, entityType: "Quote", entityId: quoteId });
       if (!queued) throw new TransitionError(`${q.client.firstName} hasn't agreed to texts, texted STOP, or has no mobile number. Send it by email instead.`);
     } else {
+      const to = q.client.email;
+      if (await queuedRecently(tx, { businessId: user.businessId, template: "quote.sent", entityId: quoteId, to })) return; // a double click
       await enqueue(tx, {
-        businessId: user.businessId, template: "quote.sent", to: q.client.email, replyTo: env.helpEmail, priority: 3, props: { quoteId },
-        dedupeKey: `quote:${quoteId}:sent:${Math.floor(Date.now() / 60_000)}`, clientId: q.clientId, entityType: "Quote", entityId: quoteId,
+        businessId: user.businessId, template: "quote.sent", to, replyTo: env.helpEmail, priority: 3, props: { quoteId },
+        dedupeKey: `quote:${quoteId}:sent:${to}:${Math.floor(Date.now() / 60_000)}`, clientId: q.clientId, entityType: "Quote", entityId: quoteId,
       });
     }
     await logActivity(tx, { businessId: user.businessId, type: "quote.sent", entityType: "Quote", entityId: quoteId, actorType: "USER", actorUserId: user.id, clientId: q.clientId, data: { via } });

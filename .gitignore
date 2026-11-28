@@ -2,3 +2,6 @@
 .DS_Store
 data/
 __pycache__/
+crm/test-results/
+crm/playwright-report/
+crm/e2e/.auth/

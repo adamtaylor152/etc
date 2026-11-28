@@ -1,6 +1,6 @@
 // Settings › Custom fields: the owner's own fields on clients and properties (text, number, yes/no, one choice).
 import { requireOwner } from "@/server/auth";
-import { ChevronDown } from "lucide-react";
+import { Archive, ChevronDown } from "lucide-react";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
 import { ReorderList } from "@/components/reorder-list";
@@ -43,8 +43,8 @@ function EditRow({ d, open }: { d: FieldDef; open: boolean }) {
         </form>
         <form action={fieldArchive} className="border-t border-line pt-3">
           <input type="hidden" name="id" value={d.id} /><input type="hidden" name="archive" value="1" />
-          <button className="min-h-10 rounded-lg px-1 text-sm font-semibold text-ink-soft hover:text-red-700 max-sm:min-h-11">Archive this field</button>
-          <span className="block text-xs text-ink-soft">Hides it from forms and pages. What was filled in is kept, and comes back if you restore it.</span>
+          <Button variant="danger"><Archive className="-ml-1 size-4" aria-hidden />Archive this field</Button>
+          <span className="mt-1 block text-xs text-ink-soft">Hides it from forms and pages. What was filled in is kept, and comes back if you restore it.</span>
         </form>
       </div>
     </details>
@@ -60,7 +60,7 @@ export default async function CustomFields({ searchParams }: PageProps<"/setting
     <>
       <DetailHeader back={{ href: "/settings", label: "Settings" }} title="Custom fields" sub="Your own details to keep on each client or property, like a lockbox number or the best time to call. They show on the client's page and in the client export." />
       <Flash error={sp.error} />
-      <Saved when={!!sp.saved} />
+      <Saved when={!!sp.saved}>{sp.saved === "archived" ? "Field archived. Restore it from the list below." : "Saved."}</Saved>
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <div className="space-y-5">
           {TARGETS.map((t) => {
@@ -92,13 +92,13 @@ export default async function CustomFields({ searchParams }: PageProps<"/setting
           )}
         </div>
         <Card title="New field">
-          <form action={fieldCreate} className="space-y-3">
+          <form action={fieldCreate} className="group/new space-y-3">
             <Field label="Name"><Input name="name" required maxLength={60} placeholder="Lockbox number" /></Field>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="For"><select name="appliesTo" className={inputCls}><option value="CLIENT">Clients</option><option value="PROPERTY">Properties</option></select></Field>
               <Field label="Type"><select name="type" className={inputCls}>{FIELD_TYPES.map((x) => <option key={x.type} value={x.type}>{x.label}</option>)}</select></Field>
             </div>
-            <Field label="Choices" hint={`${choicesHint}. Only for a one-choice field.`}><Textarea name="options" rows={3} placeholder={"Front\nBack\nSide"} /></Field>
+            <div className="hidden group-has-[option[value=CHOICE]:checked]/new:block"><Field label="Choices" hint={choicesHint}><Textarea name="options" rows={3} placeholder={"Front\nBack\nSide"} /></Field></div>
             <SwitchRow name="showCrew" label="Show to crew" description={crewHint} />
             <Button>Add field</Button>
           </form>

@@ -3,7 +3,7 @@
 // just issued waits for our commit and then finds nothing left to apply.
 import type { Payment } from "@/generated/prisma/client";
 import { paymentStatusAfterRefund, refundIdempotencyKey, refundProblem, refundRoute } from "../billing/adjustments";
-import { db, type Tx } from "../db";
+import { db, type Db, type Tx } from "../db";
 import { enqueue, kickOutbox } from "../email/outbox";
 import { env } from "../env";
 import { logActivity } from "../records";
@@ -21,7 +21,7 @@ async function applyRefund(tx: Tx, p: Payment, cents: number, by: { userId?: str
   await tx.payment.update({ where: { id: p.id }, data: { refundedCents, status: paymentStatusAfterRefund({ amountCents: p.amountCents, refundedCents }) } });
   // A deposit already taken off the job invoice: that invoice asks for the refunded part again (the form refused a refund
   // it couldn't place; one made in Stripe is placed as far as it goes, and the owners are told about the rest).
-  const unplaced = await takeBackDeposit(tx, p.invoiceId, cents, true);
+  const unplaced = await takeBackDeposit(tx, p.invoiceId, cents, true, true);
   const inv = await recomputeInvoice(p.invoiceId, tx);
   await unqualifyReferral(tx, p.clientId);
   if (unplaced > 0) {
@@ -67,14 +67,26 @@ export async function refundPayment(user: { id: string; businessId: string }, in
   kickOutbox();
 }
 
+/** Refunds of a payment's overpayment (the part kept as credit), as syncStripeRefund logs them. */
+export async function overpaymentRefunds(tx: Db, rows: { id: string; invoiceId: string }[]) {
+  if (!rows.length) return [];
+  const events = await tx.activityEvent.findMany({ where: { type: "payment.refunded", entityType: "Invoice", entityId: { in: [...new Set(rows.map((r) => r.invoiceId))] } }, select: { data: true } });
+  return events.flatMap((e) => {
+    const d = (e.data ?? {}) as { overpayment?: boolean; paymentId?: string; amountCents?: number; fromCredit?: number };
+    return d.overpayment && d.paymentId && rows.some((r) => r.id === d.paymentId) ? [{ paymentId: d.paymentId, amountCents: Number(d.amountCents) || 0, fromCredit: Number(d.fromCredit) || 0 }] : [];
+  });
+}
+
 /** charge.refunded: bring our rows up to Stripe's running total for the charge. Replays and our own refunds change nothing. */
 export async function syncStripeRefund(paymentIntentId: string, refundedTotalCents: number) {
   const where = { OR: [{ stripePaymentIntentId: paymentIntentId }, { stripePaymentIntentId: { startsWith: `${paymentIntentId}:` } }] };
   const changed = await db.$transaction(async (tx) => {
     await lock(tx, (await tx.payment.findMany({ where, select: { id: true } })).map((r) => r.id));
     const rows = await tx.payment.findMany({ where, orderBy: { receivedAt: "asc" } }); // read again: now under the lock
-    // What Stripe has refunded beyond what we have recorded goes to the tip first, then to the invoice money.
-    let fresh = refundedTotalCents - rows.reduce((n, x) => n + x.refundedCents + x.tipRefundedCents, 0);
+    const extraBack = await overpaymentRefunds(tx, rows);
+    // What Stripe has refunded beyond what we have recorded goes to the tip first, then to the invoice money, then to
+    // the overpayment kept as credit (recorded as its own refund event, so a replay finds it done).
+    let fresh = refundedTotalCents - rows.reduce((n, x) => n + x.refundedCents + x.tipRefundedCents, 0) - extraBack.reduce((n, e) => n + e.amountCents, 0);
     for (const row of rows) {
       const tipLeft = (row.tipCents ?? 0) - row.tipRefundedCents;
       const take = Math.min(tipLeft, Math.max(0, fresh));
@@ -88,8 +100,32 @@ export async function syncStripeRefund(paymentIntentId: string, refundedTotalCen
     for (const u of updates) {
       const row = rows.find((r) => r.id === u.id)!;
       await applyRefund(tx, row, u.refundedCents - row.refundedCents, { via: "stripe-dashboard" });
+      fresh -= u.refundedCents - row.refundedCents;
     }
-    return updates.length;
+    // More than the invoice money: the charge's overpayment, kept as credit (recordPayment), goes back too. Its unused
+    // credit is taken away; what was already used on another invoice can't be, so the owners are told.
+    let changed = updates.length;
+    for (const row of fresh > 0 ? rows : []) {
+      const credits = await tx.clientCredit.findMany({ where: { paymentId: row.id }, orderBy: { createdAt: "asc" } });
+      const before = extraBack.filter((e) => e.paymentId === row.id);
+      // The overpayment as it came in (the credit there is now, plus what earlier refunds took away), less those refunds.
+      const back = Math.min(fresh, credits.reduce((n, c) => n + c.amountCents, 0) + before.reduce((n, e) => n + e.fromCredit - e.amountCents, 0));
+      if (back <= 0) continue;
+      let left = back;
+      for (const c of credits.filter((x) => !x.appliedToInvoiceId)) {
+        const take = Math.min(left, c.amountCents);
+        if (take <= 0) break;
+        if (take === c.amountCents) await tx.clientCredit.delete({ where: { id: c.id } });
+        else await tx.clientCredit.update({ where: { id: c.id }, data: { amountCents: { decrement: take } } });
+        left -= take;
+      }
+      const inv = await tx.invoice.findUniqueOrThrow({ where: { id: row.invoiceId } });
+      await logActivity(tx, { businessId: row.businessId, type: "payment.refunded", entityType: "Invoice", entityId: row.invoiceId, actorType: "SYSTEM", clientId: row.clientId, data: { amountCents: back, method: row.method, via: "stripe-dashboard", paymentId: row.id, overpayment: true, fromCredit: back - left } });
+      if (left > 0) for (const to of env.ownerEmails) await enqueue(tx, { businessId: row.businessId, template: "owner.notice", to, priority: 3, dedupeKey: `payment:${row.id}:refund-credit-used:${refundedTotalCents}:${to}`, props: { title: `Refund on invoice #${inv.number} needs a look`, body: `$${(left / 100).toFixed(2)} of this refund was the overpayment kept as credit, and it had already been used on another invoice. Check the client's invoices and adjust one if the client should pay it.`, path: `/invoices/${inv.id}` } });
+      fresh -= back;
+      changed++;
+    }
+    return changed;
   });
   if (changed) kickOutbox();
   return changed;

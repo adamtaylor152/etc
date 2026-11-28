@@ -71,11 +71,11 @@ export default async function AccountantExport({ searchParams }: PageProps<"/rep
           [`${tax} summary`, `${tax} collected, ${tax} paid on expenses, and the net`, `/api/export/accountant/gst-summary?${m}`],
         ]} />
         <div className="grid content-start gap-5">
-          <Files title="For QuickBooks Online" sub={`Invoices: Settings, Import data, Invoices; choose day/month/year dates and amounts that ${amounts} tax. Payments: upload to the bank account the money went into, then match them to the invoices.`} files={[
-            ["Invoices", `Issued invoices, one row per line, ${tax} on each line`, `/api/export/accountant/quickbooks-invoices?${m}`],
+          <Files title="For QuickBooks Online" sub={`Invoices: Settings, Import data, Invoices; choose day/month/year dates and amounts that ${amounts} tax. Deposit invoices are left out: the job's invoice is the sale, and its memo names the deposit or overpayment to apply. Discounts and other account credits are already taken off the line amounts. Payments: upload to the bank account the money went into, then match them to the invoices; a deposit's line names the invoice it goes toward, or is kept as the client's credit until that invoice is issued.`} files={[
+            ["Invoices", `Issued invoices except deposits, one row per line, ${tax} on each line`, `/api/export/accountant/quickbooks-invoices?${m}`],
             ["Payments and refunds", "Bank lines: date, description, amount", `/api/export/accountant/quickbooks-payments?${m}`],
           ]} />
-          <Files title="For Xero" sub={`Invoices: Sales, Invoices, Import; say the unit amounts ${amounts} tax. The tax names must match the rates set up in Xero (${tax}, Tax Exempt). Payments: import as a bank statement, then reconcile.`} files={[
+          <Files title="For Xero" sub={`Invoices: Sales, Invoices, Import; say the unit amounts ${amounts} tax. The tax names must match the rates set up in Xero (${tax}, Tax Exempt). An overpayment used on an invoice is named in its reference, not taken off: apply that payment to it. Payments: import as a bank statement, then reconcile.`} files={[
             ["Invoices", `Issued invoices, one row per line, ${tax} on each line`, `/api/export/accountant/xero-invoices?${m}`],
             ["Payments and refunds", "Bank statement lines", `/api/export/accountant/xero-payments?${m}`],
           ]} />

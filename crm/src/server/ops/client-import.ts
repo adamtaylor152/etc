@@ -7,6 +7,7 @@ import { clientName } from "../queries";
 import { logActivity } from "../records";
 import { toE164 } from "../sms";
 import { TransitionError } from "../status/visit";
+import { revokeTokens } from "../tokens";
 
 type Actor = { id: string; businessId: string };
 
@@ -113,7 +114,7 @@ export async function mergeClients(user: Actor, keepId: string, dupId: string) {
   const spareCard = await db.$transaction(async (tx) => {
     const [keep, dup] = await Promise.all([keepId, dupId].map((id) => tx.client.findFirstOrThrow({ where: { id, businessId: user.businessId } })));
     const where = { clientId: dup.id }, data = { clientId: keep.id };
-    await tx.linkToken.updateMany({ where: { clientId: dup.id, purpose: "CLIENT_HUB", revokedAt: null }, data: { revokedAt: new Date() } });
+    await revokeTokens(tx, { clientId: dup.id, purpose: "CLIENT_HUB" }); // and the links handed out under them
     await tx.visitExtra.updateMany({ where: { addedByClientId: dup.id }, data: { addedByClientId: keep.id } }); // so they can still take back an add-on
     // Same campaign sent to both: keep one recipient row (unique per campaign + client).
     const mine = await tx.campaignRecipient.findMany({ where: { clientId: keep.id }, select: { campaignId: true } });

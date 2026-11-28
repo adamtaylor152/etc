@@ -106,21 +106,21 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     : [{ label: "Remaining", color: "", list: appts.filter((a) => !a.done) }, { label: "Completed", color: "", list: appts.filter((a) => a.done) }].filter((g) => g.list.length);
 
   // The words carry the meaning; a red count marks the ones that are already wrong (late, past due, failed).
-  const todoAll: { n: number; label: string; href: string; icon: typeof Inbox; tone?: "red" }[] = [
-    { n: cnt(requests, (r) => r.status === "NEW"), label: "new requests to review", href: "/requests", icon: Inbox },
-    { n: cnt(quotes, (q) => q.status === "APPROVED"), label: "approved quotes to turn into jobs", href: "/quotes?status=APPROVED", icon: FileText },
-    { n: cnt(quotes, (q) => q.status === "CHANGES_REQUESTED"), label: "quotes with changes requested", href: "/quotes?status=CHANGES_REQUESTED", icon: FileText },
-    { n: jcount("LATE"), label: "late visits", href: "/jobs?status=LATE", icon: Hammer, tone: "red" },
-    { n: jcount("UNSCHEDULED") + jcount("ACTION_REQUIRED"), label: "jobs with nothing scheduled", href: "/jobs?status=UNSCHEDULED", icon: Hammer },
-    { n: jcount("REQUIRES_INVOICING"), label: "jobs to invoice", href: "/billing", icon: Receipt },
-    { n: cnt(invoices, isPastDue), label: "past-due invoices", href: "/invoices?tab=PAST_DUE", icon: Receipt, tone: "red" },
-    { n: cnt(invoices, autoPayInTrouble), label: "failed auto-payments", href: "/billing", icon: Receipt, tone: "red" },
-    { n: tasksOpen, label: "tasks due", href: "/tasks", icon: ClipboardList },
-    { n: depositsWaiting, label: "deposits waiting", href: "/invoices?status=AWAITING_PAYMENT", icon: Banknote },
-    { n: toMatch, label: "payments to match", href: "/payments/unmatched", icon: Banknote },
-    { n: unread, label: "unread texts", href: "/messages", icon: MessageSquare },
+  const todoAll: { n: number; label: [string, string]; href: string; icon: typeof Inbox; tone?: "red" }[] = [
+    { n: cnt(requests, (r) => r.status === "NEW"), label: ["new request to review", "new requests to review"], href: "/requests", icon: Inbox },
+    { n: cnt(quotes, (q) => q.status === "APPROVED"), label: ["approved quote to turn into a job", "approved quotes to turn into jobs"], href: "/quotes?status=APPROVED", icon: FileText },
+    { n: cnt(quotes, (q) => q.status === "CHANGES_REQUESTED"), label: ["quote with changes requested", "quotes with changes requested"], href: "/quotes?status=CHANGES_REQUESTED", icon: FileText },
+    { n: jcount("LATE"), label: ["late visit", "late visits"], href: "/jobs?status=LATE", icon: Hammer, tone: "red" },
+    { n: jcount("UNSCHEDULED") + jcount("ACTION_REQUIRED"), label: ["job with nothing scheduled", "jobs with nothing scheduled"], href: "/jobs?status=UNSCHEDULED", icon: Hammer },
+    { n: jcount("REQUIRES_INVOICING"), label: ["job to invoice", "jobs to invoice"], href: "/billing", icon: Receipt },
+    { n: cnt(invoices, isPastDue), label: ["past-due invoice", "past-due invoices"], href: "/invoices?tab=PAST_DUE", icon: Receipt, tone: "red" },
+    { n: cnt(invoices, autoPayInTrouble), label: ["failed auto-payment", "failed auto-payments"], href: "/billing", icon: Receipt, tone: "red" },
+    { n: tasksOpen, label: ["task due", "tasks due"], href: "/tasks", icon: ClipboardList },
+    { n: depositsWaiting, label: ["deposit waiting", "deposits waiting"], href: "/invoices?status=AWAITING_PAYMENT", icon: Banknote },
+    { n: toMatch, label: ["payment to match", "payments to match"], href: "/payments/unmatched", icon: Banknote },
+    { n: unread, label: ["unread text", "unread texts"], href: "/messages", icon: MessageSquare },
   ];
-  const todo = todoAll.filter((t) => t.n > 0);
+  const todo = todoAll.filter((t) => t.n > 0).map((t) => ({ ...t, label: t.label[t.n === 1 ? 0 : 1] }));
   const hour = Number(new Date().toLocaleString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", hourCycle: "h23" }));
   const pct = appts.length ? Math.round((100 * done) / appts.length) : 0;
   const owingCents = owing.reduce((n, i) => n + i.totalCents - i.amountPaidCents, 0);
@@ -230,7 +230,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           ]} />
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-3">
+      <div className="grid items-start gap-5 lg:grid-cols-3 [&>*]:min-w-0">{/* min-w-0: cut-off rows must shrink, not widen the page */}
         <Card className="lg:col-span-2" title="Today's appointments" actions={
           <div className="flex gap-1 rounded-lg bg-tint p-1" role="group" aria-label="Group by">
             <Link href="/" aria-current={!byPerson ? "true" : undefined} className={`${seg} ${!byPerson ? "bg-white text-navy shadow-sm" : "text-ink-soft hover:text-navy"}`}>Visits</Link>
