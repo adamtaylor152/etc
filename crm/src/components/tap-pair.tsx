@@ -11,6 +11,7 @@ export function TapPair({ action }: { action: () => Promise<{ link: string }> })
         <>
           <a href={state.link} className={btn("primary")}>Open the Tap to Pay app</a>
           <p className="text-xs text-ink-soft">Works once, for 20 minutes. Tap it on the phone that has the app.</p>
+          <Button variant="secondary" disabled={pending}>{pending ? "Making link…" : "Make a new link"}</Button>
         </>
       ) : (
         <Button disabled={pending}>{pending ? "Making link…" : "Connect this phone"}</Button>

@@ -26,13 +26,18 @@ Tap to Pay needs a development build, so Expo Go won't work.
 npm install
 ```
 
-Test against a local CRM with Stripe **test** keys and a simulated reader. This works without Apple's entitlement or a real card:
+Test against a local CRM with Stripe **test** keys and a simulated reader. No real card is needed. On an iPhone the build still has to be signed with a provisioning profile that includes the Tap to Pay entitlement (`app.json` asks for it in every iOS build), so Apple must have granted it first. The iOS Simulator and Android need nothing extra:
 
 ```bash
 EXPO_PUBLIC_CRM_URL=http://<your-mac's-LAN-IP>:3000 EXPO_PUBLIC_TAP_SIMULATED=1 npx expo run:ios --device
 ```
 
-For the real thing, build a release with EAS (`npx eas build -p ios` / `-p android`) and install it on the phone.
+For the real thing, build with EAS and install it in one of two ways:
+
+- **TestFlight / Play internal testing (recommended):** `npx eas build -p ios --profile production --auto-submit` uploads it to App Store Connect. Add yourself as a tester in TestFlight and install from the TestFlight app. On Android, `npx eas build -p android --profile production` and `npx eas submit -p android` put it on a Play internal testing track.
+- **Straight to a registered phone:** add an `"internal": { "distribution": "internal" }` profile to `eas.json` and register the iPhone with `npx eas device:create`. Then `npx eas build -p ios --profile internal` gives a link that installs it. An Android `internal` build gives an `.apk` to open on the phone.
+
+Production builds can't be installed directly from the build page. They only go through the stores.
 
 ## Good to know
 

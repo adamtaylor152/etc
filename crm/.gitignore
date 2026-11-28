@@ -49,3 +49,4 @@ next-env.d.ts
 
 # Calgary community boundaries are reference data (the root .gitignore ignores data/)
 !/prisma/data/
+/.vitest

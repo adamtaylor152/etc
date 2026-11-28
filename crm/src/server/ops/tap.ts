@@ -16,11 +16,14 @@ export type TapInvoice = { id: string; number: number; clientName: string; balan
 export async function openInvoices(businessId: string, q = ""): Promise<TapInvoice[]> {
   const text = q.trim().slice(0, 80);
   const n = /^#?\d+$/.test(text) ? Number(text.replace("#", "")) : null;
-  const name = { contains: text, mode: "insensitive" as const };
+  if (n != null && n > 2_147_483_647) return []; // past an Int column: no such invoice, and the query would throw
+  // Every word must match a name field, so "Alice Smith" finds first name Alice, last name Smith.
+  const words = text.split(/\s+/).filter(Boolean).slice(0, 5);
+  const word = (w: string) => ({ OR: ["firstName", "lastName", "companyName"].map((f) => ({ [f]: { contains: w, mode: "insensitive" as const } })) });
   const rows = await db.invoice.findMany({
     where: {
       businessId, status: { in: ["DRAFT", "AWAITING_PAYMENT"] },
-      ...(n != null ? { number: n } : text ? { client: { OR: [{ firstName: name }, { lastName: name }, { companyName: name }] } } : {}),
+      ...(n != null ? { number: n } : words.length ? { client: { AND: words.map(word) } } : {}),
     },
     include: { client: true }, orderBy: { createdAt: "desc" }, take: 100,
   });

@@ -5,11 +5,12 @@ import * as Linking from "expo-linking";
 import * as SecureStore from "expo-secure-store";
 import { StatusBar } from "expo-status-bar";
 import { StripeTerminalProvider, requestNeededAndroidPermissions, useStripeTerminal } from "@stripe/stripe-terminal-react-native";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Platform, Pressable, SafeAreaView, StyleSheet, Text, TextInput, View } from "react-native";
 
 type Invoice = { id: string; number: number; clientName: string; balanceCents: number; draft: boolean };
 type Auth = { server: string; session: string };
+type Intent = { invoiceId: string; id: string; clientSecret: string; amountCents: number };
 // The CRM this build talks to. Fixed at build time, never taken from a link: a crafted link must not be able to point
 // the app (and its Stripe connection) at someone else's server.
 const SERVER = (process.env.EXPO_PUBLIC_CRM_URL ?? "https://app.etccrew.ca").replace(/\/$/, "");
@@ -36,7 +37,9 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      const session = await SecureStore.getItemAsync("session");
+      // The keychain can refuse (locked device, restored backup): show the connect screen without deleting anything,
+      // so the next launch can still read a good session.
+      const session = await SecureStore.getItemAsync("session").catch(() => null);
       setAuth(session ? { server: SERVER, session } : null);
     })();
   }, []);
@@ -94,6 +97,11 @@ function Payments({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void }
   const [picked, setPicked] = useState<Invoice | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [connecting, setConnecting] = useState(true);
+  // The PaymentIntent of a charge that didn't finish. Kept so the next try reuses it: after an unclear outcome (a
+  // timeout) the card may already be charged, and a second intent could charge it twice.
+  const [open, setOpen] = useState<Intent | null>(null);
+  const searchSeq = useRef(0);
 
   const fail = useCallback((e: unknown) => {
     if (e instanceof SignedOut) return onSignedOut();
@@ -102,6 +110,7 @@ function Payments({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void }
 
   // Initialize the SDK and connect this phone as the reader (first time: Apple's Tap to Pay terms are shown).
   const connect = useCallback(async () => {
+    setConnecting(true);
     try {
       setStatus("Getting ready…");
       if (Platform.OS === "android") {
@@ -116,31 +125,53 @@ function Payments({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void }
     } catch (e) {
       if (e instanceof SignedOut) return onSignedOut();
       setStatus(e instanceof Error ? e.message : String(e));
+    } finally {
+      setConnecting(false);
     }
   }, [auth, initialize, easyConnect, onSignedOut]);
   useEffect(() => { connect(); }, [connect]);
 
   const load = useCallback(async (text: string) => {
+    const seq = ++searchSeq.current;
     try {
-      setList((await api<{ invoices: Invoice[] }>(auth, `/api/tap/invoices?q=${encodeURIComponent(text)}`)).invoices);
+      const r = await api<{ invoices: Invoice[] }>(auth, `/api/tap/invoices?q=${encodeURIComponent(text)}`);
+      if (seq === searchSeq.current) setList(r.invoices); // an older search finishing late doesn't replace a newer one
     } catch (e) { fail(e); }
   }, [auth, fail]);
   useEffect(() => { const t = setTimeout(() => load(q), 250); return () => clearTimeout(t); }, [q, load]);
+
+  const settle = (id: string) => api<{ number: number; recorded: boolean }>(auth, "/api/tap/settle", { paymentIntentId: id }).catch(() => null);
+  const paid = (inv: Invoice, cents: number, settled: { recorded: boolean } | null) => {
+    setOpen(null);
+    setResult({ ok: true, text: settled?.recorded === false ? `${money(cents)} taken, but invoice #${inv.number} is void. The owners have been emailed to refund it.` : `Paid ${money(cents)} on invoice #${inv.number}. The receipt is on its way.` });
+    setPicked(null);
+    load(q);
+  };
 
   const charge = async (inv: Invoice) => {
     setBusy(true);
     setResult(null);
     try {
-      const pi = await api<{ id: string; clientSecret: string; amountCents: number }>(auth, "/api/tap/intent", { invoiceId: inv.id });
+      let pi = open?.invoiceId === inv.id ? open : null;
+      if (pi) {
+        const settled = await settle(pi.id); // the last try may have gone through after all
+        if (settled) return paid(inv, pi.amountCents, settled);
+      } else {
+        pi = { invoiceId: inv.id, ...(await api<Omit<Intent, "invoiceId">>(auth, "/api/tap/intent", { invoiceId: inv.id })) };
+        setOpen(pi);
+        if (pi.amountCents !== inv.balanceCents) {
+          // The invoice changed since the list loaded (a draft repriced): show the real amount and ask again.
+          setPicked({ ...inv, balanceCents: pi.amountCents });
+          return setResult({ ok: false, text: `The amount owing is now ${money(pi.amountCents)}. Check it with the client, then charge again.` });
+        }
+      }
       const got = await retrievePaymentIntent(pi.clientSecret);
       if (got.error) throw new Error(got.error.message);
+      if (got.paymentIntent.status === "succeeded") return paid(inv, pi.amountCents, await settle(pi.id));
       const done = await processPaymentIntent({ paymentIntent: got.paymentIntent }); // shows the Tap to Pay screen
-      if (done.error) throw new Error(done.error.message);
+      if (done.error) throw new Error(`${done.error.message} Charge again to retry the same payment.`);
       // Record it now. If this fails (no signal), the webhook records it anyway: the money is taken either way.
-      const settled = await api<{ number: number; recorded: boolean }>(auth, "/api/tap/settle", { paymentIntentId: pi.id }).catch(() => null);
-      setResult({ ok: true, text: settled?.recorded === false ? `${money(pi.amountCents)} taken, but invoice #${inv.number} is void. The owners have been emailed to refund it.` : `Paid ${money(pi.amountCents)} on invoice #${inv.number}. The receipt is on its way.` });
-      setPicked(null);
-      load(q);
+      paid(inv, pi.amountCents, await settle(pi.id));
     } catch (e) { fail(e); }
     finally { setBusy(false); }
   };
@@ -149,7 +180,7 @@ function Payments({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void }
     return (
       <Center>
         <Text style={s.p}>{status || "Connecting…"}</Text>
-        {!!status && status !== "Getting ready…" && <Btn label="Try again" onPress={connect} />}
+        {!connecting && <Btn label="Try again" onPress={connect} />}
         <Pressable onPress={onSignedOut}><Text style={s.link}>Sign out</Text></Pressable>
       </Center>
     );
@@ -162,7 +193,7 @@ function Payments({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void }
         <Text style={s.amount}>{money(picked.balanceCents)}</Text>
         {busy ? <ActivityIndicator /> : <Btn label={`Charge ${money(picked.balanceCents)}`} onPress={() => charge(picked)} />}
         {!!result && <Text style={result.ok ? s.ok : s.err}>{result.text}</Text>}
-        {!busy && <Pressable onPress={() => { setPicked(null); setResult(null); }}><Text style={s.link}>Back</Text></Pressable>}
+        {!busy && <Pressable onPress={() => { setPicked(null); setResult(null); }}><Text style={s.link}>{open?.invoiceId === picked.id ? "Back (this charge is kept for the next try)" : "Back"}</Text></Pressable>}
       </Center>
     );
   }
