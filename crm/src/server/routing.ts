@@ -91,7 +91,7 @@ export async function routeEtas(businessId: string, visits: RouteVisit[], startA
     const t = routeTimes(drive, list.map(stopMin), m.minutes[at][pts.length - 1]);
     list.forEach((v, i) => stops.set(v.id, { eta: new Date(startAt.getTime() + t.arrive[i] * 60_000), driveMin: drive[i], serviceMin: stopMin(v) }));
     people.push({
-      id: who, name: u ? u.name || u.email.split("@")[0] : "Unassigned", color: u?.color ?? "#14213d", stops: list.length,
+      id: who, name: u ? u.name || u.email.split("@")[0] : "Unassigned", color: u?.color ?? "#94a3b8", stops: list.length,
       driveMin: t.driveMin, totalMin: t.totalMin, finish: new Date(startAt.getTime() + t.totalMin * 60_000), path: pts.slice(0, -1),
     });
   }

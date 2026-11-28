@@ -9,6 +9,7 @@ import { addDays, dateOnly, localDayStart, prettyDate, todayLocal, toDbDate } fr
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
 import { autoPayInTrouble } from "@/server/billing/autopay";
+import { visitProgress } from "@/server/progress";
 import { clientName, jobsWithStatus } from "@/server/queries";
 import { dayProgress } from "@/server/runner";
 import { personName, team } from "@/server/schedule";
@@ -87,11 +88,11 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const topOwing = [...owingBy.values()].sort((a, b) => Number(b.late) - Number(a.late) || b.cents - a.cents).slice(0, 3);
   const jcount = (s: string) => jobs.filter((j) => j.status === s).length;
 
-  type Appt = { key: string; title: string; sub: string; href: string; done: boolean; time: string; people: { id: string; name: string; color: string }[] };
+  type Appt = { key: string; title: string; sub: string; href: string; done: boolean; skipped?: boolean; time: string; people: { id: string; name: string; color: string }[] };
   const appts: Appt[] = [
     ...visitsToday.map((v) => ({
       key: v.id, title: `${clientName(v.job.client)} · ${v.job.kind === "SNOW_PLAN" ? "Snow" : v.job.title}`, sub: v.property.formatted.split(",")[0], href: `/visits/${v.id}`,
-      done: v.state === "COMPLETED" || v.state === "SKIPPED", time: v.startAt && !v.anytime ? v.startAt.toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" }) : "Any time",
+      done: v.state === "COMPLETED", skipped: v.state === "SKIPPED", time: v.startAt && !v.anytime ? v.startAt.toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" }) : "Any time",
       people: v.assignees.map((a) => ({ id: a.user.id, name: personName(a.user), color: a.user.color })),
     })),
     ...tasksToday.map((t) => ({
@@ -100,10 +101,12 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       people: t.assignees.map((a) => ({ id: a.user.id, name: personName(a.user), color: a.user.color })),
     })),
   ];
-  const done = appts.filter((a) => a.done).length;
+  // The route is visits only, like the rows per person beside it; tasks are in the list further down.
+  const route = visitProgress(visitsToday);
+  const done = appts.filter((a) => a.done).length, skipped = appts.filter((a) => a.skipped).length, left = appts.length - done - skipped;
   const groups = byPerson
     ? [...people.map((p) => ({ label: p.name, color: p.color, list: appts.filter((a) => a.people.some((x) => x.id === p.id)) })), { label: "Unassigned", color: "#94a3b8", list: appts.filter((a) => !a.people.length) }].filter((g) => g.list.length)
-    : [{ label: "Remaining", color: "", list: appts.filter((a) => !a.done) }, { label: "Completed", color: "", list: appts.filter((a) => a.done) }].filter((g) => g.list.length);
+    : [{ label: "Remaining", color: "", list: appts.filter((a) => !a.done && !a.skipped) }, { label: "Completed", color: "", list: appts.filter((a) => a.done) }, { label: "Skipped", color: "", list: appts.filter((a) => a.skipped) }].filter((g) => g.list.length);
 
   // The words carry the meaning; a red count marks the ones that are already wrong (late, past due, failed).
   const todoAll: { n: number; label: [string, string]; href: string; icon: typeof Inbox; tone?: "red" }[] = [
@@ -123,7 +126,6 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   ];
   const todo = todoAll.filter((t) => t.n > 0).map((t) => ({ ...t, label: t.label[t.n === 1 ? 0 : 1] }));
   const hour = Number(new Date().toLocaleString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", hourCycle: "h23" }));
-  const pct = appts.length ? Math.round((100 * done) / appts.length) : 0;
   const owingCents = owing.reduce((n, i) => n + i.totalCents - i.amountPaidCents, 0);
   const seg = "inline-flex min-h-9 items-center rounded-md px-3 text-sm font-semibold max-sm:min-h-11";
 
@@ -135,7 +137,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         <span className={`grid size-5 shrink-0 place-items-center rounded-full ${a.done ? "bg-emerald-600 text-white" : "border-[1.5px] border-ink-faint/60"}`} aria-hidden>{a.done && <Check className="size-3" strokeWidth={2.5} />}</span>
         <span className="w-16 shrink-0 text-right text-xs font-medium tabular-nums text-ink-soft">{a.time}</span>
         <span className="min-w-0 flex-1">
-          <span className={`block truncate font-semibold ${a.done ? "text-ink-soft" : ""}`}>{a.title}{a.done && <span className="sr-only"> (done)</span>}</span>
+          <span className={`block truncate font-semibold ${a.done || a.skipped ? "text-ink-soft" : ""}`}>{a.title}{(a.done || a.skipped) && <span className="sr-only"> ({a.done ? "done" : "skipped"})</span>}</span>
           <span className="block truncate text-xs text-ink-soft">{a.sub}</span>
         </span>
         <span className="flex shrink-0 -space-x-1">{a.people.map((p) => <span key={p.id} title={p.name} aria-label={p.name} role="img" className="grid size-6 place-items-center rounded-full border-2 border-white text-[10px] font-semibold text-white" style={{ background: p.color }}>{p.name.slice(0, 1).toUpperCase()}</span>)}</span>
@@ -155,14 +157,14 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             <div className="grid gap-x-10 gap-y-4 @2xl:grid-cols-2">
               <div>
                 <p className="text-sm font-medium text-sky">Today&apos;s route</p>
-                {appts.length ? (
+                {route.total ? (
                   <>
-                    <p className="mt-2 font-display text-[1.7rem] font-semibold leading-none tabular-nums">{done.toLocaleString("en-CA")} of {appts.length.toLocaleString("en-CA")} <span className="text-base font-medium text-white/70">done · {(appts.length - done).toLocaleString("en-CA")} to go</span></p>
-                    <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-label="Today's progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
-                      <div className="h-full rounded-full bg-emerald-400" style={{ width: `${pct}%` }} />
+                    <p className="mt-2 font-display text-[1.7rem] font-semibold leading-none tabular-nums">{figure(route.done)} of {figure(route.total)} <span className="text-base font-medium text-white/70">done{route.skipped > 0 && <> · {figure(route.skipped)} skipped</>} · {figure(route.open)} to go</span></p>
+                    <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-label="Today's progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={route.pct}>
+                      <div className="h-full rounded-full bg-emerald-400" style={{ width: `${route.pct}%` }} />
                     </div>
                   </>
-                ) : <p className="mt-2 text-base text-white/80">Nothing on the schedule today.</p>}
+                ) : <p className="mt-2 text-base text-white/80">{appts.length ? "No visits today." : "Nothing on the schedule today."}</p>}
               </div>
               {progress.length > 0 && (
                 <ul className="space-y-2 self-end text-sm">
@@ -241,9 +243,9 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         }>
           {groups.length ? (
             <>
-              <p className="-mt-1 mb-2 text-xs tabular-nums text-ink-soft">{appts.length.toLocaleString("en-CA")} total · {done.toLocaleString("en-CA")} done · {(appts.length - done).toLocaleString("en-CA")} remaining</p>
+              <p className="-mt-1 mb-2 text-xs tabular-nums text-ink-soft">{appts.length.toLocaleString("en-CA")} total · {done.toLocaleString("en-CA")} done{skipped > 0 && ` · ${skipped.toLocaleString("en-CA")} skipped`} · {left.toLocaleString("en-CA")} remaining</p>
               {groups.map((g) => (
-                <details key={g.label} open={g.label !== "Completed"} className="border-t border-line-soft">
+                <details key={g.label} open={g.label !== "Completed" && g.label !== "Skipped"} className="border-t border-line-soft">
                   <summary className="flex min-h-11 items-center gap-1.5 text-xs font-medium text-ink-soft hover:text-navy">
                     {g.color && <span className="size-2 rounded-full" style={{ background: g.color }} aria-hidden />}{g.label}<span className="tabular-nums">({figure(g.list.length)})</span>
                   </summary>

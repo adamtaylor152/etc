@@ -7,7 +7,7 @@ import { toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
 import { kickOutbox } from "@/server/email/outbox";
 import { recordPaymentKeepingExtra } from "@/server/ops/credits";
-import { billingRun, deletePayment, invoiceFixedJob, invoiceUnbilled, markSent, sendInvoice, setBadDebt, settleRefund, updateDraftInvoice, voidInvoice } from "@/server/ops/invoices";
+import { billingEmailFor, billingRun, deletePayment, invoiceFixedJob, invoiceUnbilled, markSent, sendInvoice, setBadDebt, settleRefund, updateDraftInvoice, voidInvoice } from "@/server/ops/invoices";
 import { TransitionError } from "@/server/status/visit";
 import { mintToken } from "@/server/tokens";
 import { safePath } from "@/server/safe-path";
@@ -124,9 +124,13 @@ export async function runBilling(f: FormData) {
 /** Billing run: send the ticked drafts (id[]). */
 export async function sendDrafts(f: FormData) {
   const user = await requireOwner();
-  const drafts = await db.invoice.findMany({ where: { businessId: user.businessId, status: "DRAFT", id: { in: f.getAll("id").map(String) } }, select: { id: true }, orderBy: { number: "asc" } });
+  const drafts = await db.invoice.findMany({ where: { businessId: user.businessId, status: "DRAFT", id: { in: f.getAll("id").map(String) } }, select: { id: true, number: true, client: { select: { id: true, email: true } } }, orderBy: { number: "asc" } });
   await guard(f, async () => {
     if (!drafts.length) throw new TransitionError("Tick at least one draft to send");
+    // Checked before any goes out, so a run is never half sent.
+    const stuck: string[] = [];
+    for (const d of drafts) if (!(await billingEmailFor(db, d.client)).trim()) stuck.push(`#${d.number}`);
+    if (stuck.length) throw new TransitionError(`Nothing was sent: no email address for ${stuck.join(", ")}. Untick ${stuck.length === 1 ? "it" : "them"}, or add an email first.`);
     for (const d of drafts) await sendInvoice(user, d.id);
   });
   kickOutbox();

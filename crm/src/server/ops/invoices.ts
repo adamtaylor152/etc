@@ -362,6 +362,7 @@ export async function sendInvoice(user: Actor, invoiceId: string, tx?: Tx) {
     if (inv.status === "VOID" || inv.status === "BAD_DEBT") throw new TransitionError("Void invoices can't be sent");
     if (inv.status === "DRAFT") await issueInvoice(t, inv.id);
     const to = await billingEmailFor(t, inv.client);
+    if (user.id && !to.trim()) throw new TransitionError(`${inv.client.firstName} has no email address. Add one first${inv.status === "DRAFT" ? ", or mark the invoice sent" : ""}.`);
     if (await queuedRecently(t, { businessId: user.businessId, template: "invoice.sent", entityId: inv.id, to })) return; // a double click
     await enqueue(t, {
       businessId: user.businessId, template: "invoice.sent", to, replyTo: env.helpEmail, priority: 3, props: { invoiceId: inv.id },

@@ -3,6 +3,7 @@ import { activeFieldDefs, filledFields } from "./custom-fields";
 import { addDays, dateOnly, todayLocal, toDbDate } from "./dates";
 import { db } from "./db";
 import { clientName } from "./queries";
+import { visitProgress } from "./progress";
 import { routeVisits } from "./routing";
 import { isSnowVisit, usualByProperty, usualKey } from "./ops/visit-times";
 
@@ -121,13 +122,13 @@ export function splitRoute(stops: { id: string; community: string | null; weight
 /** Today's progress per person (done / total), for Home and the storm page. */
 export async function dayProgress(businessId: string, date: string) {
   const visits = await db.visit.findMany({ where: { businessId, scheduledDate: toDbDate(date), state: { not: "CANCELLED" } }, select: { state: true, assignees: { select: { userId: true } } } });
-  const users = await db.user.findMany({ where: { businessId, active: true }, select: { id: true, name: true, email: true, color: true } });
+  const users = await db.user.findMany({ where: { businessId }, select: { id: true, name: true, email: true, color: true } }); // deactivated people too: their stops are still in the day's total
   const rows = users.map((u) => {
     const mine = visits.filter((v) => v.assignees.some((a) => a.userId === u.id));
-    return { id: u.id, name: u.name || u.email.split("@")[0], color: u.color, done: mine.filter((v) => v.state === "COMPLETED" || v.state === "SKIPPED").length, total: mine.length };
+    return { id: u.id, name: u.name || u.email.split("@")[0], color: u.color, ...visitProgress(mine) };
   }).filter((r) => r.total > 0);
   const un = visits.filter((v) => !v.assignees.length);
-  if (un.length) rows.push({ id: "none", name: "Unassigned", color: "#94a3b8", done: un.filter((v) => v.state === "COMPLETED" || v.state === "SKIPPED").length, total: un.length });
+  if (un.length) rows.push({ id: "none", name: "Unassigned", color: "#94a3b8", ...visitProgress(un) });
   return rows;
 }
 

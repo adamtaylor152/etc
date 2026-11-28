@@ -169,6 +169,7 @@ export async function quoteViewAsClient(f: FormData) {
 export async function sendHubLink(f: FormData) {
   const user = await requireOwner();
   const c = await db.client.findFirstOrThrow({ where: { id: s(f, "clientId"), businessId: user.businessId } });
+  if (!c.email.trim()) redirect(`/clients/${c.id}?error=${encodeURIComponent(`${c.firstName} has no email address. Add one first.`)}`);
   await enqueue(db, { businessId: user.businessId, template: "hub.link", to: c.email, replyTo: env.helpEmail, priority: 3, props: { clientId: c.id }, clientId: c.id });
   kickOutbox();
   redirect(`/clients/${c.id}?hub=sent`);

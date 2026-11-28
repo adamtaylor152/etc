@@ -116,6 +116,7 @@ export async function sendQuote(user: Actor, quoteId: string, via: "EMAIL" | "SM
       if (!queued) throw new TransitionError(`${q.client.firstName} hasn't agreed to texts, texted STOP, or has no mobile number. Send it by email instead.`);
     } else {
       const to = q.client.email;
+      if (!to.trim()) throw new TransitionError(`${q.client.firstName} has no email address. Add one first, or send the quote by text.`);
       if (await queuedRecently(tx, { businessId: user.businessId, template: "quote.sent", entityId: quoteId, to })) return; // a double click
       await enqueue(tx, {
         businessId: user.businessId, template: "quote.sent", to, replyTo: env.helpEmail, priority: 3, props: { quoteId },

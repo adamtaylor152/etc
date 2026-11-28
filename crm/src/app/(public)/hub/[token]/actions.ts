@@ -72,7 +72,7 @@ export async function hubOrder(token: string, raw: unknown): Promise<HubOrderRes
       ...d, name: `${client.firstName} ${client.lastName}`.trim().slice(0, 100), email: client.email, phone: client.phone ?? "",
       // One of their addresses: its own details, and the driveway size we already have, beat anything in the form.
       ...(property ? { address: property.formatted, access: "", lat: null, lng: null, placeId: "", postalCode: "", ...(property.driveSize ? { size: SIZES[property.driveSize].short, extraWalk: property.extraWalk } : {}) } : {}),
-    }, todayLocal(), bookingLabels(services), await bookingPrices(db, client.businessId));
+    }, todayLocal(), bookingLabels(services), await bookingPrices(db, client.businessId), true);
   } catch (e) {
     if (e instanceof BookingError) return { ok: false, error: e.message.charAt(0).toUpperCase() + e.message.slice(1) + "." };
     throw e;
@@ -83,7 +83,7 @@ export async function hubOrder(token: string, raw: unknown): Promise<HubOrderRes
   const next = [
     !res.jobId ? "" : booking.plan === "Every snowfall" ? "You're on the snow route: we'll clear it after every snowfall." : `Shovelling is booked${booking.date ? ` for ${prettyDate(booking.date)}` : ": we'll be there as soon as we can"}.`,
     res.jobId && booking.services.length === 1 ? "" : res.slot ? `We'll come take a look ${slotText(res.slot)} and give you a price.` : "Silas will look it over and send you a price.",
-    `A confirmation is on its way to ${client.email}.`,
+    client.email.trim() && `A confirmation is on its way to ${client.email}.`,
   ].filter(Boolean).join(" ");
   return { ok: true, id: res.number, estimate: booking.estimate, ...(res.uploadUrl ? { uploadUrl: res.uploadUrl } : {}), lines: serviceLines(booking), next };
 }
@@ -190,7 +190,12 @@ export async function hubRemoveCard(f: FormData) {
 export async function hubSetAutoPay(f: FormData) {
   const { token, client } = await hubClient(f);
   const on = f.get("on") === "1";
-  await setAutoPay(client.id, on, { actorType: "CLIENT", actorClientId: client.id }).catch((e) => { if (!(e instanceof TransitionError)) throw e; });
+  try {
+    await setAutoPay(client.id, on, { actorType: "CLIENT", actorClientId: client.id });
+  } catch (e) {
+    if (e instanceof TransitionError) redirect(back(token, `${e.message}.`));
+    throw e;
+  }
   redirect(`/hub/${token}?autopay=${on ? "on" : "off"}`);
 }
 

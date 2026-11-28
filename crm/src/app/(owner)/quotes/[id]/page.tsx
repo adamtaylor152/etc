@@ -89,14 +89,14 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
         title={q.title ?? "Quote"}
         sub={<><Link className={link} href={`/clients/${q.clientId}`}>{clientName(q.client)}</Link>{q.property && ` · ${q.property.formatted}`}{q.request && <> · <Link className={link} href={`/requests/${q.request.id}`}>request #{q.request.number}</Link></>} · <span className="font-semibold text-navy tabular-nums">{cad(q.totalCents)}</span></>}
         actions={<>
-          {!editable && (q.status === "AWAITING_RESPONSE") && <form action={quoteSend}>{hidden}<Button variant="secondary">Resend</Button></form>}
-          {q.status === "AWAITING_RESPONSE" && textable && <form action={quoteSend}>{hidden}<input type="hidden" name="via" value="SMS" /><Button variant="secondary">Send by text</Button></form>}
           {awaiting && (
             <form action={quoteMarkApproved} className={`flex gap-2 ${options.length ? "max-sm:order-first max-sm:w-full" : ""}`}>{hidden}
               {options.length > 0 && <select name="option" required defaultValue="" aria-label="Option the client chose" className={`${inputCls} min-w-0 sm:max-w-44`}><option value="" disabled>Client chose…</option>{options.map((o) => <option key={o.key} value={o.key}>{o.name}</option>)}</select>}
               <Button variant={editable ? "secondary" : "primary"} className="shrink-0 whitespace-nowrap">Mark approved</Button>
             </form>
           )}
+          {!editable && (q.status === "AWAITING_RESPONSE") && <form action={quoteSend}>{hidden}<Button variant="secondary">Resend</Button></form>}
+          {q.status === "AWAITING_RESPONSE" && textable && <form action={quoteSend}>{hidden}<input type="hidden" name="via" value="SMS" /><Button variant="secondary">Send by text</Button></form>}
           {q.status === "DECLINED" && <form action={quoteReopen}>{hidden}<Button>Reopen as draft</Button></form>}
           {q.jobId && <Link href={`/jobs/${q.jobId}`} className={btn("primary")}>Open job</Link>}
           <a href={`/api/export/pdf/quote/${q.id}`} target="_blank" rel="noreferrer" className={btn("secondary")}><Download className="-ml-0.5 size-4" aria-hidden />PDF</a>
@@ -105,6 +105,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
       />
       <Flash error={sp.error} />
       {sp.sent && <Notice tone="good">{sp.sent === "text" ? `Quote texted to ${prettyPhone(q.client.phone)}.` : `Quote emailed to ${q.client.email}.`}</Notice>}
+      {sp.saved && <Notice tone="good">Saved.</Notice>}
       {sp.template && <Notice tone="good">Template saved. Pick it when you start a new quote; rename or delete it in <Link href="/settings" className="underline underline-offset-2">Settings</Link>.</Notice>}
       {q.status === "DRAFT" && <Notice>Draft. Finish the lines below, then save and send it to {first}.</Notice>}
       {q.status === "AWAITING_RESPONSE" && !expired && <Notice>Waiting for {first} to answer.{sentLine && ` ${sentLine}.`}{q.validUntil && ` Good until ${prettyDate(dateOnly(q.validUntil))}.`}</Notice>}

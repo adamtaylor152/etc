@@ -21,6 +21,8 @@ import { recurringCreate } from "../../recurring-actions";
 import { jobCreateFull } from "../../work2-actions";
 import { ClientPick } from "@/components/client-pick";
 import { LineItems } from "@/components/line-items";
+import { cad } from "@/server/money";
+import { iceMeltPrice } from "@/server/ops/visit-charges";
 import { team } from "@/server/schedule";
 
 export const metadata = { title: "New job" };
@@ -88,7 +90,7 @@ export default async function NewJob({ searchParams }: PageProps<"/jobs/new">) {
             <div className="grid items-start gap-3 sm:grid-cols-3">
               <Field label="Trigger (cm)" hint="Blank = season default"><Input name="triggerCm" type="number" inputMode="numeric" min={0} max={100} /></Field>
               <Field label="Per push ($)"><Input name="price" type="number" inputMode="decimal" step="0.01" defaultValue={30} /></Field>
-              <label className="flex min-h-10 items-center gap-2 text-sm font-semibold sm:mt-6"><input type="checkbox" name="iceMelt" className="size-5" /> Ice melt (+$5)</label>
+              <label className="flex min-h-10 items-center gap-2 text-sm font-semibold sm:mt-6"><input type="checkbox" name="iceMelt" className="size-5" /> Ice melt (+{cad(await iceMeltPrice(db, bid))})</label>
             </div>
             <DepthTierFields tiers={settings.depthTiers} />
             <PlanBillingFields firstDueOn={todayLocal()} />
@@ -151,8 +153,8 @@ export default async function NewJob({ searchParams }: PageProps<"/jobs/new">) {
               <h2 id="new-billing" className={partTitle}>Work and billing</h2>
               {lineItems}
               {checklistPick}
-              <Field label="Billing">
-                <select name="billingType" className={inputCls} defaultValue={from?.kind === "ONE_OFF" ? from.billingType : undefined}><option value="PER_VISIT">Invoice per visit (charges added when each visit is done)</option><option value="FIXED_PRICE">Fixed price for the whole job (invoice when it&apos;s finished)</option></select>
+              <Field label="Billing" hint="Per visit: charges are added as each visit is done. Fixed price: one invoice when the job is finished.">
+                <select name="billingType" className={inputCls} defaultValue={from?.kind === "ONE_OFF" ? from.billingType : undefined}><option value="PER_VISIT">Invoice per visit</option><option value="FIXED_PRICE">Fixed price for the whole job</option></select>
               </Field>
             </div>
             <FormActions cancel={cancel}><Button>Create job</Button></FormActions>
