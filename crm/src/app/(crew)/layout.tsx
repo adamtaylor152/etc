@@ -4,9 +4,10 @@ import { LogOut } from "lucide-react";
 import { signOutAction } from "@/app/auth/go/actions";
 import { CrewNav } from "@/components/field/crew-nav";
 import { OwnerChrome } from "@/components/shell/owner-chrome";
-import { ServiceWorker } from "@/components/sw-register";
+import { PushButton, ServiceWorker } from "@/components/sw-register";
 import { Logo } from "@/components/ui";
 import { requireUser } from "@/server/auth";
+import { pushPublicKey } from "@/server/push";
 
 export default async function CrewLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
@@ -18,9 +19,10 @@ export default async function CrewLayout({ children }: LayoutProps<"/">) {
           <span className="flex items-baseline gap-1.5 whitespace-nowrap"><Logo className="text-xl" /><span className="text-xs font-medium text-white/70">crew</span></span>
           <CrewNav />
         </div>
-        <form action={signOutAction} className="flex min-w-0 items-center gap-2 whitespace-nowrap text-sm">
+        <form action={signOutAction} className="flex min-w-0 items-center gap-1 whitespace-nowrap text-sm sm:gap-2">
           <span className="hidden truncate text-white/70 sm:inline">{user.name || user.email}</span>
-          <button className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 font-semibold text-white/85 hover:bg-white/10 hover:text-white focus-visible:outline-sky"><LogOut className="size-4" aria-hidden />Sign out</button>
+          <PushButton publicKey={pushPublicKey()} />
+          <button className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 font-semibold text-white/85 hover:bg-white/10 hover:text-white focus-visible:outline-sky"><LogOut className="size-4" aria-hidden /><span className="max-sm:sr-only">Sign out</span></button>
         </form>
       </header>
       <main id="main" className="px-4 pb-10 pt-4">{children}</main>

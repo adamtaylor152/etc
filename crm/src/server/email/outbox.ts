@@ -9,6 +9,7 @@ import { env } from "../env";
 import { unsubscribeUrl } from "../ops/campaigns";
 import { clip, sendSms, smsEnabled, smsFrom, toE164 } from "../sms";
 import { logoPath } from "../media";
+import { pushAlongside, sendPush } from "../push";
 import { parseSettings } from "../settings";
 import { mailStore, type Mail } from "@/emails/ui";
 import { renderSms, type smsTemplates, type SmsTemplateName } from "./sms-templates";
@@ -32,6 +33,7 @@ export async function enqueue<T extends TemplateName>(tx: Db, m: {
     props: m.props as Prisma.InputJsonValue, priority: m.priority ?? 5, dedupeKey: m.dedupeKey,
     clientId: m.clientId, entityType: m.entityType, entityId: m.entityId, nextAttemptAt: m.sendAfter ?? new Date(),
   };
+  await pushAlongside(tx, { ...m, subject }); // owner alerts also go to the owner's devices that have notifications on
   if (!m.dedupeKey) return tx.emailMessage.create({ data });
   // Dedupe: automations can re-run safely; the second enqueue is a no-op.
   return tx.emailMessage.upsert({ where: { businessId_dedupeKey: { businessId: m.businessId, dedupeKey: m.dedupeKey } }, create: data, update: {} });
@@ -91,6 +93,7 @@ export async function attachmentsFor(m: Pick<EmailMessage, "template" | "props" 
 
 async function sendOne(m: EmailMessage) {
   if (m.template.startsWith("sms.")) return sendText(m);
+  if (m.template.startsWith("push.")) return sendPush(m, MAX_ATTEMPTS);
   const tx = mailer();
   if (!tx) {
     console.info(`mail not configured, skipped: ${m.subject} -> ${m.to}`);
@@ -142,7 +145,7 @@ export function processOutbox(): Promise<void> {
 async function drain() {
   // Anything stuck in SENDING for 10 minutes (crash mid-send) goes back in the queue.
   await db.$executeRaw`UPDATE "EmailMessage" SET status = 'QUEUED' WHERE status = 'SENDING' AND "nextAttemptAt" < now() - interval '10 minutes'`;
-  const sentToday = await db.emailMessage.count({ where: { status: "SENT", sentAt: { gte: new Date(Date.now() - 24 * 3600_000) } } });
+  const sentToday = await db.emailMessage.count({ where: { status: "SENT", template: { not: { startsWith: "push." } }, sentAt: { gte: new Date(Date.now() - 24 * 3600_000) } } });
   const maxPriority = sentToday >= DAILY_CAP - CAP_RESERVE ? 3 : 9;
   const batch = await db.$queryRaw<EmailMessage[]>`
     UPDATE "EmailMessage" SET status = 'SENDING', attempts = attempts + 1, "nextAttemptAt" = now()
