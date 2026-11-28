@@ -14,7 +14,7 @@ import { sweepRateLimits } from "./http";
 import { sweepExpiredTokens } from "./tokens";
 import { reminderDue } from "./billing/invoice";
 import { addDays, dateOnly, todayLocal, toDbDate, TZ } from "./dates";
-import { forecast, snowByDay } from "./forecast";
+import { AUTO_NOTE, forecast, snowByDay } from "./forecast";
 import { generateRecurringVisits } from "./ops/jobs";
 import { applyLateFees, billingEmailFor, invoiceRecurringPeriods, invoiceSeasonalInstalments, invoiceUnbilled } from "./ops/invoices";
 import { isInvoiceDay } from "./billing/periods";
@@ -220,7 +220,7 @@ async function snowAlert() {
   // Storm prep: a FORECAST storm is waiting on the Snow page, so storm morning is one tap ("Start").
   const open = await db.snowEvent.findFirst({ where: { businessId: biz.id, OR: [{ status: { in: ["FORECAST", "ACTIVE"] } }, { snowStartedAt: toDbDate(first) }] } });
   const owner = open ? null : await db.user.findFirst({ where: { businessId: biz.id, active: true }, orderBy: { createdAt: "asc" } });
-  if (owner) await createStorm(owner, { forecastCm: Math.round(peak), day: first, notes: "Created automatically from the forecast." });
+  if (owner) await createStorm(owner, { forecastCm: Math.round(peak), day: first, notes: AUTO_NOTE });
   for (const to of env.ownerEmails) {
     await enqueue(db, {
       businessId: biz.id, template: "owner.snow_alert", to, priority: 3, dedupeKey: `snow-alert:${first}:${to}`,
