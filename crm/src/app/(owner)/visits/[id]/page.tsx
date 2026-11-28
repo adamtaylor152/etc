@@ -5,6 +5,7 @@ import { assignPeople } from "../../schedule-actions";
 import { personName, team } from "@/server/schedule";
 import { VisitTimer } from "@/components/visit-timer";
 import { hm } from "@/server/ops/costing";
+import { loadForRedo, pastWindow, REDO_HOURS, redoRefusal } from "@/server/ops/redo";
 import { requireOwner } from "@/server/auth";
 // Field view: what Silas sees standing in the driveway. Big buttons, everything on one screen.
 import Link from "next/link";
@@ -28,7 +29,7 @@ import { parseOverrides } from "@/server/billing/charges";
 import { LineItems } from "@/components/line-items";
 import { visitLinesSet } from "../../recurring-actions";
 import { paymentRecord } from "../../billing-actions";
-import { visitIceMeltBags, visitReturn, visitTransition } from "../../work-actions";
+import { visitIceMeltBags, visitRedo, visitReturn, visitTransition } from "../../work-actions";
 import { isSnowVisit, onSiteMinutes, usualByProperty, usualKey } from "@/server/ops/visit-times";
 import { getSettings } from "@/server/settings";
 import { SKIP_LABEL, skipLabel } from "@/server/status/visit";
@@ -57,6 +58,8 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
   });
   if (!v) notFound();
   const here = `/visits/${id}`;
+  const redoFor = v.state === "COMPLETED" ? await loadForRedo({ id: v.id }) : null;
+  const redoNo = redoFor && redoRefusal(redoFor, "staff"), redoLate = !!redoFor && pastWindow(redoFor), openRedo = redoFor?.redos.find((r) => ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(r.state));
   const status = visitStatus({ state: v.state, scheduledDate: dateOnly(v.scheduledDate) }, todayLocal());
   const open = ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(v.state);
   const notDone = v.state === "SKIPPED" ? "skipped" : v.state === "CANCELLED" ? "cancelled" : null;
@@ -78,8 +81,8 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
 
   // One visit can be priced differently from its job (Visit.lineOverrides) until it's invoiced.
   const overrides = parseOverrides(v.lineOverrides);
-  const priced: { name: string; description?: string | null; quantity: unknown; unitPriceCents: number }[] = overrides ?? v.job.lineItems.filter((l) => l.perVisit).sort((a, b) => a.sortOrder - b.sortOrder);
-  const linesLock = visitLinesLock({ state: v.state, invoiced: v.charges.some((c) => c.invoiceLineItemId), kind: v.job.kind, billingType: v.job.billingType, closedAt: v.job.closedAt });
+  const priced: { name: string; description?: string | null; quantity: unknown; unitPriceCents: number }[] = overrides ?? v.job.lineItems.filter((l) => l.perVisit && !v.isRedo).sort((a, b) => a.sortOrder - b.sortOrder);
+  const linesLock = visitLinesLock({ isRedo: v.isRedo, state: v.state, invoiced: v.charges.some((c) => c.invoiceLineItemId), kind: v.job.kind, billingType: v.job.billingType, closedAt: v.job.closedAt });
   const services = linesLock ? [] : await db.service.findMany({ where: { businessId: bid, active: true }, orderBy: { sortOrder: "asc" } });
 
   const people = await team(v.businessId);
@@ -105,7 +108,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="rounded-2xl bg-navy p-5 text-white lg:col-span-2 lg:p-6">
           <div className="flex items-start justify-between gap-3">
-            <p className="text-sm font-medium text-sky">{v.snowEvent ? `${v.snowEvent.name}${v.pushNumber ? ` · push ${v.pushNumber}` : ""}` : v.job.title}{v.isReturn && " · Return visit"}</p>
+            <p className="text-sm font-medium text-sky">{v.snowEvent ? `${v.snowEvent.name}${v.pushNumber ? ` · push ${v.pushNumber}` : ""}` : v.job.title}{v.isRedo ? " · Redo" : v.isReturn && " · Return visit"}</p>
             {/* Badges are tinted for white cards; a white pill behind keeps every tone readable on the navy header. */}
             <span className="shrink-0 rounded-full bg-white"><VisitBadge s={status} /></span>
           </div>
@@ -129,7 +132,12 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
           </section>
         )}
 
-        {v.isReturn && (
+        {v.isRedo && (
+          <div className="[&>p]:mb-0">
+            <Notice><span className="font-semibold">Free redo.</span> <span className="font-normal">{v.redoReason ? `What wasn’t right: ${v.redoReason} ` : ""}No charge, whatever’s done on this visit. {v.redoOfId && <Link href={`/visits/${v.redoOfId}`} className="underline">See the first visit</Link>}</span></Notice>
+          </div>
+        )}
+        {v.isReturn && !v.isRedo && (
           <div className="[&>p]:mb-0">
             <Notice><span className="font-semibold">Return visit.</span> <span className="font-normal">We’ve already cleared this address this storm; this trip is for what came back (usually the city plough at the driveway end). {v.returnPriceCents ? <>Billable: <span className="font-semibold tabular-nums">{cad(v.returnPriceCents)}</span>, {notDone ? `not charged: ${notDone}.` : "charged once when it’s marked done."}</> : "Included: no charge."}</span></Notice>
           </div>
@@ -240,6 +248,20 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
                 <label className="text-sm font-semibold">Bags of ice melt used<input name="bags" type="number" inputMode="decimal" min={0} max={999} step="0.01" defaultValue={v.iceMeltBags != null ? Number(v.iceMeltBags) : ""} className={`${inputCls} mt-1 w-32`} /></label>
                 <Button variant="secondary">Save</Button>
               </form>
+            )}
+            {openRedo && <p className="mt-4 rounded-lg bg-tint p-3 text-sm"><Link href={`/visits/${openRedo.id}`} className="inline-flex min-h-11 items-center font-semibold underline">Free redo {openRedo.scheduledDate ? `booked for ${prettyDate(dateOnly(openRedo.scheduledDate))}` : "waiting for a time"}</Link></p>}
+            {redoFor && !redoNo && (
+              <details className="mt-4 rounded-lg bg-tint p-3">
+                <summary className="min-h-11 py-2 text-sm font-semibold">Client not happy? Book a free redo</summary>
+                <form action={visitRedo} className="mt-2 space-y-3">
+                  <input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={here} />
+                  {redoLate && <Notice tone="warn"><span className="font-semibold">More than {REDO_HOURS} hours ago.</span> <span className="font-normal">Clients can’t book a redo this late. You still can.</span></Notice>}
+                  <Field label="What wasn’t right"><Input name="reason" required minLength={3} maxLength={1000} /></Field>
+                  <Field label="Day" hint="Leave blank to schedule it later."><Input name="date" type="date" min={todayLocal()} /></Field>
+                  {redoLate && <label className="flex min-h-11 items-center gap-2 text-sm font-medium"><input type="checkbox" name="late" required className="size-5" /> Redo it anyway, at no charge</label>}
+                  <Button variant="secondary" className="min-h-11!">Book free redo</Button>
+                </form>
+              </details>
             )}
             {returnCents != null && (
               <form action={visitReturn} className="mt-4 space-y-2 rounded-lg bg-tint p-3">

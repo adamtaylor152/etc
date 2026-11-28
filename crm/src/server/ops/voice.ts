@@ -4,10 +4,10 @@
 // ponytail: caller ID is trusted as the account (owner's call: $35 jobs, nobody spoofs a number for snow shovelling).
 // A caller on a number we don't have says their account phone or address once (identify), then passes `account`.
 import { bookingMenu, bookingPrices, normalizeAddress, placeBooking } from "../booking/create";
-import { claimReschedule, clientMovesVisit, publicTimes, rescheduleTimes, slotText } from "../booking/slots";
+import { claimReschedule, clientMovesVisit, publicTimes, redoTimes, rescheduleTimes, slotText } from "../booking/slots";
 import { BookingError, bookingLabels, validate, whenText } from "../booking/validate";
 import { fmtMin, localParts } from "../availability";
-import { addDays, dateOnly, dayWord, prettyDate, todayLocal, toDbDate } from "../dates";
+import { addDays, dateOnly, dayWord, prettyDate, prettyDateTime, todayLocal, toDbDate } from "../dates";
 import { businessId, db } from "../db";
 import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
 import { arrival } from "../email/sms-templates";
@@ -17,11 +17,13 @@ import { limited } from "../http";
 import { money } from "../money";
 import { clientName } from "../queries";
 import { getSettings } from "../settings";
+import { TransitionError } from "../status/visit";
 import { smsFrom, toE164 } from "../sms";
 import { windowHint } from "../windows";
 import { logActivity, nextNumber } from "../records";
 import { textStopped } from "./calls";
 import { callById } from "./call-summary";
+import { bookRedo, REDO_HOURS, redoRefusal } from "./redo";
 import { stormStatus } from "./storm-status";
 import { clientByPhone } from "./texts";
 
@@ -176,7 +178,7 @@ const upcoming = (clientId: string) => db.visit.findMany({
 /** "On the way now, arriving around 9:00–9:30 a.m." / "between 6:00 a.m. and 11:00 a.m." / snow-plan and anytime wording. */
 async function arrivalText(v: Visit) {
   if (v.state === "EN_ROUTE") return `The crew is on the way now${await arrival(v).catch(() => "")}.`;
-  if (v.job.kind === "SNOW_PLAN") return "After the snowfall, in route order. They get a text when the crew is on the way, if they're signed up for texts.";
+  if (v.job.kind === "SNOW_PLAN" && !v.isRedo) return "After the snowfall, in route order. They get a text when the crew is on the way, if they're signed up for texts.";
   if (!v.scheduledDate) return "Not on the calendar yet; one-time snow shovelling comes after the next snowfall.";
   if (!v.anytime && v.startAt && v.endAt) return `Between ${fmtMin(localParts(v.startAt).min)} and ${fmtMin(localParts(v.endAt).min)}.`;
   return "Any time that day.";
@@ -267,7 +269,9 @@ export const tools: Record<string, Tool> = {
     const owing = invoices.reduce((s, i) => s + i.totalCents - i.amountPaidCents, 0);
     return {
       name: clientName(c), addresses: props.map((p) => street(p.formatted)),
-      visits: await Promise.all(visits.map(async (x) => ({ visit_id: x.id, what: x.job.title, where: street(x.property.formatted), date: x.scheduledDate ? dayWord(dateOnly(x.scheduledDate)!) : "not scheduled yet (snow work goes on the next snowfall)", arrival: await arrivalText(x), snow_plan: x.job.kind === "SNOW_PLAN" }))),
+      visits: await Promise.all(visits.map(async (x) => ({ visit_id: x.id, what: x.isRedo ? `Free redo: ${x.job.title}` : x.job.title, where: street(x.property.formatted), date: x.scheduledDate ? dayWord(dateOnly(x.scheduledDate)!) : "not scheduled yet (snow work goes on the next snowfall)", arrival: await arrivalText(x), snow_plan: x.job.kind === "SNOW_PLAN" }))),
+      // Finished visits they can still have redone for free (redo_times, then book_redo).
+      redo: (await redoable(c)).map((x) => ({ visit_id: x.id, what: x.job.title, where: street(x.property.formatted), finished: prettyDateTime(x.completedAt) })),
       balance: money(owing), open_invoices: invoices.map((i) => i.number),
       pay: owing > 0 ? "Offer text_link: their page takes card payments. e-Transfer also works." : "Nothing owing.",
     };
@@ -290,6 +294,32 @@ export const tools: Record<string, Tool> = {
     if (!w) return { error: "That time is no longer open. Call reschedule_times and offer another." };
     await clientMovesVisit(m.visit, date, w, "phone");
     return { ok: true, now: `${prettyDate(date)}, ${w.label} (${windowHint(w)})`, confirmation: "Emailed to them; the crew is told." };
+  },
+
+  /** Not happy with a visit: open days and windows for a free redo. */
+  async redo_times(bid, caller, a) {
+    const c = await whoIs(bid, caller, a);
+    if (!c) return { error: "This number isn't on file. Ask if they're an existing client and call identify." };
+    const list = await redoable(c), id = str(a.visit_id, 40), v = id ? list.find((x) => x.id === id) : list.length === 1 ? list[0] : null;
+    if (!v) return { error: list.length ? `Ask which visit: ${list.map((x) => `${x.job.title} at ${street(x.property.formatted)} (visit_id ${x.id})`).join("; ")}.` : `Nothing finished in the last ${REDO_HOURS} hours that can be redone. Say sorry and use request_callback with the details.` };
+    const { days, windows } = await redoTimes(bid);
+    return { visit_id: v.id, what: v.job.title, charge: "none", days: days.map((d) => ({ date: d.date, day: prettyDate(d.date), windows: d.windows.flatMap((k) => { const w = windows.find((x) => x.key === k); return w ? [{ key: k, label: `${w.label} (${windowHint(w)})` }] : []; }) })) };
+  },
+
+  /** Book the free redo. No date and window = the team finds a time. */
+  async book_redo(bid, caller, a) {
+    const c = await whoIs(bid, caller, a);
+    if (!c) return { error: "This number isn't on file. Ask if they're an existing client and call identify." };
+    if (await limited(`voice-redo:${caller}`, 5, HOUR)) return { error: "Too many tries. Offer request_callback." };
+    const date = str(a.date, 10), window = str(a.window, 40);
+    if (!!date !== !!window) return { error: "Give both date and window from redo_times, or neither if no time works." };
+    try {
+      const { when } = await bookRedo({ businessId: bid, visitId: str(a.visit_id, 40), reason: str(a.reason, 1000), date: date || null, window, by: "client", clientId: c.id, via: "assistant" });
+      return { ok: true, when: when ?? "Someone will be in touch with a time", charge: "none", say: "Say sorry, and that there's no charge." };
+    } catch (e) {
+      if (e instanceof TransitionError) return { error: `${e.message}. If it can't be booked, use request_callback with the details.` };
+      throw e;
+    }
   },
 
   /** Text the caller a link to their client page: visits, invoices (pay by card), booking more. */
@@ -372,13 +402,20 @@ async function stormOffer(b: { services: string[]; plan: string; date: string })
   return { offer: `A big storm (about ${Math.round(storm.cm)} cm) looks likely ${spokenDay(storm.day, today)}. Offer to book a second one-time visit for that day too. If they say yes, call book again with the same details and date ${storm.day}.` };
 }
 
+/** This client's finished visits they can still book a free redo of. */
+async function redoable(c: { id: string; businessId: string }) {
+  if (!(await getSettings(db, c.businessId)).clientRedo) return [];
+  const done = await db.visit.findMany({ where: { job: { clientId: c.id }, state: "COMPLETED", completedAt: { gt: new Date(Date.now() - REDO_HOURS * HOUR) } }, include: { job: true, property: true, redos: { where: { state: { not: "CANCELLED" } } } }, orderBy: { completedAt: "desc" }, take: 5 });
+  return done.filter((v) => !redoRefusal(v, "client"));
+}
+
 /** One of the caller's own scheduled visits that they may move by phone. */
 async function movable(bid: string, caller: string, a: Args) {
   const c = await whoIs(bid, caller, a);
   if (!c) return { error: "This number isn't on file. Ask if they're an existing client and call identify." };
   const visit = await db.visit.findFirst({ where: { id: str(a.visit_id, 40), job: { clientId: c.id } }, include: { job: { include: { client: true } }, assignees: true } });
   if (!visit || visit.state !== "SCHEDULED") return { error: "No such upcoming visit. Call my_account for the list." };
-  if (visit.job.kind === "SNOW_PLAN") return { error: "Snow plan visits follow the snowfall and can't be moved. Offer request_callback." };
+  if (visit.job.kind === "SNOW_PLAN" && !visit.isRedo) return { error: "Snow plan visits follow the snowfall and can't be moved. Offer request_callback." };
   if (!(await getSettings(db, bid)).clientReschedule) return { error: "Visits can't be moved by phone right now. Offer request_callback." };
   return { visit };
 }

@@ -2,6 +2,7 @@
 // ordering more work (./order).
 // Ordered by what a client most often opens it for: what they owe, what is waiting on them, what is coming up, their
 // snow plan, booking more; then the record (past work, invoices, payments) and the settings (card, texts, referral).
+import { redoRefusal } from "@/server/ops/redo";
 import Link from "next/link";
 import { CalendarDays, ChevronRight } from "lucide-react";
 import { ConfirmButton } from "@/components/confirm-button";
@@ -124,7 +125,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
           {upcoming.length ? (
             <ul className="-my-3 divide-y divide-line-soft">{upcoming.map((v) => {
               // Extras only while the visit hasn't started, and only ones this job doesn't already charge.
-              const open = v.state === "SCHEDULED" && !v.job.closedAt && !v.job.sizeHoldAt;
+              const open = v.state === "SCHEDULED" && !v.isRedo && !v.job.closedAt && !v.job.sizeHoldAt;
               const offer = open ? extrasOffered(addOns, v.job, v.extras) : [];
               return (
                 <li key={v.id} className="py-3">
@@ -132,7 +133,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
                     <CalendarDays className="mt-0.5 size-[18px] shrink-0 text-ink-soft" strokeWidth={1.75} aria-hidden />
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold tabular-nums">{v.scheduledDate ? prettyDate(dateOnly(v.scheduledDate)) : "Date to be confirmed"}{v.scheduledDate && v.startAt && !v.anytime && ` at ${time(v.startAt)}`}</p>
-                      <p className="text-ink-soft">{v.job.kind === "SNOW_PLAN" ? "Snow clearing" : v.job.title} · {v.property.formatted}</p>
+                      <p className="text-ink-soft">{v.isRedo ? "Free redo: " : ""}{v.job.kind === "SNOW_PLAN" ? "Snow clearing" : v.job.title} · {v.property.formatted}</p>
                     </div>
                   </div>
                   {v.extras.map((e) => (
@@ -227,6 +228,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
                       {v.attachments.map((a) => <img key={a.id} src={signedMediaPath(a.id, "sm", 7)} alt={`${a.kind.charAt(0)}${a.kind.slice(1).toLowerCase()} photo`} className="h-16 w-20 rounded-lg object-cover" />)}
                     </div>
                   )}
+                  {settings.clientRedo && !redoRefusal({ ...v, redos: past.concat(upcoming).filter((r) => r.redoOfId === v.id) }, "client") && <a href={`/redo/${reportLinks[i]}`} className={tap("secondary", "mr-2 mt-2")}>Not happy? Book a free redo</a>}
                   {v.job.kind === "ONE_OFF" && past.findIndex((x) => x.jobId === v.jobId) === i && (
                     <a href={`/hub/${token}/order?again=${v.jobId}`} className={tap("secondary", "mt-2")}>Book this again</a>
                   )}

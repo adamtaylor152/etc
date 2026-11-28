@@ -143,6 +143,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                   const s = visitStatus({ state: v.state, scheduledDate: dateOnly(v.scheduledDate) }, today);
                   const open = v.state === "SCHEDULED";
                   const facts = [
+                    v.isRedo && "Redo (no charge)",
                     v.snowEvent && `${v.snowEvent.name}${v.pushNumber ? `, push ${v.pushNumber}` : ""}${v.isReturn ? ", return visit" : ""}`,
                     v.lineOverrides != null && "own price",
                     v.state === "SKIPPED" && v.skipNote,

@@ -57,7 +57,7 @@ export const STARTING_FACTS: Fact[] = [
   // changes
   { q: "Can I cancel or pause?", a: "Anytime, by text, call or email. No contracts, and no charge for work we haven't started." },
   // when something goes wrong
-  { q: "I'm not happy with the job", a: "We're sorry. Let us know within 24 hours and we'll come back and redo it at no charge. Use request_callback with the details." },
+  { q: "I'm not happy with the job", a: "We're sorry. If it's within 24 hours of the visit, we'll come back and redo it at no charge: use redo_times, then book_redo. After that, take the details with request_callback and don't promise a free redo." },
   { q: "Something was damaged", a: "Say sorry, take the details with request_callback, and ask them to text photos to 403-656-8200. Someone will call them back. Don't promise anything else or say whose fault it was." },
   // privacy and texts
   { q: "Do you take photos of my place?", a: "Yes, before and after photos of our work. They're private. We only show one on our website if you've told us that's OK, and you can change your mind any time." },

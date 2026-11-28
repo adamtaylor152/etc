@@ -34,7 +34,7 @@ async function generate(tx: Tx, ev: SnowEvent & { season: { defaultTriggerCm: nu
   if (push === 1) {
     // One-time shovelling bookings waiting for snow ("as soon as possible", or dated on/before today) ride along.
     const where = {
-      businessId: ev.businessId, snowEventId: null, state: "SCHEDULED" as const,
+      businessId: ev.businessId, snowEventId: null, state: "SCHEDULED" as const, isRedo: false, // a redo keeps the day it was booked for
       job: { kind: "ONE_OFF" as const, closedAt: null, sizeHoldAt: null, title: { startsWith: "Snow" } },
       OR: [{ scheduledDate: null }, { scheduledDate: { lte: toDbDate(day) } }],
     };

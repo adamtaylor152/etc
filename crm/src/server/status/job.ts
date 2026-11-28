@@ -2,14 +2,14 @@
 // unbilled charges and whether the job is closed. Pure functions; `today` is Calgary's YYYY-MM-DD.
 import type { JobKind, VisitState } from "@/generated/prisma/client";
 
-export type VisitLike = { state: VisitState; scheduledDate: string | null };
+export type VisitLike = { state: VisitState; scheduledDate: string | null; isRedo?: boolean };
 export type JobLike = {
   kind: JobKind; closedAt: Date | null; planPausedAt: Date | null; asNeeded: boolean;
   billingType: "FIXED_PRICE" | "PER_VISIT"; hasInvoice: boolean; unbilledCharges: number;
 };
 
 export type VisitStatus = "COMPLETED" | "SKIPPED" | "CANCELLED" | "IN_PROGRESS" | "EN_ROUTE" | "UNSCHEDULED" | "LATE" | "TODAY" | "UPCOMING";
-export type JobStatus = "ARCHIVED" | "LATE" | "TODAY" | "REQUIRES_INVOICING" | "UPCOMING" | "ON_PLAN" | "PAUSED" | "UNSCHEDULED" | "ACTION_REQUIRED";
+export type JobStatus = "ARCHIVED" | "REDO" | "LATE" | "TODAY" | "REQUIRES_INVOICING" | "UPCOMING" | "ON_PLAN" | "PAUSED" | "UNSCHEDULED" | "ACTION_REQUIRED";
 
 const OPEN: VisitState[] = ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"];
 export const isOpen = (v: VisitLike) => OPEN.includes(v.state);
@@ -26,6 +26,7 @@ export function visitStatus(v: VisitLike, today: string): VisitStatus {
 /** First match wins, in this priority order. */
 export function computeJobStatus(job: JobLike, visits: VisitLike[], today: string): JobStatus {
   if (job.closedAt) return "ARCHIVED";
+  if (visits.some((v) => v.isRedo && isOpen(v))) return "REDO"; // an unhappy client comes before everything else
   const st = visits.map((v) => visitStatus(v, today));
   if (st.includes("LATE")) return "LATE";
   if (st.some((s) => s === "TODAY" || s === "EN_ROUTE" || s === "IN_PROGRESS")) return "TODAY";
@@ -61,8 +62,9 @@ export function jobEditLocks(j: JobEditFacts) {
 }
 
 /** Can this one visit be priced differently from its job (Visit.lineOverrides)? null = yes, otherwise why not. */
-export function visitLinesLock(v: { state: VisitState; invoiced: boolean; kind: JobKind; billingType: "FIXED_PRICE" | "PER_VISIT"; closedAt: Date | null }) {
-  return v.kind === "SNOW_PLAN" ? "Snow plan visits are priced by the plan"
+export function visitLinesLock(v: { state: VisitState; invoiced: boolean; isRedo?: boolean; kind: JobKind; billingType: "FIXED_PRICE" | "PER_VISIT"; closedAt: Date | null }) {
+  return v.isRedo ? "A redo is never charged"
+    : v.kind === "SNOW_PLAN" ? "Snow plan visits are priced by the plan"
     : v.billingType === "FIXED_PRICE" ? "This job is a fixed price, so its visits aren't charged one by one"
     : v.closedAt ? "This job is closed"
     : v.invoiced ? "This visit is already invoiced: void the invoice to change it"
@@ -71,7 +73,7 @@ export function visitLinesLock(v: { state: VisitState; invoiced: boolean; kind: 
 }
 
 export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
-  ARCHIVED: "Archived", LATE: "Late", TODAY: "Today", REQUIRES_INVOICING: "Requires invoicing", UPCOMING: "Upcoming",
+  ARCHIVED: "Archived", REDO: "Redo", LATE: "Late", TODAY: "Today", REQUIRES_INVOICING: "Requires invoicing", UPCOMING: "Upcoming",
   ON_PLAN: "Waiting for snow", PAUSED: "Paused", UNSCHEDULED: "Unscheduled", ACTION_REQUIRED: "Action required",
 };
 export const VISIT_STATUS_LABEL: Record<VisitStatus, string> = {

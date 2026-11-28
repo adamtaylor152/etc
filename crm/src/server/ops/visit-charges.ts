@@ -28,7 +28,7 @@ export async function rebuildCharges(tx: Tx, visitId: string) {
   const lines = chargesForVisit(job, {
     iceMeltApplied: v.iceMeltApplied, stormCharged, overrides: parseOverrides(v.lineOverrides),
     depthCm: v.depthCm ?? v.snowEvent?.measuredCm ?? null, // depth for the tier: what the crew measured here, else the storm's
-    isReturn: v.isReturn, returnPriceCents: v.returnPriceCents,
+    isRedo: v.isRedo, isReturn: v.isReturn, returnPriceCents: v.returnPriceCents,
   }, await iceMeltPrice(tx, v.businessId), extras);
   if (lines.length) await tx.visitCharge.createMany({ data: lines.map((l) => ({ ...l, businessId: v.businessId, visitId })) });
   return lines;
