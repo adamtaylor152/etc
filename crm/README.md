@@ -124,11 +124,14 @@ Create the Stripe account in Dad's name (Silas is a minor). Use test keys first:
 
 ```js
 export default {
-  async email(message, env) {
-    const raw = await new Response(message.raw).arrayBuffer();
-    // INTERAC_INBOUND_SECRET: a Worker secret (`wrangler secret put INTERAC_INBOUND_SECRET`), the same value as the CRM's.
-    await fetch("https://app.etccrew.ca/api/interac/email", { method: "POST", body: raw, headers: { "content-type": "message/rfc822", "x-etc-secret": env.INTERAC_INBOUND_SECRET } });
-    if (env.FORWARD_TO) await message.forward(env.FORWARD_TO); // optional copy to a verified inbox
+  async email(message, env, ctx) {
+    const rawEmail = await new Response(message.raw).arrayBuffer();
+    try {
+      // INTERAC_INBOUND_SECRET: a Worker variable of type Secret, the same value as the CRM's.
+      const crmResponse = await fetch("https://app.etccrew.ca/api/interac/email", { method: "POST", body: rawEmail, headers: { "content-type": "message/rfc822", "x-etc-secret": env.INTERAC_INBOUND_SECRET } });
+      console.log("crm", crmResponse.status, await crmResponse.text()); // 404 = the secret is missing or different
+    } catch (err) { console.log("crm unreachable", String(err)); } // the copy below still goes out
+    await message.forward("<your verified inbox>"); // a copy of every email, whatever the CRM says
   },
 };
 ```
