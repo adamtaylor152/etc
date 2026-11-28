@@ -2,18 +2,18 @@
 // sent still point at it. Removing it is an action on /api/app/owner/settings/more.
 import { revalidatePath } from "next/cache";
 import { currentOwner } from "@/server/auth";
+import { cappedFormData, ONE_FILE_BODY } from "@/server/http";
 import { MediaError, saveLogo } from "@/server/media";
 import { moreSettings } from "@/server/ops/app-settings";
 import { patchSettings } from "@/server/ops/settings";
 
-const MAX = 15 * 1024 * 1024;
-
 export async function POST(req: Request) {
   const user = await currentOwner();
   if (!user) return Response.json({ error: "Sign in again" }, { status: 401 });
-  const file = (await req.formData().catch(() => null))?.get("logo");
+  const form = await cappedFormData(req, ONE_FILE_BODY);
+  if (!form) return Response.json({ error: "That picture is too big" }, { status: 413 });
+  const file = form.get("logo");
   if (!(file instanceof File) || !file.size) return Response.json({ error: "Choose a picture" }, { status: 400 });
-  if (file.size > MAX) return Response.json({ error: "That picture is over 15 MB" }, { status: 413 });
   try {
     const { id } = await saveLogo(user.businessId, { bytes: Buffer.from(await file.arrayBuffer()), contentType: file.type }, user.id);
     await patchSettings(user, { logoId: id });

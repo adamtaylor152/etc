@@ -36,12 +36,13 @@ export async function saveAutomations(user: Owner, input: {
   toggles: Partial<Record<ToggleKey, boolean>>; days?: Partial<Record<(typeof SETTING_DAYS)[keyof typeof SETTING_DAYS], string>>;
   lateFee?: { lateFeeCents: number; lateFeeBps: number }; autoPayGraceDays?: number;
 }) {
-  const biz = await db.business.findUniqueOrThrow({ where: { id: user.businessId } });
   const toggles = Object.fromEntries(Object.entries(input.toggles).filter(([k, v]) => k in SETTING_LABELS && typeof v === "boolean"));
-  const parsed = SettingsSchema.safeParse({ ...(biz.settings as object), ...toggles, ...input.days, ...input.lateFee, ...(input.autoPayGraceDays !== undefined ? { autoPayGraceDays: input.autoPayGraceDays } : {}) });
-  if (!parsed.success) throw new TransitionError("Days must be a whole number from 1 to 60, and the late fee no more than $1,000 plus 25%");
-  await db.business.update({ where: { id: biz.id }, data: { settings: parsed.data as Prisma.InputJsonValue } });
-  return parsed.data;
+  try {
+    return await patchSettings(user, { ...toggles, ...input.days, ...input.lateFee, ...(input.autoPayGraceDays !== undefined ? { autoPayGraceDays: input.autoPayGraceDays } : {}) });
+  } catch (e) {
+    if (e instanceof TransitionError) throw new TransitionError("Days must be a whole number from 1 to 60, and the late fee no more than $1,000 plus 25%");
+    throw e;
+  }
 }
 
 export const TERMS = ["DUE_ON_RECEIPT", "NET_7", "NET_15", "NET_30"] as const;
@@ -70,12 +71,19 @@ export async function saveSeason(user: Owner, s: z.infer<typeof SeasonInput>) {
   else await db.season.create({ data: { ...data, businessId: user.businessId } });
 }
 
-/** Merge a patch into the settings JSON; the first thing wrong with it comes back in plain words. */
+/**
+ * Merge a patch into the settings JSON; the first thing wrong with it comes back in plain words. The business row is
+ * locked from the read to the write, so two saves at once each keep the other's change.
+ */
 export async function patchSettings(user: Owner, patch: Partial<Record<keyof Settings, unknown>>) {
-  const biz = await db.business.findUniqueOrThrow({ where: { id: user.businessId } });
-  const next = SettingsSchema.safeParse({ ...(biz.settings as object), ...patch });
-  if (!next.success) throw new TransitionError(next.error.issues[0].message);
-  await db.business.update({ where: { id: biz.id }, data: { settings: next.data as Prisma.InputJsonValue } });
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${user.businessId} FOR NO KEY UPDATE`;
+    const biz = await tx.business.findUniqueOrThrow({ where: { id: user.businessId } });
+    const next = SettingsSchema.safeParse({ ...(biz.settings as object), ...patch });
+    if (!next.success) throw new TransitionError(next.error.issues[0].message);
+    await tx.business.update({ where: { id: biz.id }, data: { settings: next.data as Prisma.InputJsonValue } });
+    return next.data;
+  });
 }
 
 /** Reminder timing and the arrival windows. A window with no name is dropped; a new one (no key) gets a key. */

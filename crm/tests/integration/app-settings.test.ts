@@ -40,6 +40,12 @@ describe("app settings: the rest", () => {
     expect(await view()).toMatchObject({ schedule: s, route: { serviceMinutes: 20 }, numbers: { lateFeeDays: 30 } });
   });
 
+  it("saves made at the same moment each keep the other's change", async () => {
+    await Promise.all([patchSettings(user, { serviceMinutes: 31 }), saveQuickReplies(user, ["Together"]), patchSettings(user, { returnVisitPct: 77 }), saveBrandColor(user, "#123456")]);
+    expect(await view()).toMatchObject({ route: { serviceMinutes: 31 }, quickReplies: ["Together"], snow: { returnVisitPct: 77 }, brand: { color: "#123456" } });
+    await saveBrandColor(user, null);
+  });
+
   it("makes, edits and archives custom fields; the type stays, and another business can't touch them", async () => {
     await expect(createField(user, { name: "Gate", appliesTo: "PROPERTY", type: "CHOICE", options: "Front", showCrew: false })).rejects.toThrow("at least two choices");
     await createField(user, { name: "Gate", appliesTo: "PROPERTY", type: "CHOICE", options: "Front\nBack", showCrew: false });
@@ -67,6 +73,7 @@ describe("app settings: the rest", () => {
     expect((await msg(sms)).changed).toBe(false);
 
     await expect(saveWording(user, "team.app_code", { intro: "x" })).rejects.toBeInstanceOf(TransitionError);
+    await expect(saveWording(user, "constructor", { body: "x" })).rejects.toBeInstanceOf(TransitionError);
     await expect(sendWordingTest(user, "team.app_code", { intro: "x" })).rejects.toBeInstanceOf(TransitionError);
   });
 
