@@ -7,7 +7,7 @@ import { toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
 import { kickOutbox } from "@/server/email/outbox";
 import { recordPaymentKeepingExtra } from "@/server/ops/credits";
-import { billingRun, deletePayment, invoiceFixedJob, invoiceUnbilled, markSent, sendInvoice, setBadDebt, updateDraftInvoice, voidInvoice } from "@/server/ops/invoices";
+import { billingRun, deletePayment, invoiceFixedJob, invoiceUnbilled, markSent, sendInvoice, setBadDebt, settleRefund, updateDraftInvoice, voidInvoice } from "@/server/ops/invoices";
 import { TransitionError } from "@/server/status/visit";
 import { mintToken } from "@/server/tokens";
 import { safePath } from "@/server/safe-path";
@@ -76,6 +76,14 @@ export async function invoiceMarkSent(f: FormData) {
 export async function invoiceVoid(f: FormData) {
   const user = await requireOwner();
   await guard(f, () => voidInvoice(user, str(f, "id"), str(f, "reason").slice(0, 300)));
+  revalidatePath("/", "layout");
+  redirect(back(f));
+}
+
+/** A refund re-opened the invoice but the client doesn't owe it back: settle it (settleRefund). */
+export async function invoiceSettleRefund(f: FormData) {
+  const user = await requireOwner();
+  await guard(f, () => settleRefund(user, str(f, "id")));
   revalidatePath("/", "layout");
   redirect(back(f));
 }

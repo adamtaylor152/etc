@@ -66,6 +66,26 @@ export async function qualifyReferral(tx: Tx, clientId: string) {
   }
 }
 
+/**
+ * After a refund or a removed payment: if the referred client no longer has a paid invoice, the referral was not earned
+ * after all. A reward the referrer hasn't used yet is taken back and the referral waits for a paid invoice again. One
+ * already used on an invoice stays (that invoice was sent): the owners are told, to sort out by hand.
+ */
+export async function unqualifyReferral(tx: Tx, clientId: string) {
+  const ref = await tx.referral.findUnique({ where: { refereeId: clientId } });
+  if (!ref || ref.status === "PENDING") return;
+  if (await tx.invoice.count({ where: { clientId, status: "PAID", kind: "STANDARD" } })) return;
+  const rewards = await tx.clientCredit.findMany({ where: { referralId: ref.id, clientId: ref.referrerId } });
+  if (rewards.some((c) => c.appliedToInvoiceId)) {
+    const referee = await tx.client.findUniqueOrThrow({ where: { id: clientId } });
+    for (const to of env.ownerEmails) await enqueue(tx, { businessId: ref.businessId, template: "owner.notice", to, priority: 5, dedupeKey: `referral:${ref.id}:unearned:${to}`, props: { title: "A referral reward was used, then its payment was refunded", body: `${clientName(referee)} no longer has a paid invoice, but the referral reward for them was already taken off the referrer's invoice. Decide whether to leave it.`, path: `/clients/${ref.referrerId}` } });
+    return;
+  }
+  await tx.clientCredit.deleteMany({ where: { referralId: ref.id, clientId: ref.referrerId, appliedToInvoiceId: null } });
+  await tx.referral.update({ where: { id: ref.id }, data: { status: "PENDING", qualifiedAt: null } });
+  await logActivity(tx, { businessId: ref.businessId, type: "referral.unqualified", entityType: "Client", entityId: ref.referrerId, actorType: "SYSTEM", clientId: ref.referrerId, data: { amountCents: ref.rewardCents } });
+}
+
 const DAY = 86_400_000, MONTH = 30.44 * DAY;
 /**
  * Ask this client for a review now? Never if they rated us in the last `reviewRatedMonths`. Otherwise "first" (first job of

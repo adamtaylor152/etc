@@ -1,9 +1,9 @@
 // Invoices and payments: unbilled charges -> draft invoice -> send -> payment (cash / e-Transfer / card) -> receipt.
 import type { PaymentMethod, PaymentTerms, Prisma } from "@/generated/prisma/client";
-import { billingEmail, depositCents, depositCredit, draftEditProblem, dueDate, lateFeeDue, etransferRef, invoiceTotals, invoiceTotalsWithCredits, isCreditLine, statusAfterPayments } from "../billing/invoice";
+import { REFUND_KEPT_LINE, billingEmail, depositCents, depositCredit, depositOnJobInvoice, depositRefundSplit, draftEditProblem, dueDate, lateFeeDue, etransferRef, invoiceTotals, invoiceTotalsWithCredits, isCreditLine, refundSettleCents, statusAfterPayments } from "../billing/invoice";
 import { splitOverpayment } from "../billing/adjustments";
 import { instalmentKey, instalmentSchedule } from "../billing/instalments";
-import { periodKey, periodLabel, periodsDue } from "../billing/periods";
+import { periodKey, periodLabel, periodsDue, prorate } from "../billing/periods";
 import { dateOnly, todayLocal, toDbDate } from "../dates";
 import { db, type Db, type Tx } from "../db";
 import { enqueue, kickOutbox } from "../email/outbox";
@@ -11,9 +11,10 @@ import { env } from "../env";
 import { logActivity, nextNumber } from "../records";
 import { TransitionError } from "../status/visit";
 import { parseSettings } from "../settings";
-import { qualifyReferral } from "./marketing";
+import { qualifyReferral, unqualifyReferral } from "./marketing";
 import { autoPayChargeOn, autoPayReady } from "../billing/autopay";
 import { stripeEnabled } from "../stripe";
+import { lineTotal } from "../money";
 
 /** Address for invoices, receipts and reminders (see billingEmail). */
 export const billingEmailFor = async (tx: Tx, client: { id: string; email: string }) =>
@@ -24,7 +25,7 @@ type LineIn = { name: string; quantity: number; unitPriceCents: number; totalCen
 
 async function createDraft(tx: Tx, user: Actor, input: {
   clientId: string; propertyId?: string | null; jobId?: string | null; snowEventId?: string | null; subject: string; lines: LineIn[];
-  instalmentKey?: string;
+  instalmentKey?: string; priorNetCents?: number; // earlier instalments of the same price (their tax is already charged)
 }) {
   if (!input.lines.length) throw new TransitionError("Nothing to invoice");
   const biz = await tx.business.findUniqueOrThrow({ where: { id: user.businessId } });
@@ -41,7 +42,7 @@ async function createDraft(tx: Tx, user: Actor, input: {
     if (job?.discountCents && !used) discountCents = Math.min(job.discountCents, work.reduce((a, b) => a + b, 0));
   }
   // Deposits and credits are money already paid (tax included), so they come off what the work totals WITH tax.
-  let owing = invoiceTotals(work, discountCents, biz).totalCents;
+  let owing = invoiceTotals(work, discountCents, biz, input.priorNetCents).totalCents;
   const credits = depositCredit(owing, deposits.map((d) => ({ id: d.id, paidCents: d.amountPaidCents })));
   owing -= credits.reduce((n, c) => n + c.cents, 0);
   // Account credits (referral rewards, overpayments, goodwill) come off next.
@@ -54,7 +55,7 @@ async function createDraft(tx: Tx, user: Actor, input: {
     ...creditUse.map((c) => ({ name: openCredits.find((x) => x.id === c.id)!.reason, quantity: 1, unitPriceCents: -c.cents, totalCents: -c.cents })),
   ] };
   const number = await nextNumber(tx, user.businessId, "INVOICE");
-  const totals = invoiceTotalsWithCredits(work, creditCents, discountCents, biz);
+  const totals = invoiceTotalsWithCredits(work, creditCents, discountCents, biz, input.priorNetCents);
   const inv = await tx.invoice.create({
     data: {
       businessId: user.businessId, number, clientId: input.clientId, propertyId: input.propertyId, jobId: input.jobId, snowEventId: input.snowEventId,
@@ -78,6 +79,16 @@ async function createDraft(tx: Tx, user: Actor, input: {
     const d = deposits.find((x) => x.id === c.id)!;
     if ((await tx.invoice.updateMany({ where: { id: d.id, appliedToInvoiceId: null }, data: { appliedToInvoiceId: inv.id } })).count !== 1) throw taken;
     if (c.cents < d.amountPaidCents) await tx.clientCredit.create({ data: { businessId: user.businessId, clientId: input.clientId, amountCents: d.amountPaidCents - c.cents, reason: `Rest of deposit (invoice #${d.number})` } });
+  }
+  // This invoice bills the job in full, so a deposit still asking for money must stop (depositOnJobInvoice). A voided one
+  // points here, so voiding this invoice makes the deposit payable again.
+  for (const d of quotes.length ? await tx.invoice.findMany({ where: { kind: "DEPOSIT", quoteId: { in: quotes.map((q) => q.id) }, status: "AWAITING_PAYMENT" } }) : []) {
+    const close = depositOnJobInvoice(d);
+    if (close === "void") await tx.invoice.updateMany({ where: { id: d.id, status: "AWAITING_PAYMENT", amountPaidCents: 0 }, data: { status: "VOID", voidedAt: new Date(), voidReason: `Billed in full on invoice #${number}`, appliedToInvoiceId: inv.id, autoPayState: null, autoPayOn: null } });
+    if (close === "shrink") {
+      await tx.invoice.update({ where: { id: d.id }, data: { subtotalCents: d.amountPaidCents, totalCents: d.amountPaidCents, status: "PAID", paidAt: new Date() } });
+      await tx.invoiceLineItem.updateMany({ where: { invoiceId: d.id }, data: { unitPriceCents: d.amountPaidCents, totalCents: d.amountPaidCents, description: `The rest is billed on invoice #${number}` } });
+    }
   }
   for (const c of creditUse) {
     const row = openCredits.find((x) => x.id === c.id)!;
@@ -106,7 +117,7 @@ export async function createCustomInvoice(user: Actor & { id: string }, input: {
   const client = await db.client.findFirst({ where: { id: input.clientId, businessId: user.businessId } });
   if (!client) throw new TransitionError("Pick a client");
   if (input.jobId && !(await db.job.findFirst({ where: { id: input.jobId, clientId: client.id } }))) throw new TransitionError("That job isn't this client's");
-  const lines = input.lines.filter((l) => l.name.trim() && l.quantity > 0).map((l) => ({ ...l, name: l.name.trim().slice(0, 200), totalCents: Math.round(l.quantity * l.unitPriceCents), jobId: input.jobId ?? null }));
+  const lines = input.lines.filter((l) => l.name.trim() && l.quantity > 0).map((l) => ({ ...l, name: l.name.trim().slice(0, 200), totalCents: lineTotal(l.quantity, l.unitPriceCents), jobId: input.jobId ?? null }));
   if (!lines.length) throw new TransitionError("Add at least one line");
   return db.$transaction((tx) => createDraft(tx, user, { clientId: client.id, propertyId: input.propertyId, jobId: input.jobId, subject: input.subject.trim() || "Services", lines }));
 }
@@ -187,7 +198,9 @@ export async function invoiceRecurringPeriods(where: { businessId?: string; id?:
       try {
         await db.$transaction((tx) => createDraft(tx, { id: null, businessId: job.businessId }, {
           clientId: job.clientId, propertyId: job.propertyId, jobId: job.id, subject: `${job.title} · ${periodLabel(p.period)}`, instalmentKey: key,
-          lines: job.lineItems.map((l) => ({ name: l.name, quantity: Number(l.quantity), unitPriceCents: l.unitPriceCents, totalCents: l.totalCents, serviceDate: toDbDate(p.dueOn), jobId: job.id })),
+          // A part month (the job starts or ends in it) is billed for the days it runs.
+          lines: job.lineItems.map((l) => (p.days ? { name: `${l.name} (${p.days} of ${p.ofDays} days)`, quantity: 1, unitPriceCents: prorate(l.totalCents, p), totalCents: prorate(l.totalCents, p) }
+            : { name: l.name, quantity: Number(l.quantity), unitPriceCents: l.unitPriceCents, totalCents: l.totalCents })).map((l) => ({ ...l, serviceDate: toDbDate(p.dueOn), jobId: job.id })),
         }));
         made++;
       } catch (e) {
@@ -213,7 +226,8 @@ export async function invoiceSeasonalInstalments(where: { businessId?: string; i
   for (const job of jobs) {
     const count = job.seasonalInstalments!;
     const system = { id: null, businessId: job.businessId };
-    for (const i of instalmentSchedule(job.seasonalPriceCents!, count, dateOnly(job.seasonalFirstDueOn)!)) {
+    const schedule = instalmentSchedule(job.seasonalPriceCents!, count, dateOnly(job.seasonalFirstDueOn)!);
+    for (const i of schedule) {
       const key = instalmentKey(job.id, i.n);
       if (i.dueOn > today || (await db.invoice.count({ where: { businessId: job.businessId, instalmentKey: key } }))) continue;
       const name = `Snow clearing · ${job.season?.name ?? "season"}${count > 1 ? ` (instalment ${i.n} of ${count})` : " (full season)"}`;
@@ -221,6 +235,7 @@ export async function invoiceSeasonalInstalments(where: { businessId?: string; i
         await db.$transaction(async (tx) => {
           const inv = await createDraft(tx, system, {
             clientId: job.clientId, propertyId: job.propertyId, jobId: job.id, subject: name, instalmentKey: key,
+            priorNetCents: schedule.filter((x) => x.n < i.n).reduce((n, x) => n + x.amountCents, 0), // the instalments' tax adds up to the season price's
             lines: [{ name, quantity: 1, unitPriceCents: i.amountCents, totalCents: i.amountCents, serviceDate: toDbDate(i.dueOn), jobId: job.id }],
           });
           await sendInvoice(system, inv.id, tx);
@@ -393,9 +408,13 @@ export async function deletePayment(user: Actor, paymentId: string) {
     // An overpayment's extra went to account credit: it leaves with the payment, unless it has been spent.
     const extra = await tx.clientCredit.findMany({ where: { paymentId: p.id } });
     if (extra.some((c) => c.appliedToInvoiceId)) throw new TransitionError("The extra from this payment was already used as credit on another invoice. Refund it instead.");
+    const held = p.amountCents - p.refundedCents;
+    if (await takeBackDeposit(tx, p.invoiceId, held, false)) throw new TransitionError(DEPOSIT_SPENT);
     await tx.clientCredit.deleteMany({ where: { paymentId: p.id } });
     await tx.payment.delete({ where: { id: p.id } });
+    await takeBackDeposit(tx, p.invoiceId, held, true); // a deposit taken off the job invoice: that invoice asks for it again
     await recompute(tx, p.invoiceId);
+    await unqualifyReferral(tx, p.clientId);
     await logActivity(tx, { businessId: user.businessId, type: "payment.deleted", entityType: "Invoice", entityId: p.invoiceId, actorType: "USER", actorUserId: user.id ?? undefined, clientId: p.clientId, data: { amountCents: p.amountCents } });
   });
 }
@@ -409,6 +428,8 @@ export async function voidInvoice(user: Actor, invoiceId: string, reason: string
     // Deposits and account credits this invoice used up go back to unused, so the re-issued invoice gets them again.
     const negatives = await tx.invoiceLineItem.findMany({ where: { invoiceId, totalCents: { lt: 0 } } });
     for (const d of await tx.invoice.findMany({ where: { kind: "DEPOSIT", appliedToInvoiceId: invoiceId } })) {
+      // An unpaid deposit this invoice closed (it billed the job in full) is payable again.
+      if (d.status === "VOID") { await tx.invoice.update({ where: { id: d.id }, data: { status: "AWAITING_PAYMENT", voidedAt: null, voidReason: null, appliedToInvoiceId: null } }); continue; }
       const used = -(negatives.find((l) => l.name === `Less deposit (invoice #${d.number})`)?.totalCents ?? -d.amountPaidCents);
       if (used >= d.amountPaidCents) await tx.invoice.update({ where: { id: d.id }, data: { appliedToInvoiceId: null } });
       else if (used > 0) await tx.clientCredit.create({ data: { businessId: user.businessId, clientId: inv.clientId, amountCents: used, reason: `Deposit returned (void invoice #${inv.number})` } });
@@ -435,7 +456,7 @@ export async function updateDraftInvoice(user: Actor & { id: string }, invoiceId
     const locked = new TransitionError("Only draft invoices can be edited. Void a sent invoice and re-issue it.");
     if (inv.status !== "DRAFT" || inv.kind !== "STANDARD") throw locked;
     const credits = inv.lineItems.filter(isCreditLine), editable = inv.lineItems.filter((l) => !isCreditLine(l));
-    const lines = input.lines.filter((l) => l.name.trim()).map((l) => ({ ...l, name: l.name.trim().slice(0, 200), totalCents: Math.round(l.quantity * l.unitPriceCents) }));
+    const lines = input.lines.filter((l) => l.name.trim()).map((l) => ({ ...l, name: l.name.trim().slice(0, 200), totalCents: lineTotal(l.quantity, l.unitPriceCents) }));
     const ids = lines.flatMap((l) => (l.id ? [l.id] : []));
     if (new Set(ids).size !== ids.length || ids.some((id) => !editable.some((e) => e.id === id))) throw new TransitionError("This invoice changed. Refresh and try again.");
     const biz = await tx.business.findUniqueOrThrow({ where: { id: user.businessId } });
@@ -466,7 +487,79 @@ export async function setBadDebt(user: Actor, invoiceId: string, bad: boolean) {
   const inv = await db.invoice.findFirstOrThrow({ where: { id: invoiceId, businessId: user.businessId } });
   if (bad && inv.status !== "AWAITING_PAYMENT") throw new TransitionError("Only unpaid invoices can be written off");
   if (!bad && inv.status !== "BAD_DEBT") return;
-  await db.invoice.update({ where: { id: invoiceId }, data: bad ? { status: "BAD_DEBT", badDebtAt: new Date() } : { status: "AWAITING_PAYMENT", badDebtAt: null } });
+  await db.$transaction(async (tx) => {
+    await tx.invoice.update({ where: { id: invoiceId }, data: bad ? { status: "BAD_DEBT", badDebtAt: new Date() } : { status: "AWAITING_PAYMENT", badDebtAt: null } });
+    if (!bad) await recompute(tx, invoiceId); // paid in full while written off: undoing the write-off shows it paid
+  });
+}
+
+/** What has been refunded that came off this invoice: its own payments' refunds, and refunds of deposits it took off. */
+async function refundedFor(tx: Db, invoiceId: string) {
+  const [own, deposits] = await Promise.all([
+    tx.payment.aggregate({ where: { invoiceId }, _sum: { refundedCents: true } }),
+    tx.payment.aggregate({ where: { invoice: { kind: "DEPOSIT", appliedToInvoiceId: invoiceId } }, _sum: { refundedCents: true } }),
+  ]);
+  return (own._sum.refundedCents ?? 0) + (deposits._sum.refundedCents ?? 0);
+}
+
+/** How much a refund left owing on this invoice that "the client doesn't owe it" (settleRefund) would take off. 0 = none. */
+export async function refundToSettle(invoiceId: string, tx: Db = db) {
+  const inv = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { lineItems: { where: { name: REFUND_KEPT_LINE } } } });
+  return refundSettleCents({ ...inv, refundedCents: await refundedFor(tx, inv.id), settledCents: -inv.lineItems.reduce((n, l) => n + l.totalCents, 0) });
+}
+
+/**
+ * A refund re-opened this invoice, but the client doesn't owe that money back (goodwill, a price correction): a
+ * "Refunded, not owed" line takes it off, so the invoice is paid again and leaves receivables. It counts against the
+ * job's revenue (it carries the job). ponytail: GST on the reduction is not credited back (not GST-registered today).
+ */
+export async function settleRefund(user: Actor & { id: string }, invoiceId: string) {
+  await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${invoiceId} FOR UPDATE`;
+    const inv = await tx.invoice.findFirstOrThrow({ where: { id: invoiceId, businessId: user.businessId }, include: { _count: { select: { lineItems: true } } } });
+    const cents = await refundToSettle(inv.id, tx);
+    if (cents <= 0) throw new TransitionError("Nothing refunded is still owing on this invoice");
+    await tx.invoiceLineItem.create({ data: { invoiceId: inv.id, name: REFUND_KEPT_LINE, quantity: 1, unitPriceCents: -cents, totalCents: -cents, jobId: inv.jobId, serviceDate: toDbDate(todayLocal()), sortOrder: inv._count.lineItems } });
+    await tx.invoice.update({ where: { id: inv.id }, data: { subtotalCents: { decrement: cents }, totalCents: { decrement: cents } } });
+    await recompute(tx, inv.id);
+    await logActivity(tx, { businessId: user.businessId, type: "invoice.refund_settled", entityType: "Invoice", entityId: inv.id, actorType: "USER", actorUserId: user.id, clientId: inv.clientId, jobId: inv.jobId ?? undefined, data: { cents } });
+  });
+}
+
+/**
+ * A deposit already taken off a job invoice is refunded (or its payment removed): that money comes back out of the
+ * deposit's unused remainder first, then out of the job invoice's "Less deposit" line, which then asks for it again
+ * (depositRefundSplit). The deposit invoice comes down by the same amount, so it stays paid instead of asking too.
+ * `apply` false only checks: returns what could not be placed (spent on another invoice), which the caller refuses.
+ */
+export const DEPOSIT_SPENT = "Part of this deposit was already used as credit on another of the client's invoices. Void that invoice first, then try again.";
+export async function takeBackDeposit(tx: Tx, invoiceId: string, cents: number, apply: boolean) {
+  const dep = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
+  if (dep.kind !== "DEPOSIT" || !dep.appliedToInvoiceId || cents <= 0) return 0;
+  const target = await tx.invoice.findUniqueOrThrow({ where: { id: dep.appliedToInvoiceId } });
+  const line = target.status === "VOID" ? null : await tx.invoiceLineItem.findFirst({ where: { invoiceId: target.id, name: `Less deposit (invoice #${dep.number})` } });
+  const rest = await tx.clientCredit.findMany({ where: { clientId: dep.clientId, appliedToInvoiceId: null, reason: `Rest of deposit (invoice #${dep.number})` }, orderBy: { createdAt: "asc" } });
+  const split = depositRefundSplit(cents, rest.reduce((n, c) => n + c.amountCents, 0), line ? -line.totalCents : 0);
+  if (!apply) return split.unplaced;
+  let left = split.fromRest;
+  for (const c of rest) {
+    const take = Math.min(left, c.amountCents);
+    if (take <= 0) break;
+    if (take === c.amountCents) await tx.clientCredit.delete({ where: { id: c.id } });
+    else await tx.clientCredit.update({ where: { id: c.id }, data: { amountCents: { decrement: take } } });
+    left -= take;
+  }
+  if (line && split.fromLine > 0) {
+    await tx.invoiceLineItem.update({ where: { id: line.id }, data: { unitPriceCents: { increment: split.fromLine }, totalCents: { increment: split.fromLine } } });
+    await tx.invoice.update({ where: { id: target.id }, data: { subtotalCents: { increment: split.fromLine }, totalCents: { increment: split.fromLine } } });
+    await recompute(tx, target.id);
+  }
+  const back = split.fromRest + split.fromLine;
+  if (back > 0) {
+    await tx.invoice.update({ where: { id: dep.id }, data: { subtotalCents: { decrement: back }, totalCents: { decrement: back } } });
+    await tx.invoiceLineItem.updateMany({ where: { invoiceId: dep.id }, data: { unitPriceCents: { decrement: back }, totalCents: { decrement: back } } });
+  }
+  return split.unplaced;
 }
 
 /** When a client approves a quote with a deposit: a deposit invoice they can pay right away (own ETC- ref for Interac matching). */

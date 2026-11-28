@@ -4,7 +4,7 @@ import { addDays, dateOnly, localDayStart, todayLocal, toDbDate, TZ } from "./da
 import { db } from "./db";
 import { clientName } from "./queries";
 import { personName } from "./schedule";
-import { planProfit } from "./ops/costing";
+import { invoicedByJob, planProfit } from "./ops/costing";
 
 export type Kind = "text" | "money" | "num";
 export type Table = { columns: [string, Kind][]; rows: (string | number | null)[][]; note?: string };
@@ -63,10 +63,10 @@ async function seasonPlans(businessId: string, seasonId?: string) {
     },
   });
   const ids = jobs.map((j) => j.id);
-  const [users, lines, time, expenses] = await Promise.all([
+  const [users, invoiced, time, expenses] = await Promise.all([
     db.user.findMany({ where: { businessId }, select: { id: true, hourlyCostCents: true } }),
-    // Invoiced = lines on invoices that aren't void: visit charges (linked by visit) and season instalments (linked by job).
-    db.invoiceLineItem.findMany({ where: { invoice: { businessId, status: { not: "VOID" } }, OR: [{ jobId: { in: ids } }, { visit: { jobId: { in: ids } } }] }, select: { totalCents: true, jobId: true, visit: { select: { jobId: true } } } }),
+    // Invoiced: the same rule as a job's profit (invoicedByJob): visit charges and season instalments, not void or written off.
+    invoicedByJob(businessId, ids),
     db.timeEntry.findMany({ where: { businessId, endedAt: { not: null }, jobId: { in: ids } }, select: { jobId: true, visitId: true, userId: true, minutes: true } }),
     db.expense.findMany({ where: { businessId, jobId: { in: ids } }, select: { jobId: true, amountCents: true } }),
   ]);
@@ -74,13 +74,13 @@ async function seasonPlans(businessId: string, seasonId?: string) {
   const plans = jobs.map((j) => ({
     job: j,
     ...planProfit({
-      invoicedCents: lines.filter((l) => (l.visit?.jobId ?? l.jobId) === j.id).reduce((a, l) => a + l.totalCents, 0),
+      invoicedCents: invoiced.get(j.id) ?? 0,
       visits: j.visits.map((v) => ({ ...v, unbilledCents: v.charges.reduce((a, c) => a + c.totalCents, 0) })),
       time: time.filter((t) => t.jobId === j.id), expenses: expenses.filter((e) => e.jobId === j.id), hourlyCost: (id) => cost.get(id) ?? 0,
     }),
   }));
   const from = plans.reduce((a, p) => ({ timers: a.timers + p.labourFrom.timers, onSite: a.onSite + p.labourFrom.onSite, none: a.none + p.labourFrom.none }), { timers: 0, onSite: 0, none: 0 });
-  const note = `${season.name}. Revenue = invoiced (void invoices left out) + charges not invoiced yet. Labour = time entries × each person's hourly cost (${from.timers} visit${from.timers === 1 ? "" : "s"} had a timer); `
+  const note = `${season.name}. Revenue = invoiced (void and written-off invoices left out) + charges not invoiced yet. Labour = time entries × each person's hourly cost (${from.timers} visit${from.timers === 1 ? "" : "s"} had a timer); `
     + `visits nobody timed use minutes on site, Arrived to Done, × the hourly cost of whoever completed them (${from.onSite}); ${from.none} had neither and count no labour. Expenses are the ones linked to the plan's job.`;
   return { plans, note };
 }
@@ -268,11 +268,12 @@ export const REPORTS: Record<string, Report> = {
     async run(businessId, r) {
       const jobs = await db.job.findMany({
         where: { businessId, createdAt: instants(r) }, orderBy: { number: "asc" },
-        include: { client: true, property: true, _count: { select: { visits: { where: { state: "COMPLETED" } } } }, invoices: { where: { status: { not: "VOID" } }, select: { totalCents: true } } },
+        include: { client: true, property: true, _count: { select: { visits: { where: { state: "COMPLETED" } } } } },
       });
+      const invoiced = await invoicedByJob(businessId, jobs.map((j) => j.id)); // the job profit rule: no deposits, a shared invoice split by its lines
       return {
         columns: [["Job", "text"], ["Created", "text"], ["Client", "text"], ["Address", "text"], ["Title", "text"], ["Type", "text"], ["Visits done", "num"], ["Invoiced", "money"]],
-        rows: jobs.map((j) => [`#${j.number}`, day(j.createdAt), clientName(j.client), j.property.formatted, j.title, j.kind, j._count.visits, j.invoices.reduce((a, i) => a + i.totalCents, 0)]),
+        rows: jobs.map((j) => [`#${j.number}`, day(j.createdAt), clientName(j.client), j.property.formatted, j.title, j.kind, j._count.visits, invoiced.get(j.id) ?? 0]),
       };
     },
   },
