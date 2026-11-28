@@ -1213,6 +1213,7 @@ model CallLog {
   loggedById  String?
   providerId  String?       @unique
   // Calls the phone assistant took (ops/call-summary.ts)
+  assistantCallId String?   @unique // Telnyx's call_control_id, claimed when the assistant starts
   conversationId String?    @unique // Telnyx's conversation
   summary        String?
   needsFollowUp  Boolean    @default(false)

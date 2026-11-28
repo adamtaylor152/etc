@@ -9,7 +9,7 @@ describe("call summary", () => {
       results: [{ insight_id: "d", result: "Default summary" }, { insight_id: "x", result: JSON.stringify({ summary: "Wants gutters cleaned.", needs_follow_up: true, follow_up: "Quote it." }) }],
       metadata: { call_log_id: "log1", telnyx_end_user_target: "+14035550101", telnyx_conversation_channel: "phone_call" },
     }));
-    expect(got).toEqual({ conversationId: "c-1", summary: "Wants gutters cleaned. To do: Quote it.", needsFollowUp: true, dropped: false, callLogId: "log1", target: "+14035550101" });
+    expect(got).toEqual({ conversationId: "c-1", summary: "Wants gutters cleaned. To do: Quote it.", needsFollowUp: true, dropped: false, callLogId: "log1", callId: "", target: "+14035550101" });
   });
   it("falls back to plain text, keeps failed ones without a summary, ignores everything else", () => {
     expect(parseInsight(event({ results: [{ result: "Booked a shovel." }] }))).toMatchObject({ summary: "Booked a shovel.", needsFollowUp: false });

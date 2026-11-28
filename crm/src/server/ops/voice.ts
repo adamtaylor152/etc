@@ -21,7 +21,7 @@ import { smsFrom, toE164 } from "../sms";
 import { windowHint } from "../windows";
 import { logActivity, nextNumber } from "../records";
 import { textStopped } from "./calls";
-import { openCall } from "./call-summary";
+import { callById } from "./call-summary";
 import { stormStatus } from "./storm-status";
 import { clientByPhone } from "./texts";
 
@@ -204,7 +204,7 @@ export const tools: Record<string, Tool> = {
     }
     if (!client) return { error: "No account found. Ask for the phone number or address on their account, or offer to book them as a new client." };
     // So this call (and its summary) shows on their timeline.
-    const call = await openCall(db, bid, caller, callId, HOUR);
+    const call = await callById(db, bid, callId);
     if (call && !call.clientId) await db.callLog.update({ where: { id: call.id }, data: { clientId: client.id } });
     return { account: client.id, first_name: client.firstName, addresses: (await addressesOf(client.id)).map((p) => street(p.formatted)), note: "Pass this account to every other tool on this call." };
   },

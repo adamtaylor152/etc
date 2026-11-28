@@ -77,7 +77,7 @@ describe("storm mode", () => {
 describe("cut-off booking", () => {
   const call = async (bid: string, from: string, dropped = true) => {
     const log = await db.callLog.create({ data: { businessId: bid, direction: "IN", from, to: "+14036568200", status: "assistant" } });
-    await saveInsight(bid, { conversationId: uid(), summary: "Was booking.", needsFollowUp: false, dropped, callLogId: log.id, target: from });
+    await saveInsight(bid, { conversationId: uid(), summary: "Was booking.", needsFollowUp: false, dropped, callLogId: log.id, callId: "", target: from });
     return texts(bid, "sms.finish_booking");
   };
   it("texts a link once a day, with their own page for a client", async () => {
@@ -93,11 +93,11 @@ describe("cut-off booking", () => {
     const { id: booked } = await business(), log = await db.callLog.create({ data: { businessId: booked, direction: "IN", from, to: "x", status: "assistant" } });
     const c = await person(booked, from);
     await db.request.create({ data: { businessId: booked, number: 1, clientId: c.id, source: "PHONE", title: "x", services: [] } });
-    await saveInsight(booked, { conversationId: uid(), summary: "s", needsFollowUp: false, dropped: true, callLogId: log.id, target: from });
+    await saveInsight(booked, { conversationId: uid(), summary: "s", needsFollowUp: false, dropped: true, callLogId: log.id, callId: "", target: from });
     expect(await texts(booked, "sms.finish_booking")).toHaveLength(0);
     const { id: back } = await business(), log2 = await db.callLog.create({ data: { businessId: back, direction: "IN", from, to: "x", status: "assistant" } });
     await tools.request_callback(back, from, { reason: "r" });
-    await saveInsight(back, { conversationId: uid(), summary: "s", needsFollowUp: false, dropped: true, callLogId: log2.id, target: from });
+    await saveInsight(back, { conversationId: uid(), summary: "s", needsFollowUp: false, dropped: true, callLogId: log2.id, callId: "", target: from });
     expect(await texts(back, "sms.finish_booking")).toHaveLength(0);
     const { id: stop } = await business();
     await db.textMessage.create({ data: { businessId: stop, direction: "IN", from, to: "x", body: "stop", status: "received" } });
@@ -167,6 +167,9 @@ describe("another phone", () => {
     await tools.identify(bid, other, { phone: own }, now.providerId!);
     expect((await db.callLog.findUniqueOrThrow({ where: { id: now.id } })).clientId).toBe(c.id);
     expect((await db.callLog.findUniqueOrThrow({ where: { id: earlier.id } })).clientId).toBeNull();
+    await db.callLog.update({ where: { id: now.id }, data: { clientId: null } });
+    for (const id of ["unlogged-call", ""]) await tools.identify(bid, other, { phone: own }, id); // this call has no row: nobody else's is touched
+    expect(await db.callLog.count({ where: { businessId: bid, clientId: { not: null } } })).toBe(0);
     await db.client.update({ where: { id: c.id }, data: { phone: null } });
     expect(await tools.book(bid, other, { account: c.id, address: "5 Elm St", services: ["Something else"], payment: "Cash" })).toMatchObject({ ok: true });
     expect((await db.client.findUniqueOrThrow({ where: { id: c.id } })).phone).toBeNull();
