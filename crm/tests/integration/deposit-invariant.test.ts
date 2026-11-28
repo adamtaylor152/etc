@@ -9,7 +9,7 @@ import { saveClient } from "@/server/clients";
 import { todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { mergeClients } from "@/server/ops/client-import";
-import { createCustomInvoice, markSent, recordPayment, updateDraftInvoice, voidInvoice } from "@/server/ops/invoices";
+import { createCustomInvoice, markSent, recordPayment, setBadDebt, updateDraftInvoice, voidInvoice } from "@/server/ops/invoices";
 import { approveQuote, convertQuote, createQuote, sendQuote, updateQuote } from "@/server/ops/quotes";
 import { refundPayment, syncStripeRefund } from "@/server/ops/refunds";
 import { childToken, mintToken, sha256 } from "@/server/tokens";
@@ -302,5 +302,47 @@ describe("links and the QuickBooks file", () => {
     expect(later.totalCents).toBe(5000); // the credit came off it (and is split off the payment's own credit row)
     const line = (await bankLines(s.bid, monthRange(todayLocal().slice(0, 7)))).find((b) => b.invoice === inv.number)!;
     expect([line.cents, line.extraCents]).toEqual([10000, 5000]);
+  }, 30_000);
+});
+
+describe("deposit rule: third verifier's scenarios", () => {
+  /** Edit a draft's one work line to `cents`, keeping its credit lines. */
+  const editTo = async (s: S, invoiceId: string, cents: number) => {
+    const inv = await db.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { lineItems: true } });
+    const work = inv.lineItems.find((l) => l.totalCents > 0)!;
+    await updateDraftInvoice({ ...s.owner, id: s.owner.id }, invoiceId, { lines: [{ id: work.id, name: work.name, quantity: 1, unitPriceCents: cents }], discountCents: 0, paymentTerms: inv.paymentTerms, message: "" });
+    return db.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
+  };
+
+  it("2c: a draft edited up takes the rest of a paid deposit (held as credit) off, so the client isn't asked twice", async () => {
+    const s = await setup();
+    const { deposit, job } = await bookedWithDeposit(s);
+    await recordPayment({ id: null, businessId: s.bid }, { invoiceId: deposit.id, method: "ETRANSFER", amountCents: 50000, reference: "deposit" });
+    const draft = await createCustomInvoice(s.owner, { clientId: s.clientId, jobId: job.id, subject: "Work", lines: [{ name: "Work", quantity: 1, unitPriceCents: 2000 }] });
+    expect(draft.totalCents).toBe(0); // $20 of the deposit came off; $480 is held as credit
+    const edited = await editTo(s, draft.id, 98000);
+    expect(edited.totalCents).toBe(48000); // $980 less the whole $500 deposit
+    await markSent(s.owner, draft.id);
+    const l = await ledger(s.clientId);
+    expect(l.unused).toBe(0);
+  }, 30_000);
+
+  it("2d: a draft edited up takes the client's open account credit, as a new invoice would", async () => {
+    const s = await setup();
+    await db.clientCredit.create({ data: { businessId: s.bid, clientId: s.clientId, amountCents: 10000, reason: "Goodwill" } });
+    const draft = await createCustomInvoice(s.owner, { clientId: s.clientId, subject: "Work", lines: [{ name: "Work", quantity: 1, unitPriceCents: 2000 }] });
+    expect(draft.totalCents).toBe(0);
+    const edited = await editTo(s, draft.id, 50000);
+    expect(edited.totalCents).toBe(40000); // $500 less the whole $100 credit
+    expect(await db.clientCredit.count({ where: { clientId: s.clientId, appliedToInvoiceId: null } })).toBe(0);
+  }, 30_000);
+
+  it("5b/5c: a deposit invoice can't be written off (it closes when the job is invoiced)", async () => {
+    const s = await setup();
+    const { deposit } = await bookedWithDeposit(s);
+    await expect(setBadDebt(s.owner, deposit.id, true)).rejects.toThrow(/deposit/i);
+    await recordPayment({ id: null, businessId: s.bid }, { invoiceId: deposit.id, method: "ETRANSFER", amountCents: 20000, reference: "part" });
+    await expect(setBadDebt(s.owner, deposit.id, true)).rejects.toThrow(/deposit/i);
+    expect((await db.invoice.findUniqueOrThrow({ where: { id: deposit.id } })).status).toBe("AWAITING_PAYMENT");
   }, 30_000);
 });
