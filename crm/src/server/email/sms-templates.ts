@@ -22,7 +22,7 @@ const worded = (key: SmsKey, vars: Record<string, string>) => ({ key, vars });
  * ", arriving around 9:00–9:30 a.m." for a visit the crew just set off to, or "" when we can't say honestly: only with
  * real road times (never the straight-line guess), from where the crew last finished today (else their start point).
  */
-async function arrival(v: { id: string; businessId: string; enRouteAt: Date | null; scheduledDate: Date | null; property: { lat: number | null; lng: number | null }; assignees: { userId: string }[] }) {
+export async function arrival(v: { id: string; businessId: string; enRouteAt: Date | null; scheduledDate: Date | null; property: { lat: number | null; lng: number | null }; assignees: { userId: string }[] }) {
   if (!v.enRouteAt || v.property.lat == null || v.property.lng == null) return "";
   const crew = v.assignees.map((a) => a.userId);
   const last = await db.visit.findFirst({
@@ -64,6 +64,11 @@ export const smsTemplates = {
   // To whoever called and got no answer (maybe not a client yet). Once per number per day; see ops/calls.ts.
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- no props, but enqueueSms needs a props type
   "sms.missed_call": async (_p: Record<string, never>) => `Sorry we missed your call! Reply here by text, or book at ${env.siteUrl}/book.html - etc. (Reply STOP to opt out)`,
+  // Asked for on a call with the phone assistant (ops/voice.ts): their client page, where they see visits and pay by card.
+  "sms.hub_link": async (p: { clientId: string }, ctx: Ctx) => {
+    const c = await db.client.findUniqueOrThrow({ where: { id: p.clientId } });
+    return `Hi ${first(c.firstName)}, here's your etc. page for visits, invoices and card payments: ${env.appUrl}/hub/${await mintToken(db, ctx.businessId, "CLIENT_HUB", { clientId: c.id })} - etc.`;
+  },
   "sms.visit_reminder": async (p: { visitId: string }, ctx: Ctx) => {
     const v = await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, include: { job: { include: { client: true } }, property: true } });
     const raw = await mintToken(db, ctx.businessId, "VISIT_CONFIRM", { visitId: v.id, clientId: v.job.clientId });

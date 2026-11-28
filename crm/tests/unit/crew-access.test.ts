@@ -166,6 +166,7 @@ const ROUTES: Record<string, "owner" | "crew" | "public" | "owner-or-signed"> = 
   "media/[id]/[variant]": "owner-or-signed", // a signed link (emails, client pages), else an owner session
   "interac": "public", "interac/email": "public", // the Email Worker's shared secret (inboundAuthorized)
   "stripe/webhook": "public", "telnyx/webhook": "public", // the provider's signature
+  "telnyx/voice": "public", "telnyx/voice/after": "public", "telnyx/assistant/[tool]": "public", "telnyx/assistant/start": "public", // Telnyx's signature (phone assistant)
   "public/bookings": "public", "public/site": "public", "public/slots": "public", "public/uploads/[token]": "public", // the public site, by design
 };
 /** What a public route checks instead of a session. A route listed without one is open to anyone, on purpose. */
@@ -173,6 +174,7 @@ const PUBLIC_CHECK: Record<string, RegExp> = {
   "cal/[key]": /\bfeedUser\(/, "m/c/[t]": /\bverifySigned\(/, "m/o/[t]": /\bverifySigned\(/,
   interac: /\binboundAuthorized\(req\)/, "interac/email": /\binboundAuthorized\(req\)/,
   "stripe/webhook": /constructEvent|webhooks\./, "telnyx/webhook": /\bverify\w*\(/, "public/uploads/[token]": /\bpeekToken\(/,
+  "telnyx/voice": /\btelnyxForm\(req\)/, "telnyx/voice/after": /\btelnyxForm\(req\)/, "telnyx/assistant/[tool]": /\bverifyTelnyx\(/, "telnyx/assistant/start": /\bverifyTelnyx\(/,
 };
 
 describe("API routes", () => {

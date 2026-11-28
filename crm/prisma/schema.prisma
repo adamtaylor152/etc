@@ -1181,7 +1181,7 @@ model CallLog {
   direction   TextDirection
   from        String
   to          String
-  status      String        @default("answered") // answered | missed | voicemail | no_answer
+  status      String        @default("answered") // answered | missed | voicemail | no_answer | assistant (the phone AI took it)
   startedAt   DateTime      @default(now())
   durationSec Int?
   notes       String?

@@ -1,0 +1,83 @@
+// The phone assistant's tools against the real database, and the signed routes. Nothing is sent (no outbox under vitest).
+import { generateKeyPairSync, sign } from "node:crypto";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { businessId, db } from "@/server/db";
+import { callStart, tools } from "@/server/ops/voice";
+
+const tag = Date.now().toString(36);
+const caller = `+1403${String(Date.now()).slice(-7)}`;
+const other = `+1587${String(Date.now()).slice(-7)}`;
+
+describe("phone assistant tools", () => {
+  afterAll(async () => { await db.rateLimit.deleteMany({ where: { OR: [{ key: { contains: caller } }, { key: { contains: other } }] } }); });
+
+  it("books a new caller, then knows them by caller ID", async () => {
+    const bid = await businessId();
+    expect(await tools.lookup_caller(bid, caller, {})).toEqual({ known: false });
+    expect((await callStart(bid, caller)).greeting).toContain("Are you a new or an existing client?");
+
+    const base = { address: `${tag} Everwillow Park SW, Calgary`, services: ["Snow shovelling"], plan: "One-time visit", payment: "Cash", size: "Standard" };
+    expect((await tools.book(bid, caller, { name: `Voice ${tag}`, ...base })).error).toMatch(/email/); // a new caller has no email on file
+    expect(await tools.book(bid, caller, { name: `Voice ${tag}`, email: `voice-${tag}@example.com`, ...base })).toMatchObject({ ok: true, estimate: "$35" });
+    const client = await db.client.findFirstOrThrow({ where: { businessId: bid, email: `voice-${tag}@example.com` } });
+    expect(client.source).toBe("PHONE");
+
+    const start = await callStart(bid, caller);
+    expect(start).toMatchObject({ first_name: "Voice", caller_status: "existing client", addresses: `${tag} Everwillow Park SW` });
+    expect(start.greeting).toMatch(/^Hi Voice, thanks for calling back\./);
+    expect(await tools.my_account(bid, caller, {})).toMatchObject({ name: `Voice ${tag}`, balance: "$0", addresses: [`${tag} Everwillow Park SW`] });
+
+    // Booking again for "Everwillow Pk" lands on the saved property (no duplicate), no name or email needed.
+    expect(await tools.book(bid, caller, { ...base, address: `${tag} everwillow pk` })).toMatchObject({ ok: true, where: `${tag} Everwillow Park SW` });
+    expect(await db.property.count({ where: { clientId: client.id } })).toBe(1);
+    expect((await tools.my_account(bid, caller, {})).visits).toHaveLength(2);
+
+    // Same client calling from another phone: found by address, then everything takes the account.
+    expect(await tools.my_account(bid, other, {})).toHaveProperty("error");
+    expect((await tools.identify(bid, other, { address: "1 Nowhere St" })).error).toMatch(/No account/);
+    const found = await tools.identify(bid, other, { address: `${tag} Everwillow Park` });
+    expect(found).toMatchObject({ account: client.id, first_name: "Voice" });
+    expect(await tools.identify(bid, other, { phone: caller })).toMatchObject({ account: client.id });
+    expect(await tools.my_account(bid, other, { account: client.id })).toMatchObject({ name: `Voice ${tag}` });
+
+    expect(await tools.request_callback(bid, caller, { reason: "Wants a quote for gutters" })).toMatchObject({ ok: true });
+    await tools.request_callback(bid, caller, { reason: "again" });
+    expect(await db.task.count({ where: { businessId: bid, clientId: client.id, title: `Call back Voice ${tag}`, completedAt: null } })).toBe(1);
+  });
+});
+
+describe("signed routes", () => {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const signed = (body: string, ts = String(Math.floor(Date.now() / 1000))) => ({
+    "telnyx-timestamp": ts, "telnyx-signature-ed25519": sign(null, Buffer.from(`${ts}|${body}`), privateKey).toString("base64"),
+  });
+  const stub = () => {
+    vi.stubEnv("TELNYX_PUBLIC_KEY", publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64"));
+    vi.stubEnv("TELNYX_ASSISTANT_ID", "asst_test");
+  };
+
+  it("tools need a valid signature and a real tool", async () => {
+    stub();
+    const { POST } = await import("@/app/api/telnyx/assistant/[tool]/route");
+    const call = (tool: string, body: string, headers: Record<string, string>) =>
+      POST(new Request(`http://x/api/telnyx/assistant/${tool}?caller=${encodeURIComponent(caller)}`, { method: "POST", body, headers }), { params: Promise.resolve({ tool }) } as never);
+    expect((await call("lookup_caller", "{}", { ...signed("{}"), "telnyx-signature-ed25519": "AAAA" })).status).toBe(401);
+    expect((await call("constructor", "{}", signed("{}"))).status).toBe(404);
+    const res = await call("lookup_caller", "{}", signed("{}"));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toHaveProperty("known");
+    vi.unstubAllEnvs();
+  });
+
+  it("call start answers Telnyx's initialization event with the greeting", async () => {
+    stub();
+    const { POST } = await import("@/app/api/telnyx/assistant/start/route");
+    const body = JSON.stringify({ data: { event_type: "assistant.initialization", payload: { telnyx_end_user_target: caller, telnyx_conversation_channel: "phone_call" } } });
+    expect((await POST(new Request("http://x", { method: "POST", body, headers: { ...signed(body), "telnyx-signature-ed25519": "AAAA" } }))).status).toBe(401);
+    const res = await POST(new Request("http://x", { method: "POST", body, headers: signed(body) }));
+    const { dynamic_variables: v } = await res.json();
+    expect(v.greeting).toMatch(/^Hi /);
+    expect(Object.values(v).every((x) => typeof x === "string")).toBe(true);
+    vi.unstubAllEnvs();
+  });
+});

@@ -48,7 +48,7 @@ const HREF: Partial<Record<FeedItem["object"], (id: string) => string>> = {
   request: (id) => `/requests/${id}`, quote: (id) => `/quotes/${id}`, job: (id) => `/jobs/${id}`, visit: (id) => `/visits/${id}`,
   invoice: (id) => `/invoices/${id}`, client: (id) => `/clients/${id}`, storm: (id) => `/snow/${id}`,
 };
-const CALL_STATUS: Record<string, string> = { answered: "", missed: "Missed", voicemail: "Voicemail", no_answer: "No answer" };
+const CALL_STATUS: Record<string, string> = { answered: "", missed: "Missed", voicemail: "Voicemail", no_answer: "No answer", assistant: "Assistant" };
 const mins = (s: number | null) => (s == null ? "" : s < 60 ? `${s}s` : `${Math.round(s / 60)} min`);
 
 export type FeedScope = { businessId: string; clientId?: string; jobId?: string; quoteId?: string; invoiceId?: string; requestId?: string };

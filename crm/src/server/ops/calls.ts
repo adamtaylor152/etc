@@ -66,7 +66,7 @@ export function missedCallPlan(
 }
 
 /** After a sync: text back and make a task for each missed call just logged (Settings: off by default). */
-async function followUpMissed(businessId: string, calls: { direction: "IN" | "OUT"; status: string; from: string; startedAt: Date; clientId: string | null }[]) {
+export async function followUpMissed(businessId: string, calls: { direction: "IN" | "OUT"; status: string; from: string; startedAt: Date; clientId: string | null }[]) {
   const s = await getSettings(db, businessId);
   if (!s.missedCallText || !calls.length) return;
   const staff = new Set((await db.user.findMany({ where: { businessId }, select: { phone: true } })).map((u) => toE164(u.phone)));
@@ -96,7 +96,8 @@ async function followUpMissed(businessId: string, calls: { direction: "IN" | "OU
 
 /** Tick (every few minutes): pull recent Telnyx call records and log new ones. Quietly does nothing if Telnyx isn't set up. */
 export async function syncTelnyxCalls(businessId: string) {
-  if (!smsEnabled() || process.env.TELNYX_CALL_SYNC === "off") return 0;
+  // With the phone assistant on, calls come in through TeXML and /api/telnyx/voice/after logs each one (and texts back).
+  if (!smsEnabled() || process.env.TELNYX_CALL_SYNC === "off" || process.env.TELNYX_ASSISTANT_ID) return 0;
   const ours = smsFrom();
   // "Forward Only" calls are recorded as sip-trunking legs; filter to calls to our number (the Telnyx account also has other numbers).
   const res = await fetch(`https://api.telnyx.com/v2/detail_records?filter[record_type]=sip-trunking&filter[date_range]=last_2_days&filter[cld]=${encodeURIComponent(ours)}&page[size]=100`, {

@@ -1,0 +1,253 @@
+// Phone line: ring the owner's cell first; nobody picks up -> Telnyx's AI Assistant answers. The assistant's tools
+// (/api/telnyx/assistant/[tool]) call into here. Off until TELNYX_ASSISTANT_ID is set (see crm/docs/voice-assistant.md).
+// The caller's number comes from the assistant config (a preset, not the model), and every request is Telnyx-signed.
+// ponytail: caller ID is trusted as the account (owner's call: $35 jobs, nobody spoofs a number for snow shovelling).
+// A caller on a number we don't have says their account phone or address once (identify), then passes `account`.
+import { bookingMenu, normalizeAddress, placeBooking } from "../booking/create";
+import { claimReschedule, clientMovesVisit, publicTimes, rescheduleTimes, slotText } from "../booking/slots";
+import { BookingError, bookingLabels, validate, whenText } from "../booking/validate";
+import { fmtMin, localParts } from "../availability";
+import { addDays, dateOnly, dayWord, prettyDate, todayLocal, toDbDate } from "../dates";
+import { db } from "../db";
+import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
+import { arrival } from "../email/sms-templates";
+import { forecast, snowByDay } from "../forecast";
+import { env } from "../env";
+import { limited } from "../http";
+import { money } from "../money";
+import { clientName } from "../queries";
+import { getSettings } from "../settings";
+import { toE164 } from "../sms";
+import { windowHint } from "../windows";
+import { clientByPhone } from "./texts";
+
+export const voiceEnabled = () => !!process.env.TELNYX_ASSISTANT_ID;
+/** Seconds the cell rings before the assistant takes the call. Keep it under the cell's own voicemail pickup (~20-25 s). */
+export const ringSeconds = () => Math.min(60, Math.max(5, Number(process.env.VOICE_RING_SECONDS) || 15));
+
+// ---------- TeXML (pure, unit-tested) ----------
+const esc = (s: string) => s.replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]!);
+const doc = (body: string) => `<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`;
+const assistant = (id: string) => doc(`<Connect><AIAssistant id="${esc(id)}"/></Connect>`);
+
+/** Inbound call: ring the cell, then ask `action` what next. No cell set: straight to the assistant. */
+export function ringFirst(o: { cell: string | null; seconds: number; action: string; assistantId: string }) {
+  if (!o.cell) return assistant(o.assistantId);
+  return doc(`<Dial timeout="${o.seconds}" action="${esc(o.action)}" method="POST"><Number>${esc(o.cell)}</Number></Dial>`);
+}
+
+/** After the ring: someone answered, or the caller hung up first -> done. Otherwise the assistant picks up. */
+export function afterDial(dialStatus: string, assistantId: string) {
+  return dialStatus === "completed" || dialStatus === "canceled" ? doc("<Hangup/>") : assistant(assistantId);
+}
+
+/** CallLog status for a Dial outcome: answered by us, missed (caller hung up while it rang), or the assistant took it. */
+export const callStatus = (dialStatus: string) => (dialStatus === "completed" ? "answered" : dialStatus === "canceled" ? "missed" : "assistant");
+
+// ---------- who's calling ----------
+/** "123 Main Street" said on the phone vs "123 Main St NW, Calgary" on file: same house number and street name. Pure, unit-tested. */
+export function sameAddress(said: string, onFile: string) {
+  const a = normalizeAddress(said).split(" "), b = normalizeAddress(onFile.split(",")[0]).split(" ");
+  return a.length >= 2 && /\d/.test(a[0]) && a[0] === b[0] && a[1] === b[1];
+}
+
+const HOUR = 3_600_000;
+const str = (v: unknown, max = 300) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const street = (formatted: string) => formatted.split(",")[0];
+
+/** The account: one `identify` handed out (a caller on another number), else the client this number belongs to. */
+async function whoIs(businessId: string, caller: string, a: Args) {
+  const id = str(a.account, 40);
+  return id ? db.client.findFirst({ where: { id, businessId, archivedAt: null } }) : clientByPhone(businessId, caller);
+}
+const addressesOf = async (clientId: string) =>
+  (await db.property.findMany({ where: { clientId }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }], select: { id: true, formatted: true } }));
+
+// ---------- the greeting (call start) ----------
+/** First day in the next 3 with snow in the forecast (the dashboard banner's rule), or null. Pure, unit-tested. */
+export function nextSnowDay(days: { day: string; cm: number }[], today: string) {
+  return days.find((d) => d.day >= today && d.day <= addDays(today, 3) && d.cm >= 0.5)?.day ?? null;
+}
+
+/** What the assistant says first. Pure, unit-tested. */
+export function greeting(o: { firstName: string | null; snowDay: string | null; today: string; city: string }) {
+  const snow = o.snowDay ? ` Just a heads up, there's snow in the forecast for ${o.city} ${dayWord(o.snowDay, o.today)}.` : "";
+  const wait = " We're on the line with other callers, but I can help you while you wait.";
+  const office = ` If you'd prefer to speak to the office, just say "office".`;
+  if (!o.firstName) return `Hi, thanks for calling etc.${snow}${wait} Are you a new or an existing client?${office}`;
+  return `Hi ${o.firstName}, thanks for calling back.${snow}${wait} Are you calling to book a new service, reschedule a job, make a payment, or something else? `
+    + `You can also ask things like when we'll arrive, pricing, or general questions. So, how can I help?${office}`;
+}
+
+/** Forecast, but never slower than `ms` (Telnyx waits 1.5 s for the whole answer); a slow fetch still warms the cache. */
+const quickForecast = (ms: number) => Promise.race([forecast(), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+
+/** Telnyx's dynamic variables at call start: {{greeting}} and what the instructions use. Values must be strings. */
+export async function callStart(businessId: string, caller: string | null) {
+  const today = todayLocal();
+  const [client, periods] = await Promise.all([caller ? clientByPhone(businessId, caller) : null, quickForecast(800)]);
+  const props = client ? await addressesOf(client.id) : [];
+  const snowDay = periods ? nextSnowDay(snowByDay(periods), today) : null;
+  const city = (props[0] && (await db.property.findUnique({ where: { id: props[0].id }, select: { city: true } }))?.city) || "Calgary";
+  return {
+    greeting: greeting({ firstName: client?.firstName.trim() || null, snowDay, today, city }),
+    caller_status: client ? "existing client" : "unknown number",
+    first_name: client?.firstName.trim() ?? "",
+    addresses: props.map((p) => street(p.formatted)).join("; "),
+    next_snow: snowDay ? dayWord(snowDay, today) : "none in the next few days",
+  };
+}
+
+// ---------- tools ----------
+type Args = Record<string, unknown>;
+type Tool = (businessId: string, caller: string, a: Args) => Promise<Record<string, unknown>>;
+type Visit = Awaited<ReturnType<typeof upcoming>>[number];
+const upcoming = (clientId: string) => db.visit.findMany({
+  where: { job: { clientId }, state: { in: ["SCHEDULED", "EN_ROUTE"] }, OR: [{ scheduledDate: null }, { scheduledDate: { gte: toDbDate(todayLocal()) } }] },
+  orderBy: { scheduledDate: { sort: "asc", nulls: "last" } }, take: 5, include: { job: true, property: true, assignees: { select: { userId: true } } },
+});
+
+/** "On the way now, arriving around 9:00–9:30 a.m." / "between 6:00 a.m. and 11:00 a.m." / snow-plan and anytime wording. */
+async function arrivalText(v: Visit) {
+  if (v.state === "EN_ROUTE") return `The crew is on the way now${await arrival(v).catch(() => "")}.`;
+  if (v.job.kind === "SNOW_PLAN") return "After the snowfall, in route order. They get a text when the crew is on the way, if they're signed up for texts.";
+  if (!v.scheduledDate) return "Not on the calendar yet; one-time snow shovelling comes after the next snowfall.";
+  if (!v.anytime && v.startAt && v.endAt) return `Between ${fmtMin(localParts(v.startAt).min)} and ${fmtMin(localParts(v.endAt).min)}.`;
+  return "Any time that day.";
+}
+
+export const tools: Record<string, Tool> = {
+  /** Who's calling (the greeting already has this; for when it didn't load). */
+  async lookup_caller(bid, caller) {
+    const c = await clientByPhone(bid, caller);
+    return c ? { known: true, first_name: c.firstName, addresses: (await addressesOf(c.id)).map((p) => street(p.formatted)) } : { known: false };
+  },
+
+  /** An existing client calling from a number we don't have: find them by their account phone or their address. */
+  async identify(bid, caller, a) {
+    if (await limited(`voice-identify:${caller}`, 10, HOUR)) return { error: "Too many tries. Offer request_callback." };
+    const phone = toE164(str(a.phone, 40)), said = str(a.address);
+    let client: { id: string; firstName: string } | null = phone ? await clientByPhone(bid, phone) : null;
+    if (!client && said) {
+      const hits = (await db.property.findMany({ where: { businessId: bid, client: { archivedAt: null } }, select: { formatted: true, client: true } })).filter((p) => sameAddress(said, p.formatted));
+      const ids = [...new Set(hits.map((h) => h.client.id))];
+      const name = str(a.name, 100).toLowerCase();
+      const pick = ids.length === 1 ? ids : hits.filter((h) => name && h.client.firstName.toLowerCase() === name.split(" ")[0]).map((h) => h.client.id);
+      if (new Set(pick).size === 1) client = hits.find((h) => h.client.id === pick[0])!.client;
+      else if (ids.length > 1) return { error: "More than one client at that address. Ask for their first name and call identify again with it." };
+    }
+    if (!client) return { error: "No account found. Ask for the phone number or address on their account, or offer to book them as a new client." };
+    return { account: client.id, first_name: client.firstName, addresses: (await addressesOf(client.id)).map((p) => street(p.formatted)), note: "Pass this account to every other tool on this call." };
+  },
+
+  /** What we do and what it costs (the price book), plus the arrival windows and how they can pay. */
+  async services(bid) {
+    const [{ list }, s] = await Promise.all([bookingMenu(bid), getSettings(db, bid)]);
+    return {
+      services: list.map((x) => ({ name: x.label, price: x.price ?? "quoted after a look", about: x.description ?? "" })),
+      arrival_windows: s.arrivalWindows.map((w) => `${w.label} (${windowHint(w)})`),
+      payment: "Cash or e-Transfer when booking; cards online from the link we text or email.",
+      snow: "Snow shovelling needs no appointment: we come after each snowfall. Other services start with a free on-site look at a time they pick.",
+    };
+  },
+
+  /** Open days and arrival windows for the on-site look (any service but snow shovelling). */
+  async open_times(bid) {
+    const days = await publicTimes(bid);
+    const wins = (await getSettings(db, bid)).arrivalWindows;
+    return { days: days.filter((d) => d.windows.length).map((d) => ({ date: d.date, day: prettyDate(d.date), windows: d.windows.map((k) => { const w = wins.find((x) => x.key === k)!; return { key: k, label: `${w.label} (${windowHint(w)})` }; }) })) };
+  },
+
+  /** Book a service, same rules as the website form. Existing clients: the email on file, and their saved address when it's one of theirs. */
+  async book(bid, caller, a) {
+    if (await limited(`voice-book:${caller}`, 3, HOUR)) return { error: "Too many bookings from this number. Offer request_callback." };
+    const known = await whoIs(bid, caller, a);
+    const said = str(a.address), saved = known && said ? (await addressesOf(known.id)).find((p) => sameAddress(said, p.formatted)) : undefined;
+    const services = await db.service.findMany({ where: { businessId: bid, active: true, bookable: true }, select: { name: true, bookingLabel: true } });
+    const slot = a.date && a.window ? { date: str(a.date, 10), window: str(a.window, 40) } : null;
+    let b;
+    try {
+      b = validate({
+        name: str(a.name, 100) || (known ? clientName(known) : ""), email: known?.email || str(a.email, 200), phone: caller, address: saved?.formatted ?? said, access: str(a.access),
+        notes: `${str(a.notes, 1800)}\n(Booked by phone with the assistant.)`.trim(), plan: str(a.plan, 40), payment: str(a.payment, 20),
+        size: str(a.size, 20), services: Array.isArray(a.services) ? a.services.map((s) => str(s, 80)) : [], icemelt: a.icemelt === true,
+      }, todayLocal(), bookingLabels(services));
+    } catch (e) {
+      if (e instanceof BookingError) return { error: `${e.message}. Allowed services: ${bookingLabels(services).join(", ")}. Payment: Cash or e-Transfer. Plan (snow): One-time visit or Every snowfall. Size (snow): Standard, Large or Oversized.` };
+      throw e;
+    }
+    const res = await placeBooking(b, slot, { businessId: bid, source: "PHONE", clientId: known?.id, propertyId: saved?.id, raw: { ...a, via: "phone assistant", caller } });
+    if (!res) return { error: "That time just filled up. Call open_times and offer another." };
+    return { ok: true, booking_number: res.number, estimate: b.estimate, where: street(b.address), when: res.slot ? `On-site look ${slotText(res.slot)}` : whenText(b), confirmation: `Emailed to ${b.email}.` };
+  },
+
+  /** Their upcoming visits (with when we'll arrive) and what they owe. */
+  async my_account(bid, caller, a) {
+    const c = await whoIs(bid, caller, a);
+    if (!c) return { error: "This number isn't on file. Ask if they're an existing client and call identify, or book them as new." };
+    const [visits, invoices, props] = await Promise.all([
+      upcoming(c.id), db.invoice.findMany({ where: { clientId: c.id, status: "AWAITING_PAYMENT" }, select: { number: true, totalCents: true, amountPaidCents: true } }), addressesOf(c.id),
+    ]);
+    const owing = invoices.reduce((s, i) => s + i.totalCents - i.amountPaidCents, 0);
+    return {
+      name: clientName(c), addresses: props.map((p) => street(p.formatted)),
+      visits: await Promise.all(visits.map(async (x) => ({ visit_id: x.id, what: x.job.title, where: street(x.property.formatted), date: x.scheduledDate ? dayWord(dateOnly(x.scheduledDate)!) : "not scheduled yet (snow work goes on the next snowfall)", arrival: await arrivalText(x), snow_plan: x.job.kind === "SNOW_PLAN" }))),
+      balance: money(owing), open_invoices: invoices.map((i) => i.number),
+      pay: owing > 0 ? "Offer text_link: their page takes card payments. e-Transfer also works." : "Nothing owing.",
+    };
+  },
+
+  /** Open days and windows to move one of their visits to. */
+  async reschedule_times(bid, caller, a) {
+    const m = await movable(bid, caller, a);
+    if ("error" in m) return m;
+    const { days, windows } = await rescheduleTimes(bid, m.visit);
+    return { days: days.map((d) => ({ date: d.date, day: prettyDate(d.date), windows: d.windows.map((k) => { const w = windows.find((x) => x.key === k)!; return { key: k, label: `${w.label} (${windowHint(w)})` }; }) })) };
+  },
+
+  /** Move the visit. Re-checks the time is still free. */
+  async move_visit(bid, caller, a) {
+    const m = await movable(bid, caller, a);
+    if ("error" in m) return m;
+    if (await limited(`resched:${m.visit.id}`, 5, HOUR)) return { error: "Moved too many times just now. Offer request_callback." };
+    const date = str(a.date, 10), w = await claimReschedule(bid, m.visit, date, str(a.window, 40));
+    if (!w) return { error: "That time is no longer open. Call reschedule_times and offer another." };
+    await clientMovesVisit(m.visit, date, w, "phone");
+    return { ok: true, now: `${prettyDate(date)}, ${w.label} (${windowHint(w)})`, confirmation: "Emailed to them; the crew is told." };
+  },
+
+  /** Text the caller a link to their client page: visits, invoices (pay by card), booking more. */
+  async text_link(bid, caller, a) {
+    const c = await whoIs(bid, caller, a);
+    if (!c) return { error: "Not a client yet. Book them with book, or tell them to visit etccrew.ca." };
+    if (c.smsOptOutAt) return { error: "They texted STOP, so we can't text them. Their page link is in every email from us." };
+    // They asked for it on this call, so no "text me" opt-in is needed (like missed-call text-back); one per 10 minutes.
+    const sent = await enqueueSms(db, { businessId: bid, template: "sms.hub_link", client: { id: c.id, phone: caller, smsOptIn: true, smsOptOutAt: c.smsOptOutAt }, props: { clientId: c.id }, dedupeKey: `voice-link:${c.id}:${Math.floor(Date.now() / 600_000)}` });
+    kickOutbox();
+    return sent ? { ok: true, sent_to: "the number they're calling from" } : { error: "Couldn't text that number." };
+  },
+
+  /** Anything the assistant can't do: a task on today's list and a notice to the owner. */
+  async request_callback(bid, caller, a) {
+    const c = await whoIs(bid, caller, a);
+    const who = c ? clientName(c) : caller, reason = str(a.reason, 500) || "Asked for a call back.";
+    const title = `Call back ${who}`, date = toDbDate(todayLocal());
+    if (!(await db.task.count({ where: { businessId: bid, title, date, clientId: c?.id ?? null, completedAt: null } }))) { // one open per caller per day
+      await db.task.create({ data: { businessId: bid, title, date, clientId: c?.id, instructions: `Phone assistant, ${caller}: ${reason}` } });
+      for (const to of env.ownerEmails) await enqueue(db, { businessId: bid, template: "owner.notice", to, priority: 2, props: { title, body: `${caller}: ${reason}`, path: "/tasks" } });
+      kickOutbox();
+    }
+    return { ok: true, say: "Someone from etc. will call them back, usually the same day." };
+  },
+};
+
+/** One of the caller's own scheduled visits that they may move by phone. */
+async function movable(bid: string, caller: string, a: Args) {
+  const c = await whoIs(bid, caller, a);
+  if (!c) return { error: "This number isn't on file. Ask if they're an existing client and call identify." };
+  const visit = await db.visit.findFirst({ where: { id: str(a.visit_id, 40), job: { clientId: c.id } }, include: { job: { include: { client: true } }, assignees: true } });
+  if (!visit || visit.state !== "SCHEDULED") return { error: "No such upcoming visit. Call my_account for the list." };
+  if (visit.job.kind === "SNOW_PLAN") return { error: "Snow plan visits follow the snowfall and can't be moved. Offer request_callback." };
+  if (!(await getSettings(db, bid)).clientReschedule) return { error: "Visits can't be moved by phone right now. Offer request_callback." };
+  return { visit };
+}
