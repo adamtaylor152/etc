@@ -168,7 +168,7 @@ const ROUTES: Record<string, "owner" | "crew" | "public" | "owner-or-signed"> = 
   "media/[id]/[variant]": "owner-or-signed", // a signed link (emails, client pages), else an owner session
   "interac": "public", "interac/email": "public", // the Email Worker's shared secret (inboundAuthorized)
   "stripe/webhook": "public", "telnyx/webhook": "public", // the provider's signature
-  "telnyx/voice": "public", "telnyx/voice/after": "public", "telnyx/assistant/[tool]": "public", "telnyx/assistant/start": "public", // Telnyx's signature (phone assistant)
+  "telnyx/voice": "public", "telnyx/voice/after": "public", "telnyx/assistant/[tool]": "public", "telnyx/assistant/start": "public", "telnyx/assistant/insights": "public", // Telnyx's signature (phone assistant)
   "public/bookings": "public", "public/site": "public", "public/slots": "public", "public/uploads/[token]": "public", // the public site, by design
   "tap/intent": "owner", "tap/invoices": "owner", "tap/settle": "owner", "tap/token": "owner", // the Tap to Pay app's bearer session
   "tap/pair": "public", // trades a one-time owner link for the app's session
@@ -192,7 +192,7 @@ const PUBLIC_CHECK: Record<string, RegExp> = {
   "cal/[key]": /\bfeedUser\(/, "m/c/[t]": /\bverifySigned\(/, "m/o/[t]": /\bverifySigned\(/,
   interac: /\binboundAuthorized\(req\)/, "interac/email": /\binboundAuthorized\(req\)/,
   "stripe/webhook": /constructEvent|webhooks\./, "telnyx/webhook": /\bverify\w*\(/, "public/uploads/[token]": /\bpeekToken\(/,
-  "telnyx/voice": /\btelnyxForm\(req\)/, "telnyx/voice/after": /\btelnyxForm\(req\)/, "telnyx/assistant/[tool]": /\bverifyTelnyx\(/, "telnyx/assistant/start": /\bverifyTelnyx\(/,
+  "telnyx/voice": /\btelnyxForm\(req\)/, "telnyx/voice/after": /\btelnyxForm\(req\)/, "telnyx/assistant/[tool]": /\bverifyTelnyx\(/, "telnyx/assistant/start": /\bverifyTelnyx\(/, "telnyx/assistant/insights": /\bverifyTelnyx\(/,
   "tap/pair": /\bconsumeToken\(/, "app/verify": /\bconsumeToken\(/,
 };
 

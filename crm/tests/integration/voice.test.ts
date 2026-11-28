@@ -31,7 +31,7 @@ describe("phone assistant tools", () => {
 
     const start = await callStart(bid, caller);
     expect(start).toMatchObject({ first_name: "Voice", caller_status: "existing client", addresses: `${tag} Everwillow Park SW` });
-    expect(start.greeting).toMatch(/^Hi Voice, thanks for calling back\./);
+    expect(start.greeting).toMatch(/^Hi Voice\./);
     expect(await tools.my_account(bid, caller, {})).toMatchObject({ name: `Voice ${tag}`, balance: "$0", addresses: [`${tag} Everwillow Park SW`] });
 
     // Booking again for "Everwillow Pk" lands on the saved property (no duplicate), no name or email needed.

@@ -1,0 +1,104 @@
+// After a call the assistant took: Telnyx posts its insight (a short summary) and we fetch the transcript behind it.
+// The call-start webhook puts our CallLog id in the conversation's metadata, which the insight webhook echoes back.
+import { Prisma } from "@/generated/prisma/client";
+import { db } from "../db";
+import { enqueue, kickOutbox } from "../email/outbox";
+import { env } from "../env";
+import { clientName } from "../queries";
+import { smsFrom, toE164 } from "../sms";
+import { clientByPhone } from "./texts";
+
+const MINUTE = 60_000;
+const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+export type Insight = { conversationId: string; summary: string; needsFollowUp: boolean; callLogId: string; target: string };
+
+/**
+ * Telnyx's conversation_insight_result event, or null if it isn't one for a phone call. Our insight's JSON
+ * ({ summary, needs_follow_up, follow_up }) wins; a plain-text insight in the group is the fallback. Pure, unit-tested.
+ */
+export function parseInsight(body: unknown): Insight | null {
+  const b = obj(body), e = obj(b.data ?? b), p = obj(e.payload), m = obj(p.metadata);
+  const conversationId = str(p.conversation_id, 100);
+  if (e.event_type !== "conversation_insight_result" || !/^[\w-]+$/.test(conversationId)) return null;
+  const channel = str(m.telnyx_conversation_channel, 40);
+  if (channel && channel !== "phone_call") return null; // the portal's test chat
+  let summary = "", needsFollowUp = false, plain = "";
+  for (const r of p.status === "failed" || !Array.isArray(p.results) ? [] : p.results) {
+    const raw = obj(r).result;
+    let j: Record<string, unknown> = {};
+    if (typeof raw === "string") { try { j = obj(JSON.parse(raw)); } catch { plain ||= str(raw, 2000); } } else j = obj(raw);
+    if (str(j.summary, 2000)) {
+      const todo = str(j.follow_up, 500);
+      needsFollowUp = j.needs_follow_up === true;
+      summary = `${str(j.summary, 2000)}${needsFollowUp && todo ? ` To do: ${todo}` : ""}`;
+    }
+  }
+  return { conversationId, summary: summary || plain, needsFollowUp, callLogId: str(m.call_log_id, 40), target: str(m.telnyx_end_user_target, 60) };
+}
+
+/** What the conversation carries so its insight finds the call: the row /voice/after (or /voice) just logged for this caller. */
+export async function callMetadata(businessId: string, from: string): Promise<Record<string, string>> {
+  const row = from && await db.callLog.findFirst({ where: { businessId, from, status: "assistant", conversationId: null, createdAt: { gt: new Date(Date.now() - 2 * MINUTE) } }, orderBy: { createdAt: "desc" }, select: { id: true } });
+  return row ? { call_log_id: row.id } : {};
+}
+
+/** Save an insight on its call, once per conversation. Tells the owners when the caller still needs something. */
+export async function saveInsight(businessId: string, i: Insight) {
+  const from = toE164(i.target);
+  const saved = await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`insight:${i.conversationId}`}))`; // repeated deliveries take turns
+    const open = { businessId, status: "assistant", conversationId: null };
+    const row = (await tx.callLog.findFirst({ where: { businessId, conversationId: i.conversationId } }))
+      ?? (i.callLogId ? await tx.callLog.findFirst({ where: { ...open, id: i.callLogId } }) : null)
+      ?? (from ? await tx.callLog.findFirst({ where: { ...open, from, createdAt: { gt: new Date(Date.now() - 120 * MINUTE) } }, orderBy: { createdAt: "desc" } }) : null)
+      // The call was never logged (a callback that didn't arrive): don't lose its summary.
+      ?? (from ? await tx.callLog.create({ data: { businessId, direction: "IN", from, to: smsFrom(), status: "assistant" } }) : null);
+    if (!row) return null;
+    if (row.summary) return row; // already have it
+    const client = row.clientId ? await tx.client.findUnique({ where: { id: row.clientId } }) : toE164(row.from) ? await clientByPhone(businessId, row.from) : null; // may have become a client on this call
+    const call = await tx.callLog.update({ where: { id: row.id }, data: { conversationId: i.conversationId, clientId: client?.id, ...(i.summary ? { summary: i.summary, needsFollowUp: i.needsFollowUp } : {}) } });
+    // request_callback already told them during the call: no second notice.
+    const told = !i.needsFollowUp || await tx.task.count({ where: { businessId, instructions: { startsWith: `Phone assistant, ${row.from}:` }, createdAt: { gte: row.createdAt } } });
+    if (i.summary && !told) {
+      for (const to of env.ownerEmails) await enqueue(tx, { businessId, template: "owner.notice", to, priority: 2, dedupeKey: `call-summary:${i.conversationId}:${to}`, props: { title: `${client ? clientName(client) : row.from || "A caller"} still needs something`, body: i.summary, path: `/calls/${call.id}` } });
+    }
+    return call;
+  });
+  kickOutbox();
+  return saved;
+}
+
+export type Line = { role: "caller" | "assistant"; text: string; at: string };
+/** Telnyx's messages as a transcript: what was said, oldest first (tool calls left out). Pure, unit-tested. */
+export function toTranscript(messages: unknown[]): Line[] {
+  return messages.map(obj).flatMap((m): Line[] => {
+    const text = str(m.text, 4000);
+    return text && (m.role === "user" || m.role === "assistant") ? [{ role: m.role === "user" ? "caller" : "assistant", text, at: str(m.sent_at, 40) || str(m.created_at, 40) }] : [];
+  }).sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** Fetch and keep a call's transcript. Not there yet, or Telnyx is down: left for retryTranscripts. */
+export async function fetchTranscript(callId: string) {
+  const call = await db.callLog.findUnique({ where: { id: callId } });
+  if (!call?.conversationId || call.transcript || !process.env.TELNYX_API_KEY) return;
+  const messages: unknown[] = [];
+  for (let page = 1, pages = 1; page <= Math.min(pages, 10); page++) { // ponytail: 1,000 messages is plenty for a phone call
+    const res = await fetch(`https://api.telnyx.com/v2/ai/conversations/${encodeURIComponent(call.conversationId)}/messages?page[size]=100&page[number]=${page}`, {
+      headers: { Authorization: `Bearer ${process.env.TELNYX_API_KEY}` }, signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) throw new Error(`Telnyx ${res.status}`);
+    const j = (await res.json()) as { data?: unknown[]; meta?: { total_pages?: number } };
+    messages.push(...(j.data ?? []));
+    pages = j.meta?.total_pages ?? 1;
+  }
+  const lines = toTranscript(messages);
+  if (lines.length) await db.callLog.update({ where: { id: callId }, data: { transcript: lines } });
+}
+
+/** Tick: transcripts that didn't come the first time, for a day. */
+export async function retryTranscripts() {
+  const rows = await db.callLog.findMany({ where: { conversationId: { not: null }, transcript: { equals: Prisma.DbNull }, createdAt: { gt: new Date(Date.now() - 24 * 60 * MINUTE) } }, select: { id: true }, take: 10 });
+  for (const r of rows) await fetchTranscript(r.id).catch((e) => console.error("transcript", e));
+}

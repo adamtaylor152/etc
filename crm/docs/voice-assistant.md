@@ -10,11 +10,12 @@ caller ─► Telnyx number ─► TeXML app ─► POST /api/telnyx/voice      
                                                                           no answer → AI Assistant)
 AI Assistant starts ─► POST /api/telnyx/assistant/start                  (greeting, first name, addresses, next snow day)
 AI Assistant tools  ─► POST /api/telnyx/assistant/<tool>?caller=<their number>
+Call over           ─► POST /api/telnyx/assistant/insights               (summary; the CRM then fetches the transcript)
 ```
 
 What callers hear:
 - **Known number:**
-  > Hi AJ, thanks for calling back. Just a heads up, there's snow in the forecast for Calgary tomorrow. We're on the line
+  > Hi AJ. Just a heads up, there's snow in the forecast for Calgary tomorrow. We're on the line
   > with other callers, but I can help you while you wait. Are you calling to book a new service, reschedule a job, make
   > a payment, or something else? You can also ask things like when we'll arrive, pricing, or general questions. So, how
   > can I help? If you'd prefer to speak to the office, just say "office".
@@ -33,7 +34,7 @@ How it identifies callers and handles payment:
 - **No card numbers on the phone.** The assistant texts the client's page link, and they pay there.
 - **Same checks as the website.** Bookings use the website form's rules: the price list, open times and estimate.
   For a known client, a booking reuses their saved property, even if they say the address a little differently.
-  Moving a visit follows Settings › "Clients can reschedule themselves", and snow-plan visits can't be moved.
+  Moving a visit follows Settings › "Clients can reschedule themselves" (on by default), and snow-plan visits can't be moved.
 - **Every request is signed by Telnyx.** The CRM checks the signature with `TELNYX_PUBLIC_KEY`, the same key texting uses.
 
 ## Set up (Telnyx portal)
@@ -58,13 +59,21 @@ How it identifies callers and handles payment:
    - Body parameters: as listed in the table
    - Preset query parameter (not a body parameter, so the model can't change it): `caller` = `{{telnyx_end_user_target}}`
    - Timeout: 5000 ms
-4. **Add the "office" transfer.** Add the built-in **Transfer** tool and name it `office`. Point it at your cell
+4. **Add the call summary.** AI → AI Insights.
+   - Create an insight with these instructions: "Summarize this phone call for the owner in one to three plain sentences:
+     who called, what they wanted, and what was done. Set needs_follow_up to true only if the caller still needs
+     something from a person, and say what in follow_up."
+   - Structured output: `summary` (string), `needs_follow_up` (boolean), `follow_up` (string).
+   - Put it in an Insight Group with the webhook `https://app.etccrew.ca/api/telnyx/assistant/insights`, and choose that
+     group in the assistant's insight settings.
+   - Needs `TELNYX_API_KEY` (already set for texting): the CRM uses it to fetch the transcript.
+5. **Add the "office" transfer.** Add the built-in **Transfer** tool and name it `office`. Point it at your cell
    (or whoever covers the office).
-5. **Create a TeXML app.** Voice → TeXML Applications → Create.
+6. **Create a TeXML app.** Voice → TeXML Applications → Create.
    - Voice URL: `https://app.etccrew.ca/api/telnyx/voice`, method POST
-6. **Point the number at it.** Numbers → 403-656-8200 → Voice → connection = that TeXML app. This replaces the
+7. **Point the number at it.** Numbers → 403-656-8200 → Voice → connection = that TeXML app. This replaces the
    "Forward Only" setting.
-7. **Set the CRM env and redeploy:**
+8. **Set the CRM env and redeploy:**
    - `TELNYX_ASSISTANT_ID`
    - `VOICE_FORWARD_TO`: your cell
    - `VOICE_RING_SECONDS`: default 15
@@ -73,7 +82,7 @@ How it identifies callers and handles payment:
 With the assistant on, the call-record sync stops and `/after` logs each call instead. Calls the assistant took show
 as "Assistant call" on the client's timeline.
 
-**Try it on a spare Telnyx number before moving 403-656-8200.** Five things to check:
+**Try it on a spare Telnyx number before moving 403-656-8200.** Six things to check:
 - **Signature check.** Call it and watch the logs. A `401 bad signature` from `/api/telnyx/voice` or `/assistant/start`
   means Telnyx signs those requests differently than texting webhooks, and that needs fixing before going live.
 - **Greeting.** Call from your own number: you should hear your first name. If you hear the plain default greeting,
@@ -81,6 +90,9 @@ as "Assistant call" on the client's timeline.
 - **Ring time vs your voicemail.** Let it ring out. If your cell's voicemail answers before the assistant does,
   lower `VOICE_RING_SECONDS`. If your voicemail takes the call, Telnyx counts it as answered, so the AI never gets it.
 - **Tool calls.** Use the assistant's "Test" tab to call each tool once.
+- **Summary.** A few minutes after a call the assistant took, the client's timeline shows its summary; open it for the
+  transcript. Telnyx's docs don't say whether a TeXML call carries the CRM's call id back; without it the CRM matches
+  on the caller's number, and a summary with neither is dropped.
 - **Call times.** Answer one test call and let one go to the assistant. On the client's timeline, the time should be when
   each call started. The CRM uses Telnyx's `CallInitiatedAt` when the ring callback has it, and otherwise estimates the
   start as the callback time minus `DialCallDuration`. If the times are off, check which fields Telnyx actually sends.
@@ -147,6 +159,4 @@ Always:
 
 ## Not built (add when needed)
 
-- **Call summaries.** Telnyx can post a transcript or summary when a conversation ends. Hook that to the CallLog if
-  the "Call back" tasks and owner notices aren't enough.
 - **Outbound calls** (e.g. reminder calls). Telnyx's `/v2/texml/ai_calls` endpoint can do these.

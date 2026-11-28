@@ -1,0 +1,91 @@
+// A finished assistant call, through the signed routes: summary, notice, transcript. And moving a visit by phone.
+import { generateKeyPairSync, sign } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dateOnly } from "@/server/dates";
+import { businessId, db } from "@/server/db";
+import { fetchTranscript, retryTranscripts } from "@/server/ops/call-summary";
+import { recordCall, tools } from "@/server/ops/voice";
+import { getSettings } from "@/server/settings";
+
+vi.mock("@/server/forecast", async (orig) => ({ ...(await orig<typeof import("@/server/forecast")>()), forecast: async () => [] }));
+
+const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+let n = 0;
+const number = () => `+1368${String(Date.now() + n++).slice(-7)}`;
+const post = async (route: "start" | "insights", data: unknown, ok = true) => {
+  const { POST } = route === "start" ? await import("@/app/api/telnyx/assistant/start/route") : await import("@/app/api/telnyx/assistant/insights/route");
+  const body = JSON.stringify(data), ts = String(Math.floor(Date.now() / 1000));
+  return POST(new Request("http://x", { method: "POST", body, headers: { "telnyx-timestamp": ts, "telnyx-signature-ed25519": ok ? sign(null, Buffer.from(`${ts}|${body}`), privateKey).toString("base64") : "AAAA" } }));
+};
+const insight = (id: string, metadata: Record<string, string>, result: Record<string, unknown>) =>
+  ({ record_type: "event", event_type: "conversation_insight_result", payload: { conversation_id: id, status: "completed", metadata, results: [{ insight_id: "i", result: JSON.stringify(result) }] } });
+const notices = (conv: string) => db.emailMessage.count({ where: { dedupeKey: { startsWith: `call-summary:${conv}:` } } });
+
+beforeEach(() => {
+  vi.stubEnv("TELNYX_PUBLIC_KEY", publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64"));
+  vi.stubEnv("TELNYX_ASSISTANT_ID", "asst_test");
+  vi.stubEnv("TELNYX_API_KEY", "");
+  vi.stubEnv("OWNER_EMAILS", "owner@example.com");
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+describe("call summaries", () => {
+  it("lands on the call it came from, once, and tells the owner when something is left to do", async () => {
+    const from = number(), conv = `conv-${from.slice(1)}`;
+    const call = (await recordCall(new URLSearchParams({ CallSid: `s-${conv}`, From: from }), "assistant"))!;
+    const start = await (await post("start", { data: { payload: { telnyx_end_user_target: from } } })).json();
+    expect(start.conversation.metadata).toEqual({ call_log_id: call.id });
+
+    const done = insight(conv, start.conversation.metadata, { summary: "Asked about gutters.", needs_follow_up: true, follow_up: "Quote it." });
+    expect((await post("insights", done, false)).status).toBe(401);
+    const both = await Promise.all([post("insights", done), post("insights", done)]);
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    expect(await db.callLog.findMany({ where: { from } })).toMatchObject([{ id: call.id, conversationId: conv, summary: "Asked about gutters. To do: Quote it.", needsFollowUp: true }]);
+    expect(await notices(conv)).toBe(1);
+  });
+
+  it("no second notice when a call back was already asked for on the call", async () => {
+    const bid = await businessId(), from = number(), conv = `conv-${from.slice(1)}`;
+    const call = (await recordCall(new URLSearchParams({ CallSid: `s-${conv}`, From: from }), "assistant"))!;
+    await tools.request_callback(bid, from, { reason: "Gutters" });
+    await post("insights", insight(conv, { call_log_id: call.id }, { summary: "Wants a call back.", needs_follow_up: true }));
+    expect((await db.callLog.findUniqueOrThrow({ where: { id: call.id } })).summary).toBe("Wants a call back.");
+    expect(await notices(conv)).toBe(0);
+  });
+
+  it("keeps the summary of a call that was never logged, and ignores one with no caller", async () => {
+    const from = number(), conv = `conv-${from.slice(1)}`;
+    await post("insights", insight(conv, { telnyx_end_user_target: from }, { summary: "Booked." }));
+    expect(await db.callLog.findMany({ where: { from } })).toMatchObject([{ conversationId: conv, summary: "Booked.", status: "assistant" }]);
+    await post("insights", insight(`${conv}-x`, {}, { summary: "Nobody." }));
+    expect(await db.callLog.count({ where: { conversationId: `${conv}-x` } })).toBe(0);
+  });
+
+  it("fetches every page of the transcript, and the tick picks up one that failed", async () => {
+    const from = number(), conv = `conv-${from.slice(1)}`;
+    const call = (await recordCall(new URLSearchParams({ CallSid: `s-${conv}`, From: from }), "assistant"))!;
+    await post("insights", insight(conv, { call_log_id: call.id }, { summary: "Hi." }));
+    vi.stubEnv("TELNYX_API_KEY", "k");
+    vi.stubGlobal("fetch", async () => new Response("no", { status: 500 }));
+    await expect(fetchTranscript(call.id)).rejects.toThrow("Telnyx 500");
+    vi.stubGlobal("fetch", async (url: string) => Response.json(url.includes(conv) ? { data: [{ role: url.endsWith("=1") ? "assistant" : "user", text: url.endsWith("=1") ? "Hi AJ." : "Hello", sent_at: url.slice(-1) }], meta: { total_pages: 2 } } : { data: [] }));
+    await retryTranscripts();
+    expect((await db.callLog.findUniqueOrThrow({ where: { id: call.id } })).transcript).toMatchObject([{ role: "assistant", text: "Hi AJ." }, { role: "caller", text: "Hello" }]);
+  });
+});
+
+describe("rescheduling by phone", () => {
+  it("is on by default, and moves only the caller's own visit to an open time", async () => {
+    const bid = await businessId(), from = number(), tag = from.slice(-7);
+    expect((await getSettings(db, bid)).clientReschedule).toBe(true);
+    await tools.book(bid, from, { name: `Move ${tag}`, email: `move-${tag}@example.com`, address: `${tag} Everwillow Park SW`, services: ["Snow shovelling"], plan: "One-time visit", payment: "Cash", size: "Standard" });
+    const visit_id = ((await tools.my_account(bid, from, {})).visits as { visit_id: string }[])[0].visit_id;
+    const { days } = (await tools.reschedule_times(bid, from, { visit_id })) as { days: { date: string; windows: { key: string }[] }[] };
+    const date = days[0].date, window = days[0].windows[0].key;
+    expect(await tools.move_visit(bid, number(), { visit_id, date, window })).toHaveProperty("error"); // someone else
+    expect(await tools.move_visit(bid, from, { visit_id, date: "2020-01-01", window })).toHaveProperty("error");
+    expect(await tools.move_visit(bid, from, { visit_id, date, window })).toMatchObject({ ok: true });
+    const v = await db.visit.findUniqueOrThrow({ where: { id: visit_id } });
+    expect([dateOnly(v.scheduledDate), v.anytime]).toEqual([date, false]);
+  }, 30_000);
+});

@@ -8,6 +8,7 @@ import { sendReviewRequests } from "./ops/marketing";
 import { runAutomations } from "./ops/automations";
 import { markScheduledSent } from "./ops/campaigns";
 import { syncTelnyxCalls } from "./ops/calls";
+import { retryTranscripts } from "./ops/call-summary";
 import { db } from "./db";
 import { env } from "./env";
 import { sweepRateLimits } from "./http";
@@ -45,7 +46,7 @@ export async function tick() {
   // deploy overlapping the old one) tries again next minute instead of waiting a whole hour. Every run is idempotent.
   if (Date.now() - lastCallSync > 5 * 60_000) {
     const at = Date.now();
-    await exclusive(LOCK_CALLS, async () => { lastCallSync = at; for (const b of await db.business.findMany({ select: { id: true } })) await syncTelnyxCalls(b.id).catch((e) => console.error("call sync failed", e)); }, 4 * 60_000);
+    await exclusive(LOCK_CALLS, async () => { lastCallSync = at; for (const b of await db.business.findMany({ select: { id: true } })) await syncTelnyxCalls(b.id).catch((e) => console.error("call sync failed", e)); await retryTranscripts(); }, 4 * 60_000);
   }
   if (Date.now() - lastHourly > 3_600_000) {
     const at = Date.now();

@@ -32,7 +32,7 @@ export const SettingsSchema = z.object({
   assignmentAlerts: z.boolean().default(true),      // tell the assigned person when an owner assigns or moves their work
   reminderDaysBefore: z.coerce.number().int().min(1).max(7).default(1), // first visit reminder: this many days ahead...
   reminderHour: z.coerce.number().int().min(6).max(21).default(17),     // ...at this hour (Calgary time)
-  clientReschedule: z.boolean().default(false),      // clients can move their own visit to an open window from the reminder link
+  clientReschedule: z.boolean().default(true),      // clients can move their own visit to an open window from the reminder link
   reminderMorningOf: z.boolean().default(false),    // second reminder at 7am on the day
   arrivalWindows: z.array(z.object({
     key: z.string().regex(/^[a-z0-9_-]{1,20}$/), label: z.string().trim().min(1).max(20),

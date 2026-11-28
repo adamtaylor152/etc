@@ -127,8 +127,8 @@ export async function activityFeed(scope: FeedScope, opts: { types?: readonly Fe
     calls.map((c): FeedItem => ({
       id: c.id, type: "call", object: "call", at: c.startedAt, direction: c.direction,
       title: `${CALL_STATUS[c.status] ? `${CALL_STATUS[c.status]} call` : c.direction === "IN" ? "Incoming call" : "Outgoing call"}${c.durationSec ? ` · ${mins(c.durationSec)}` : ""}`,
-      detail: c.notes ?? undefined, client: who(c.clientId, "client" in c ? c.client : null), tone: c.status === "missed" ? "red" : undefined,
-      href: c.clientId ? `/clients/${c.clientId}?tab=activity` : undefined,
+      detail: [c.needsFollowUp ? "Needs follow-up" : "", c.summary, c.notes].filter(Boolean).join(" · ") || undefined, client: who(c.clientId, "client" in c ? c.client : null), tone: c.status === "missed" ? "red" : undefined,
+      href: c.conversationId ? `/calls/${c.id}` : c.clientId ? `/clients/${c.clientId}?tab=activity` : undefined,
     })),
     notes.map((n): FeedItem => ({
       id: n.id, type: "note", object: "note", at: n.createdAt, title: n.pinned ? "Pinned note" : "Note", detail: n.body, photos: n.attachments.map((a) => a.id),

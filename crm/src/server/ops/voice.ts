@@ -134,7 +134,7 @@ export function greeting(o: { firstName: string | null; snow: Outlook; today: st
   const wait = " We're on the line with other callers, but I can help you while you wait.";
   const office = ` If you'd prefer to speak to the office, just say "office".`;
   if (!o.firstName) return `Hi, thanks for calling etc.${snow}${wait} Are you a new or an existing client?${office}`;
-  return `Hi ${o.firstName}, thanks for calling back.${snow}${wait} Are you calling to book a new service, reschedule a job, make a payment, or something else? `
+  return `Hi ${o.firstName}.${snow}${wait} Are you calling to book a new service, reschedule a job, make a payment, or something else? `
     + `You can also ask things like when we'll arrive, pricing, or general questions. So, how can I help?${office}`;
 }
 
@@ -196,6 +196,8 @@ export const tools: Record<string, Tool> = {
       else if (ids.length > 1) return { error: "More than one client at that address. Ask for their first name and call identify again with it." };
     }
     if (!client) return { error: "No account found. Ask for the phone number or address on their account, or offer to book them as a new client." };
+    // So this call (and its summary) shows on their timeline.
+    await db.callLog.updateMany({ where: { businessId: bid, from: caller, status: "assistant", clientId: null, createdAt: { gt: new Date(Date.now() - HOUR) } }, data: { clientId: client.id } });
     return { account: client.id, first_name: client.firstName, addresses: (await addressesOf(client.id)).map((p) => street(p.formatted)), note: "Pass this account to every other tool on this call." };
   },
 

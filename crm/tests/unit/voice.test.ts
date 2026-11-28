@@ -30,7 +30,7 @@ describe("phone assistant call flow", () => {
   });
   it("greets known callers by name with the snow heads-up, and asks new ones if they're a client", () => {
     const known = greeting({ firstName: "AJ", snow: { first: "2026-11-29", big: null }, today: "2026-11-28", city: "Calgary" });
-    expect(known).toMatch(/^Hi AJ, thanks for calling back\. Just a heads up, there's snow in the forecast for Calgary tomorrow\. We're on the line/);
+    expect(known).toMatch(/^Hi AJ\. Just a heads up, there's snow in the forecast for Calgary tomorrow\. We're on the line/);
     expect(known).toContain("book a new service, reschedule a job, make a payment, or something else?");
     expect(known).toContain('just say "office"');
     const fresh = greeting({ firstName: null, snow: null, today: "2026-11-28", city: "Calgary" });

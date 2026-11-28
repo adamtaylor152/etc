@@ -1210,6 +1210,11 @@ model CallLog {
   notes       String?
   loggedById  String?
   providerId  String?       @unique
+  // Calls the phone assistant took (ops/call-summary.ts)
+  conversationId String?    @unique // Telnyx's conversation
+  summary        String?
+  needsFollowUp  Boolean    @default(false)
+  transcript     Json? // [{ role: "caller" | "assistant", text, at }]
   createdAt   DateTime      @default(now())
 
   @@index([businessId, clientId, startedAt])
