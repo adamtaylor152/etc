@@ -346,3 +346,43 @@ describe("deposit rule: third verifier's scenarios", () => {
     expect((await db.invoice.findUniqueOrThrow({ where: { id: deposit.id } })).status).toBe("AWAITING_PAYMENT");
   }, 30_000);
 });
+
+describe("deposit rule: draft edits and account credit (fourth check)", () => {
+  const edit = async (s: S, invoiceId: string, cents: number) => {
+    const inv = await db.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { lineItems: true } });
+    const work = inv.lineItems.find((l) => l.totalCents > 0)!;
+    await updateDraftInvoice({ ...s.owner, id: s.owner.id }, invoiceId, { lines: [{ id: work.id, name: work.name, quantity: 1, unitPriceCents: cents }], discountCents: 0, paymentTerms: inv.paymentTerms, message: "" });
+    return db.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
+  };
+  const openCredit = async (clientId: string) => (await db.clientCredit.aggregate({ where: { clientId, appliedToInvoiceId: null }, _sum: { amountCents: true } }))._sum.amountCents ?? 0;
+
+  it("M1: a part-paid draft can still be edited after the client gets credit, and credit only covers what is still owed", async () => {
+    const s = await setup();
+    const partPaid = async () => {
+      const d = await createCustomInvoice(s.owner, { clientId: s.clientId, subject: "Work", lines: [{ name: "Work", quantity: 1, unitPriceCents: 10000 }] });
+      await recordPayment({ id: null, businessId: s.bid }, { invoiceId: d.id, method: "CASH", amountCents: 6000, reference: "at the door" });
+      return d;
+    };
+    const a = await partPaid(), b = await partPaid();
+    await db.clientCredit.create({ data: { businessId: s.bid, clientId: s.clientId, amountCents: 20000, reason: "Goodwill" } });
+    // Same price (a terms-only edit): credit covers the $40 still owed, nothing more, and the draft is paid.
+    expect(await edit(s, a.id, 10000)).toMatchObject({ totalCents: 6000, status: "PAID" });
+    expect(await openCredit(s.clientId)).toBe(16000);
+    // Edited up to $150: $90 still owed after the $60 paid, so $90 of credit.
+    expect(await edit(s, b.id, 15000)).toMatchObject({ totalCents: 6000, status: "PAID" });
+    expect(await openCredit(s.clientId)).toBe(7000); // $200 less $40 and $90 used: nothing used twice, nothing lost
+  }, 30_000);
+
+  it("M2: credit taken by an edit up comes back when the draft is edited down (a typo doesn't lock it)", async () => {
+    const s = await setup();
+    await db.clientCredit.create({ data: { businessId: s.bid, clientId: s.clientId, amountCents: 50000, reason: "Goodwill" } });
+    const draft = await createCustomInvoice(s.owner, { clientId: s.clientId, subject: "Work", lines: [{ name: "Work", quantity: 1, unitPriceCents: 1000 }] });
+    expect(draft.totalCents).toBe(0);
+    expect((await edit(s, draft.id, 300000)).totalCents).toBe(250000); // the typo: all $500 used
+    expect(await openCredit(s.clientId)).toBe(0);
+    expect((await edit(s, draft.id, 30000)).totalCents).toBe(0); // corrected: $300 of credit used, $200 given back
+    expect(await openCredit(s.clientId)).toBe(20000);
+    await voidInvoice(s.owner, draft.id, "test");
+    expect(await openCredit(s.clientId)).toBe(50000);
+  }, 30_000);
+});
