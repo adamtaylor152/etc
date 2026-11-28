@@ -40,7 +40,7 @@ function More({ note, href, label = "See full report" }: { note?: string | false
 function daysAgo(n: number) { return new Date(Date.now() - n * 86_400_000); }
 
 const monthKey = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit" }).slice(0, 7);
-const monthLabel = (k: string) => new Date(`${k}-15T12:00:00Z`).toLocaleDateString("en-CA", { month: "short", year: "2-digit", timeZone: "UTC" });
+const monthLabel = (k: string) => new Date(`${k}-15T12:00:00Z`).toLocaleDateString("en-CA", { month: "short", year: "numeric", timeZone: "UTC" });
 
 export default async function Reports({ searchParams }: PageProps<"/reports">) {
   await requireOwner();

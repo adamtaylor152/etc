@@ -39,7 +39,7 @@ export default async function ImportClients({ searchParams }: PageProps<"/client
               <p className="mt-1 max-w-[70ch] text-sm text-ink-soft">Save your list as a CSV. The first row is column names. A single “Name” column works too; other columns are ignored. Up to {figure(MAX_IMPORT_ROWS)} rows.</p>
               <p className="mb-1.5 mt-3 text-xs font-medium text-ink-soft">Columns we read</p>
               <ul className="flex flex-wrap gap-1.5">{CLIENT_COLUMNS.map((col) => <li key={col} className="rounded-md border border-line bg-tint px-2 py-0.5 text-xs font-medium">{col}</li>)}</ul>
-              <a href="/api/export/clients" className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-md text-sm font-semibold text-blue hover:text-blue-deep"><Download className="size-4" aria-hidden />Download your current list as a template</a>
+              <a href="/api/export/clients" download className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-md text-sm font-semibold text-blue hover:text-blue-deep"><Download className="size-4" aria-hidden />Download your current list as a template</a>
             </section>
             <section className="border-t border-line-soft pt-5">
               <h2 className={heading}><label htmlFor="import-file">2. Choose the CSV file</label></h2>

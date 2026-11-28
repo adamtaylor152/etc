@@ -8,11 +8,11 @@ export const PLAN_MODE: Record<SnowBillingMode, string> = { PER_PUSH: "Per push"
 export function PlanBillingFields(p: { mode?: SnowBillingMode; seasonPriceCents?: number | null; instalments?: number | null; firstDueOn: string; addonsIncluded?: boolean }) {
   return (
     <div className="space-y-3">
-      <Field label="Billing">
+      <Field label="Billing" hint="Per push charges the price above every time we clear. Per storm charges it once, however many pushes. Seasonal is one flat price for the whole season.">
         <select name="mode" defaultValue={p.mode ?? "PER_PUSH"} className={inputCls}>
-          <option value="PER_PUSH">Per push: the price above every time we clear</option>
-          <option value="PER_EVENT">Per storm: the price above once per storm, however many pushes</option>
-          <option value="SEASONAL">Seasonal: one flat price for the whole season</option>
+          <option value="PER_PUSH">Per push</option>
+          <option value="PER_EVENT">Per storm</option>
+          <option value="SEASONAL">Seasonal flat price</option>
         </select>
       </Field>
       <fieldset className="grid gap-3 rounded-lg border border-line p-3 sm:grid-cols-3">

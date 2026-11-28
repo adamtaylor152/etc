@@ -29,9 +29,9 @@ export default async function Collect({ params, searchParams }: PageProps<"/clie
   return (
     <>
       <DetailHeader back={{ href: `/clients/${id}`, label: clientName(c) }} title="Collect payment" sub={<>From {clientName(c)}{owing > 0 && <> · <span className="tabular-nums">{cad(owing)}</span> owing on {sent.length} invoice{sent.length === 1 ? "" : "s"}</>}{drafts > 0 && <>{owing > 0 ? ", plus " : " · "}<span className="tabular-nums">{cad(drafts)}</span> in drafts</>}</>} />
+      <Flash error={sp.error} />
       <form action={collectPayments} className="max-w-3xl">
         <input type="hidden" name="clientId" value={id} />
-        <Flash error={sp.error} />
         <Card className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Method"><select name="method" className={inputCls} defaultValue={c.preferredPayment ?? "ETRANSFER"}><option value="ETRANSFER">e-Transfer</option><option value="CASH">Cash</option><option value="CHEQUE">Cheque</option><option value="CARD">Card (taken elsewhere)</option><option value="OTHER">Other</option></select></Field>

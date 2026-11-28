@@ -23,9 +23,9 @@ export function PageHeader({ title, sub, actions }: { title: ReactNode; sub?: Re
 }
 
 /** A work surface. It rests on a hairline; only things that float (menus, drawers) cast a real shadow. */
-export function Card({ children, className = "", title, actions }: { children: ReactNode; className?: string; title?: ReactNode; actions?: ReactNode }) {
+export function Card({ children, className = "", title, actions, id }: { children: ReactNode; className?: string; title?: ReactNode; actions?: ReactNode; /** A jump link's target. */ id?: string }) {
   return (
-    <section className={`rounded-xl border border-line bg-white p-4 shadow-card sm:p-5 ${className}`}>
+    <section id={id} className={`rounded-xl border border-line bg-white p-4 shadow-card sm:p-5 ${className}`}>
       {(title || actions) && (
         <div className="mb-3 flex items-center justify-between gap-2">
           {title && <h2 className="font-display text-[0.95rem] font-semibold">{title}</h2>}
@@ -48,7 +48,8 @@ const TONES = {
 } as const;
 export type Tone = keyof typeof TONES;
 
-const DOT: Record<Tone, string> = { gray: "bg-ink-faint", blue: "bg-blue", green: "bg-emerald-600", amber: "bg-amber-500", red: "bg-red-600", navy: "bg-sky" };
+/** The dot that goes with a tone: in a badge, and anywhere a status is shown by its dot beside the words. */
+export const DOT: Record<Tone, string> = { gray: "bg-ink-faint", blue: "bg-blue", green: "bg-emerald-600", amber: "bg-amber-500", red: "bg-red-600", navy: "bg-sky" };
 
 /** Status label: coloured dot + text on a tinted surface. Colour is never the only signal; the words say it too. */
 export function Badge({ children, tone = "gray" }: { children: ReactNode; tone?: Tone }) {

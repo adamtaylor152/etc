@@ -129,7 +129,6 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           );
   return (
     <>
-      <Flash error={sp.error} />
       <DetailHeader
         back={{ href: "/invoices", label: "Invoices" }}
         kind={inv.kind === "DEPOSIT" ? "Deposit invoice" : "Invoice"}
@@ -156,6 +155,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           <Menu items={more} />
         </>}
       />
+      <Flash error={sp.error} />
       {sp.refunded && <Notice tone="good">Refund recorded. A refund receipt is on its way to the client.</Notice>}
       {settle > 0 && (
         <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm font-medium text-amber-950">
@@ -202,8 +202,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           </Card>
 
           {canPay && (
-            <div id="record-payment">
-            <Card title="Record a payment">
+            <Card id="record-payment" title="Record a payment">
               <form action={paymentRecord} className="space-y-3">
                 <input type="hidden" name="invoiceId" value={inv.id} /><input type="hidden" name="back" value={here} />
                 <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[9rem_10rem_1fr_auto]">
@@ -220,7 +219,6 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
               </form>
               <p className="mt-3 text-xs text-ink-soft">A receipt is emailed automatically. e-Transfers should mention <span className="font-semibold text-navy">{inv.etransferRef}</span>.</p>
             </Card>
-            </div>
           )}
 
           <Card title="Payments">

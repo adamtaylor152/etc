@@ -1,7 +1,7 @@
 import { requireOwner } from "@/server/auth";
 import type { JobKind } from "@/generated/prisma/client";
 import { ListPage, listHref, pageOf, sortRows } from "@/components/list-page";
-import { JobBadge } from "@/components/status";
+import { JobBadge, JOB_DOT } from "@/components/status";
 import { figure } from "@/components/ui";
 import { addDays, dateOnly, prettyDate, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
@@ -11,10 +11,6 @@ import { JOB_STATUS_LABEL, type JobStatus } from "@/server/status/job";
 export const metadata = { title: "Jobs" };
 const KIND: Record<JobKind, string> = { ONE_OFF: "One-off", RECURRING: "Recurring", SNOW_PLAN: "Every snowfall" };
 const STATUSES: JobStatus[] = ["LATE", "TODAY", "UNSCHEDULED", "UPCOMING", "REQUIRES_INVOICING", "ACTION_REQUIRED", "ON_PLAN", "PAUSED", "ARCHIVED"];
-const DOT: Record<JobStatus, string> = {
-  LATE: "bg-red-600", TODAY: "bg-navy", UNSCHEDULED: "bg-amber-500", UPCOMING: "bg-blue", REQUIRES_INVOICING: "bg-amber-500",
-  ACTION_REQUIRED: "bg-amber-500", ON_PLAN: "bg-emerald-600", PAUSED: "bg-ink-soft/50", ARCHIVED: "bg-ink-soft/50",
-};
 
 export default async function Jobs({ searchParams }: PageProps<"/jobs">) {
   await requireOwner();
@@ -50,7 +46,7 @@ export default async function Jobs({ searchParams }: PageProps<"/jobs">) {
     <ListPage
       title="Jobs" base="/jobs" params={params} at={at} newHref="/jobs/new" newLabel="New job" searchPlaceholder="Search jobs, clients, addresses"
       overview={["LATE", "TODAY", "UNSCHEDULED", "REQUIRES_INVOICING", "ACTION_REQUIRED", "UPCOMING", "ON_PLAN"].map((s) => ({
-        label: JOB_STATUS_LABEL[s as JobStatus], count: count(s as JobStatus), dot: DOT[s as JobStatus], active: status === s,
+        label: JOB_STATUS_LABEL[s as JobStatus], count: count(s as JobStatus), dot: JOB_DOT[s as JobStatus], active: status === s,
         href: listHref("/jobs", params, { status: s, q: undefined }),
       }))}
       metrics={[

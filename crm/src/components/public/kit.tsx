@@ -46,14 +46,15 @@ export function PageTitle({ eyebrow, title, sub, aside }: { eyebrow?: ReactNode;
   );
 }
 
-/** A finished or settled state: a calm tick, what happened, what happens next. */
-export function Done({ title, children, tone = "good" }: { title: ReactNode; children?: ReactNode; tone?: "good" | "info" }) {
+/** A finished or settled state: a calm tick, what happened, what happens next. `page`: it is the whole page, so its title is the h1. */
+export function Done({ title, children, tone = "good", page = false }: { title: ReactNode; children?: ReactNode; tone?: "good" | "info"; page?: boolean }) {
+  const Title = page ? "h1" : "p";
   const good = tone === "good";
   return (
     <section role="status" className={`flex gap-3 rounded-xl border p-4 sm:p-5 ${good ? "border-emerald-200 bg-emerald-50" : "border-line bg-white shadow-card"}`}>
       {good ? <CircleCheck className="mt-0.5 size-6 shrink-0 text-emerald-600" strokeWidth={1.75} aria-hidden /> : <Info className="mt-0.5 size-6 shrink-0 text-ink-soft" strokeWidth={1.75} aria-hidden />}
       <div className="min-w-0 flex-1">
-        <p className={`font-display text-lg font-semibold leading-snug ${good ? "text-emerald-950" : ""}`}>{title}</p>
+        <Title className={`font-display text-lg font-semibold leading-snug ${good ? "text-emerald-950" : ""}`}>{title}</Title>
         {children && <div className={`mt-1 ${good ? "text-emerald-900" : "text-ink-soft"}`}>{children}</div>}
       </div>
     </section>

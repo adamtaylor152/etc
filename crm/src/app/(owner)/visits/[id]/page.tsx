@@ -101,7 +101,6 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
   return (
     <div className="mx-auto max-w-3xl lg:max-w-6xl">
       <Link href={`/jobs/${v.jobId}`} className="-ml-1 mb-2 inline-flex min-h-8 max-sm:min-h-11 items-center gap-0.5 rounded-md pr-2 text-sm font-medium text-ink-soft hover:text-navy"><ChevronLeft className="size-4" aria-hidden />Job #{v.job.number}</Link>
-      <Flash error={sp.error} />
       {/* One column in phone order up to tablet; from lg the site facts sit left and the work (do it, price, people) right. */}
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="rounded-2xl bg-navy p-5 text-white lg:col-span-2 lg:p-6">
@@ -118,6 +117,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
               : <Link href={`/clients/${v.job.clientId}`} className={`${heroBtn} border border-white/35 text-white hover:bg-white/10`}><User className="size-4" aria-hidden />Client</Link>}
           </div>
         </div>
+        {sp.error && <div className="lg:col-span-2 [&>p]:mb-0"><Flash error={sp.error} /></div>}
 
         <div className="flex min-w-0 flex-col gap-5">
         {hasNotes && (

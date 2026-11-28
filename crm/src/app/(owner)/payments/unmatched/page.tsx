@@ -49,10 +49,10 @@ export default async function Unmatched({ searchParams }: PageProps<"/payments/u
   const shown = all ? items : items.slice(0, FIRST);
   return (
     <div className="max-w-4xl">
-      <Flash error={sp.error} />
-      {sp.applied && <Notice tone="good">Applied. Receipts are on their way.</Notice>}
       <PageHeader title="Payments to match" sub="e-Transfers we couldn't tie to an invoice automatically. Match each one to its invoice, split it across invoices, or dismiss it."
         actions={<ButtonLink href="/payments">All payments</ButtonLink>} />
+      <Flash error={sp.error} />
+      {sp.applied && <Notice tone="good">Applied. Receipts are on their way.</Notice>}
       {items.length ? (
         <InvoiceChoices all={open.map(option)}>
         <div className="space-y-5">
@@ -62,8 +62,8 @@ export default async function Unmatched({ searchParams }: PageProps<"/payments/u
             const sugg = suggestInvoices(u, open);
             const first = sugg[0]?.invoice;
             return (
-              <Card key={u.id} className="scroll-mt-20">
-                <div id={`u-${u.id}`} className="flex scroll-mt-20 flex-wrap items-start justify-between gap-x-6 gap-y-2">
+              <Card key={u.id} id={`u-${u.id}`}>
+                <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
                   <div className="min-w-0">
                     <h2 className="font-display text-[0.95rem] font-semibold">{u.sender ?? "Unknown sender"}</h2>
                     <p className="text-sm tabular-nums text-ink-soft">Received {prettyDateTime(u.receivedAt)}{u.providerRef && ` · Interac ${u.providerRef}`}</p>
@@ -118,7 +118,7 @@ export default async function Unmatched({ searchParams }: PageProps<"/payments/u
                       <div className="space-y-2">
                         {[0, 1, 2].map((i) => (
                           <div key={i} className="grid grid-cols-[1fr_7rem] gap-2">
-                            <InvoiceSelect name={`alloc_${i}_invoice`} label={`Invoice ${i + 1}`} placeholder={i === 0 ? "Choose an invoice…" : "Split: another invoice (optional)"}
+                            <InvoiceSelect name={`alloc_${i}_invoice`} label={`Invoice ${i + 1}`} placeholder={i === 0 ? "Choose an invoice…" : "Split (optional)"}
                               value={i === 0 ? first?.id ?? "" : ""} suggested={sugg.map((s) => option(s.invoice))} />
                             <input name={`alloc_${i}_amount`} type="number" step="0.01" min="0" inputMode="decimal" aria-label={`Amount for invoice ${i + 1}`} placeholder="0.00"
                               defaultValue={i === 0 && first ? (Math.min(remaining, first.balanceCents) / 100).toFixed(2) : ""} className={`${inputCls} text-right tabular-nums`} />

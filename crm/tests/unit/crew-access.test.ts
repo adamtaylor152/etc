@@ -148,6 +148,7 @@ describe("owner guard coverage", () => {
       "src/app/(crew)/layout.tsx", "src/app/(crew)/run/page.tsx",
       "src/app/(crew)/stop/[id]/actions.ts", "src/app/(crew)/stop/[id]/page.tsx", // checklist and signature for a visit on the caller's own route (visitScope)
       "src/app/(crew)/time/actions.ts", "src/app/(crew)/time/page.tsx", // clock in/out and the caller's own week; every query is scoped to user.id
+      "src/app/[...missing]/not-found.tsx", // the 404 only: picks the frame to show it in, reads nothing
       "src/app/api/app/clock/route.ts", "src/app/api/app/location/route.ts", "src/app/api/app/me/route.ts", // the phone app: only ever the caller's own
       "src/app/api/app/push/route.ts", "src/app/api/app/signout/route.ts", "src/app/api/app/stop/[id]/route.ts", "src/app/api/app/time/route.ts",
       "src/app/api/push/route.ts", // notifications on/off for the caller's own device

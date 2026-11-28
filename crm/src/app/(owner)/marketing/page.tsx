@@ -109,16 +109,17 @@ export default async function Marketing({ searchParams }: PageProps<"/marketing"
           ) : <Empty>No new clients in the last 90 days.</Empty>}
         </Card>
 
-        <Card title="Reviews, referrals and notices" className="lg:col-span-2">
-          <form id="settings" action={saveMarketingSettings} className="scroll-mt-32">
+        <Card id="settings" title="Reviews, referrals and notices" className="lg:col-span-2">
+          <form action={saveMarketingSettings}>
             <div className="grid gap-x-10 gap-y-6 lg:grid-cols-2 [&>*]:min-w-0">
               <div>
                 <H3>Review requests</H3>
                 <SwitchRow name="reviewRequests" defaultChecked={s.reviewRequests} label="Send review requests" description="By text if they get texts, otherwise email.">
                   {!biz.googleReviewUrl && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 font-medium text-amber-950">Add your Google review link in <Link href="/settings#business" className="underline">Settings</Link> first.</p>}
                   <InlineField>Send <input name="reviewDelayHours" type="number" min={1} max={240} defaultValue={s.reviewDelayHours} className={numCls} /> hours after a visit is done</InlineField>
-                  <InlineField>Ask <select name="reviewTrigger" defaultValue={s.reviewTrigger} className={`${inlineCls} max-w-full`}><option value="first">after the first job of the season (once per 6 months)</option><option value="every">after every job, but at most once per…</option></select>
-                    <input name="reviewCapMonths" type="number" min={1} max={36} defaultValue={s.reviewCapMonths} aria-label="Months between asks" className={numCls} /> months <span className="text-ink-soft">(the number is for “every job”)</span></InlineField>
+                  <InlineField>Ask after the <select name="reviewTrigger" defaultValue={s.reviewTrigger} aria-label="Ask after which job" className={inlineCls}><option value="first">first job of a season</option><option value="every">end of every job</option></select></InlineField>
+                  <InlineField>Every job: at most once per <input name="reviewCapMonths" type="number" min={1} max={36} defaultValue={s.reviewCapMonths} aria-label="Months between asks" className={numCls} /> months</InlineField>
+                  <p className="max-w-[70ch] text-xs text-ink-soft">The months only count for “every job”. First job of a season asks once per 6 months.</p>
                   <InlineField>Never ask a client who rated us in the last <input name="reviewRatedMonths" type="number" min={1} max={60} defaultValue={s.reviewRatedMonths} className={numCls} /> months</InlineField>
                 </SwitchRow>
                 <SwitchRow name="reviewFollowUp" defaultChecked={s.reviewFollowUp} label="Remind once" description="One reminder if they haven’t rated.">
@@ -126,8 +127,8 @@ export default async function Marketing({ searchParams }: PageProps<"/marketing"
                 </SwitchRow>
                 <div className="mt-5 space-y-2">
                   <H3>Referrals</H3>
-                  <InlineField>Referrer gets $<input name="referralReward" type="number" min={0} step="1" defaultValue={s.referralRewardCents / 100} className={numCls} /> credit when the new client&apos;s first invoice is paid</InlineField>
-                  <InlineField>New client gets $<input name="referralDiscount" type="number" min={0} step="1" defaultValue={s.referralDiscountCents / 100} className={numCls} /> off their first invoice</InlineField>
+                  <InlineField>Referrer gets $<input name="referralReward" type="number" min={0} step="1" defaultValue={s.referralRewardCents / 100} className={`${numCls} ml-1`} /> credit when the new client&apos;s first invoice is paid</InlineField>
+                  <InlineField>New client gets $<input name="referralDiscount" type="number" min={0} step="1" defaultValue={s.referralDiscountCents / 100} className={`${numCls} ml-1`} /> off their first invoice</InlineField>
                 </div>
               </div>
               <div>
