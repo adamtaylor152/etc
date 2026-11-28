@@ -180,6 +180,7 @@ const ROUTES: Record<string, "owner" | "crew" | "public" | "owner-or-signed"> = 
   "app/owner/schedule": "owner", "app/owner/visits/[id]": "owner", "app/owner/quotes": "owner", "app/owner/quotes/[id]": "owner", "app/owner/snow": "owner",
   "app/owner/jobs": "owner", "app/owner/jobs/[id]": "owner",
   "app/owner/messages": "owner", "app/owner/messages/[id]": "owner", "app/owner/reports": "owner",
+  "app/owner/settings": "owner", "app/owner/marketing": "owner", "app/owner/marketing/[id]": "owner",
   "app/owner/timesheets": "owner", "app/owner/timesheets/[id]": "owner", "app/owner/expenses": "owner", "app/owner/expenses/[id]": "owner",
 };
 /** What a public route checks instead of a session. A route listed without one is open to anyone, on purpose. */

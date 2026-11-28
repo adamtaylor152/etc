@@ -96,3 +96,27 @@ export const SETTING_LABELS: Record<ToggleKey, [string, string]> = {
   smsUpdates: ["Text updates", "Texts “on the way”, “all done” (with photos link) and storm days to clients who said yes to texts. Needs Telnyx keys."],
   autoPay: ["Saved cards & auto-pay", "Clients can save a card on their page and choose to have invoices charged to it automatically. A failed charge emails them and is retried after 3 and 7 days. Needs Stripe keys."],
 };
+
+// The automation switches, grouped by what they affect (Settings → Automations, on the web and in the phone app).
+const AUTOMATION_GROUPS: { title: string; keys: ToggleKey[] }[] = [
+  { title: "Visits", keys: ["visitReminders", "reminderMorningOf", "clientReschedule", "onMyWayEmail", "visitDoneEmail", "smsUpdates", "skipNotice", "stormHeadsUp"] },
+  { title: "Quotes", keys: ["quoteFollowUp", "quoteFollowUp2"] },
+  { title: "Invoices & payments", keys: ["autoSendVisitInvoices", "allowPartialPayments", "tipsEnabled", "autoPay", "lateFee"] },
+  { title: "Reviews & marketing", keys: ["reviewRequests", "reviewFollowUp", "missedCallText"] },
+  { title: "You and the team", keys: ["snowAlert", "dailyDigest", "assignmentAlerts"] },
+];
+/** The groups to show. A switch that isn't in a group still shows, under "Other". */
+export function automationGroups(): { title: string; keys: ToggleKey[] }[] {
+  const grouped = new Set(AUTOMATION_GROUPS.flatMap((g) => g.keys));
+  const rest = (Object.keys(SETTING_LABELS) as ToggleKey[]).filter((k) => !grouped.has(k));
+  return [...AUTOMATION_GROUPS.map((g) => ({ ...g, keys: g.keys.filter((k) => k in SETTING_LABELS) })), ...(rest.length ? [{ title: "Other", keys: rest }] : [])];
+}
+/**
+ * A switch's description as shown. The stored descriptions end by naming what a switch depends on; that becomes a
+ * plain note, and only while it is actually missing.
+ */
+export function settingDescription(text: string, set: { texting: boolean; cards: boolean }) {
+  const needsTexting = text.includes("Needs Telnyx keys."), needsCards = text.includes("Needs Stripe keys.");
+  const plain = text.replace(/\s*Needs (Telnyx|Stripe) keys\./g, "");
+  return `${plain}${needsTexting && !set.texting ? " Texting isn't set up." : ""}${needsCards && !set.cards ? " Card payments aren't set up." : ""}`;
+}
