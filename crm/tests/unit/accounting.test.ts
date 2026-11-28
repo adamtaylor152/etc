@@ -87,7 +87,7 @@ describe("import mapping: two lines, a discount, GST and a partial payment", () 
     expect(xeroInvoiceRows(dep, tax)).toHaveLength(1); // Xero takes the job invoice's negative "Less deposit" line instead
   });
 
-  it("QuickBooks: a referral or overpayment credit comes off the line amounts (no receivable left open); a deposit used stays in the memo", () => {
+  it("QuickBooks: a referral credit comes off the line amounts (no receivable left open); a deposit used stays in the memo", () => {
     const withCredits = { ...inv, discountCents: 0, taxCents: 650, lines: [...inv.lines,
       { name: "Less deposit (invoice #1040)", description: null, quantity: 1, unitPriceCents: -2000, totalCents: -2000, serviceDate: null },
       { name: "Referral reward for Sam Lee", description: null, quantity: 1, unitPriceCents: -2500, totalCents: -2500, serviceDate: null }] };
@@ -96,6 +96,17 @@ describe("import mapping: two lines, a discount, GST and a partial payment", () 
     expect([amount("Item amount"), amount("Item tax amount")]).toEqual([13000 - 2500, 650]); // + $6.50 GST, less the $20 deposit paid = what the invoice asks
     expect(q[0][QBO_INVOICE_COLUMNS.indexOf("Memo")]).toBe("Fall cleanup. Less deposit (invoice #1040): $20.00 paid as a deposit; apply that payment to this invoice. Referral reward for Sam Lee: $25.00 taken off the lines");
     expect(q.every((r) => !r[QBO_INVOICE_COLUMNS.indexOf("Item amount")].startsWith("-"))).toBe(true);
+  });
+
+  it("QuickBooks: an overpayment credit is money already paid, so it stays in the memo and the sale keeps its amount", () => {
+    const withCredit = { ...inv, discountCents: 0, taxCents: 650, lines: [...inv.lines,
+      { name: "Credit from overpayment on invoice #1039", description: null, quantity: 1, unitPriceCents: -2500, totalCents: -2500, serviceDate: null }] };
+    const q = quickbooksInvoiceRows(withCredit, tax);
+    expect(q.reduce((n, r) => n + Math.round(Number(r[QBO_INVOICE_COLUMNS.indexOf("Item amount")]) * 100), 0)).toBe(13000);
+    expect(q[0][QBO_INVOICE_COLUMNS.indexOf("Memo")]).toBe("Fall cleanup. Credit from overpayment on invoice #1039: $25.00 already paid; apply that payment to this invoice");
+    const bank = [{ date: "2026-10-05", cents: 5000, extraCents: 2500, client: "Jane Doe", invoice: 1039, what: "Payment (e-Transfer) from" }];
+    expect(csvRows(quickbooksBankRows(bank)).slice(1)[0].slice(1)).toEqual(["Payment (e-Transfer) from Jane Doe invoice 1039", "75.00"]);
+    expect(csvRows(xeroBankRows(bank)).slice(1)[0][1]).toBe("50.00"); // Xero takes the credit as the later invoice's negative line instead
   });
 
   it("QuickBooks: a deposit payment's bank line names the job invoice it went toward", () => {
