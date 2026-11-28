@@ -106,7 +106,16 @@ describe("import mapping: two lines, a discount, GST and a partial payment", () 
     expect(q[0][QBO_INVOICE_COLUMNS.indexOf("Memo")]).toBe("Fall cleanup. Credit from overpayment on invoice #1039: $25.00 already paid; apply that payment to this invoice");
     const bank = [{ date: "2026-10-05", cents: 5000, extraCents: 2500, client: "Jane Doe", invoice: 1039, what: "Payment (e-Transfer) from" }];
     expect(csvRows(quickbooksBankRows(bank)).slice(1)[0].slice(1)).toEqual(["Payment (e-Transfer) from Jane Doe invoice 1039", "75.00"]);
-    expect(csvRows(xeroBankRows(bank)).slice(1)[0][1]).toBe("50.00"); // Xero takes the credit as the later invoice's negative line instead
+    expect(csvRows(xeroBankRows(bank)).slice(1)[0][1]).toBe("75.00"); // Xero too: all the money that came in
+  });
+
+  it("Xero: an overpayment credit is money already paid, so it is not a negative sales line; the reference names it", () => {
+    const withCredit = { ...inv, discountCents: 0, taxCents: 650, lines: [...inv.lines,
+      { name: "Credit from overpayment on invoice #1039", description: null, quantity: 1, unitPriceCents: -2500, totalCents: -2500, serviceDate: null }] };
+    const x = xeroInvoiceRows(withCredit, tax);
+    expect(x.map((r) => r[XERO_INVOICE_COLUMNS.indexOf("*Description")])).not.toContain("Credit from overpayment on invoice #1039");
+    expect(x.reduce((n, r) => n + Math.round(Number(r[XERO_INVOICE_COLUMNS.indexOf("*UnitAmount")]) * 100) * Number(r[XERO_INVOICE_COLUMNS.indexOf("*Quantity")]), 0)).toBe(13000); // the sale keeps its amount
+    expect(x[0][XERO_INVOICE_COLUMNS.indexOf("Reference")]).toBe("Fall cleanup. Credit from overpayment on invoice #1039: $25.00 already paid; apply that payment to this invoice");
   });
 
   it("QuickBooks: a deposit payment's bank line names the job invoice it went toward", () => {
