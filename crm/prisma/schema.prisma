@@ -1165,6 +1165,8 @@ model TextMessage {
   readAt      DateTime?
   type        String    @default("SMS") // SMS | MMS | RCS (as the carrier reported it)
   media       Attachment[]
+  assistantAt  DateTime? // inbound: handed to the text assistant (ops/text-assistant.ts)
+  conversationId String? // Telnyx's conversation
   mediaPending Json? // inbound MMS files not downloaded yet: [{url, contentType, attempts}]
   createdAt   DateTime  @default(now())
 
@@ -1204,15 +1206,23 @@ model CallLog {
   direction   TextDirection
   from        String
   to          String
-  status      String        @default("answered") // answered | missed | voicemail | no_answer
+  status      String        @default("answered") // answered | missed | voicemail | no_answer | assistant (the phone AI took it)
   startedAt   DateTime      @default(now())
   durationSec Int?
   notes       String?
   loggedById  String?
   providerId  String?       @unique
+  // Calls the phone assistant took (ops/call-summary.ts)
+  assistantCallId String? // Telnyx's CallSidLegacy: the call_control_id the assistant knows the call by
+  conversationId String?    @unique // Telnyx's conversation
+  summary        String?
+  needsFollowUp  Boolean    @default(false)
+  transcriptTriedAt DateTime? // last fetch attempt, so retries take turns
+  transcript     Json? // [{ role: "caller" | "assistant", text, at }]
   createdAt   DateTime      @default(now())
 
   @@index([businessId, clientId, startedAt])
+  @@index([assistantCallId])
 }
 
 model VisitAssignee {

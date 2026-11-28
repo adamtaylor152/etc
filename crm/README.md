@@ -101,6 +101,7 @@ GOOGLE_GEOCODING_KEY=... pnpm import:legacy bookings.json
 | `TELNYX_FROM` | The business number in E.164: `+14036568200` |
 | `TELNYX_PUBLIC_KEY` | Telnyx portal → Account → Public key (verifies inbound webhooks) |
 | `TELNYX_MESSAGING_PROFILE_ID` | Optional: the messaging profile the number belongs to |
+| `TELNYX_ASSISTANT_ID`, `VOICE_FORWARD_TO`, `VOICE_RING_SECONDS` | Phone assistant: ring this cell, then the AI answers. Unset = off. See [docs/voice-assistant.md](docs/voice-assistant.md) |
 | `INTERAC_INBOUND_SECRET` | Needed for e-Transfer auto-match and bounce reports: 32+ random chars, the same value as the Cloudflare Email Worker's secret (below). Unset = both inbound routes answer 404 |
 | `WEATHER_USER_AGENT` | Sent to MET Norway, e.g. `etc-crm/1.0 help@etccrew.ca` |
 | `GOOGLE_GEOCODING_KEY` | Optional: only for `import:legacy` |
@@ -167,6 +168,10 @@ What texting does:
 - **Messages page:** two-way texts with clients. Replies show up in the conversation, and owners get an email for each new text (at most one every 15 minutes per conversation).
 - **Automatic texts:** "on the way", "all done" with a photo link, and storm day, sent only to clients who opted in.
 - **Opt-out:** a client who texts STOP gets no texts at all until they text START.
+
+### Phone assistant (Telnyx AI)
+
+Unanswered calls go to an AI that books, reschedules, gives storm progress, texts pay and photo links, and leaves call-back tasks (and can answer texts). Setup, tools and prompt: [docs/voice-assistant.md](docs/voice-assistant.md).
 
 ### Notifications (web push)
 

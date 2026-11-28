@@ -50,6 +50,12 @@ export function cdrToCall(r: Cdr, ours: string) {
 /** Did this number's latest STOP/START say STOP? Inbound text bodies, newest first. Pure, unit-tested. */
 export const textedStop = (inboundNewestFirst: string[]) => inboundNewestFirst.map(keyword).find((k) => k === "STOP" || k === "START") === "STOP";
 
+/** May this number not be texted? Its client opted out, or (client or not) its last STOP/START was STOP. */
+export async function textStopped(businessId: string, number: string, client: { smsOptOutAt: Date | null } | null | undefined) {
+  if (client?.smsOptOutAt) return true;
+  return textedStop((await db.textMessage.findMany({ where: { businessId, direction: "IN", from: number }, orderBy: { createdAt: "desc" }, take: 100, select: { body: true } })).map((t) => t.body));
+}
+
 /**
  * What a newly logged call earns: a call-back task, and a "sorry we missed you" text at `textAt` (inside the allowed
  * hours: a call missed at night is answered when the window opens). Only inbound calls nobody picked up, from a real
@@ -66,7 +72,7 @@ export function missedCallPlan(
 }
 
 /** After a sync: text back and make a task for each missed call just logged (Settings: off by default). */
-async function followUpMissed(businessId: string, calls: { direction: "IN" | "OUT"; status: string; from: string; startedAt: Date; clientId: string | null }[]) {
+export async function followUpMissed(businessId: string, calls: { direction: "IN" | "OUT"; status: string; from: string; startedAt: Date; clientId: string | null }[]) {
   const s = await getSettings(db, businessId);
   if (!s.missedCallText || !calls.length) return;
   const staff = new Set((await db.user.findMany({ where: { businessId }, select: { phone: true } })).map((u) => toE164(u.phone)));
@@ -79,24 +85,32 @@ async function followUpMissed(businessId: string, calls: { direction: "IN" | "OU
       db.textMessage.count({ where: { businessId, createdAt: since, ...them } }),
     ]);
     const plan = missedCallPlan(c, { stopped: !!client?.smsOptOutAt || textedStop(inbound.map((t) => t.body)), contactedSince: calledSince + textedSince > 0, staff: staff.has(c.from) }, { from: s.missedCallFromHour, to: s.missedCallToHour });
-    // They called us, so this answers their call rather than markets to them: it doesn't need the "text me" opt-in, only no STOP.
-    // The key is the number and the day it goes out: one text per number per day however often they call.
-    const text = plan.textAt && await enqueueSms(db, {
-      businessId, template: "sms.missed_call", client: { id: client?.id ?? null, phone: c.from, smsOptIn: true, smsOptOutAt: client?.smsOptOutAt }, props: {},
-      dedupeKey: `missed-call:${c.from}:${todayLocal(plan.textAt)}`, sendAfter: plan.textAt,
+    if (!plan.textAt && !plan.task) continue;
+    // The text and the task go in together: a failure leaves neither, so a retried callback redoes both (once the text
+    // is sent it counts as contact, so a retry after success adds nothing). The lock is per number: retries arriving at
+    // once take turns, so the "one open task per caller per day" check sees the other's task.
+    await db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`missed-call:${businessId}:${c.from}`}))`;
+      // They called us, so this answers their call rather than markets to them: it doesn't need the "text me" opt-in, only no STOP.
+      // The key is the number and the day it goes out: one text per number per day however often they call.
+      const text = plan.textAt && await enqueueSms(tx, {
+        businessId, template: "sms.missed_call", client: { id: client?.id ?? null, phone: c.from, smsOptIn: true, smsOptOutAt: client?.smsOptOutAt }, props: {},
+        dedupeKey: `missed-call:${c.from}:${todayLocal(plan.textAt)}`, sendAfter: plan.textAt,
+      });
+      if (!plan.task) return;
+      const date = toDbDate(todayLocal()), title = `Call back ${client ? clientName(client) : c.from}`;
+      if (await tx.task.count({ where: { businessId, title, date, completedAt: null } })) return; // one open task per caller per day
+      const at = c.startedAt.toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" });
+      await tx.task.create({ data: { businessId, title, date, clientId: client?.id, instructions: `Missed call from ${c.from} at ${at}.${text ? " A “sorry we missed you” text is going to them." : ""}` } });
     });
-    if (!plan.task) continue;
-    const date = toDbDate(todayLocal()), title = `Call back ${client ? clientName(client) : c.from}`;
-    if (await db.task.count({ where: { businessId, title, date, completedAt: null } })) continue; // one open task per caller per day
-    const at = c.startedAt.toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" });
-    await db.task.create({ data: { businessId, title, date, clientId: client?.id, instructions: `Missed call from ${c.from} at ${at}.${text ? " A “sorry we missed you” text is going to them." : ""}` } });
   }
   kickOutbox();
 }
 
 /** Tick (every few minutes): pull recent Telnyx call records and log new ones. Quietly does nothing if Telnyx isn't set up. */
 export async function syncTelnyxCalls(businessId: string) {
-  if (!smsEnabled() || process.env.TELNYX_CALL_SYNC === "off") return 0;
+  // With the phone assistant on, calls come in through TeXML and /api/telnyx/voice/after logs each one (and texts back).
+  if (!smsEnabled() || process.env.TELNYX_CALL_SYNC === "off" || process.env.TELNYX_ASSISTANT_ID) return 0;
   const ours = smsFrom();
   // "Forward Only" calls are recorded as sip-trunking legs; filter to calls to our number (the Telnyx account also has other numbers).
   const res = await fetch(`https://api.telnyx.com/v2/detail_records?filter[record_type]=sip-trunking&filter[date_range]=last_2_days&filter[cld]=${encodeURIComponent(ours)}&page[size]=100`, {

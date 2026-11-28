@@ -48,7 +48,7 @@ const HREF: Partial<Record<FeedItem["object"], (id: string) => string>> = {
   request: (id) => `/requests/${id}`, quote: (id) => `/quotes/${id}`, job: (id) => `/jobs/${id}`, visit: (id) => `/visits/${id}`,
   invoice: (id) => `/invoices/${id}`, client: (id) => `/clients/${id}`, storm: (id) => `/snow/${id}`,
 };
-const CALL_STATUS: Record<string, string> = { answered: "", missed: "Missed", voicemail: "Voicemail", no_answer: "No answer" };
+const CALL_STATUS: Record<string, string> = { answered: "", missed: "Missed", voicemail: "Voicemail", no_answer: "No answer", assistant: "Assistant" };
 const mins = (s: number | null) => (s == null ? "" : s < 60 ? `${s}s` : `${Math.round(s / 60)} min`);
 
 export type FeedScope = { businessId: string; clientId?: string; jobId?: string; quoteId?: string; invoiceId?: string; requestId?: string };
@@ -78,7 +78,7 @@ export async function activityFeed(scope: FeedScope, opts: { types?: readonly Fe
         })
       : [],
     want("text") && !record ? db.textMessage.findMany({ where: { businessId: b, createdAt: at, ...(scope.clientId ? { clientId: scope.clientId } : {}) }, include: { media: { where: { mediaType: "IMAGE", deletedAt: null }, select: { id: true } }, client: withClient }, orderBy: { createdAt: "desc" }, take: limit }) : [],
-    want("call") && !record ? db.callLog.findMany({ where: { businessId: b, startedAt: at, ...(scope.clientId ? { clientId: scope.clientId } : {}) }, include: { client: withClient }, orderBy: { startedAt: "desc" }, take: limit }) : [],
+    want("call") && !record ? db.callLog.findMany({ where: { businessId: b, startedAt: at, ...(scope.clientId ? { clientId: scope.clientId } : {}) }, omit: { transcript: true }, include: { client: withClient }, orderBy: { startedAt: "desc" }, take: limit }) : [],
     want("note") ? db.note.findMany({
       where: { businessId: b, createdAt: at, ...(scope.clientId ? { clientId: scope.clientId } : {}), ...(record ? { [`${record}Id`]: recordId } : {}) },
       include: { attachments: { where: { deletedAt: null, mediaType: "IMAGE" }, select: { id: true } }, client: withClient }, orderBy: { createdAt: "desc" }, take: limit,
@@ -127,8 +127,8 @@ export async function activityFeed(scope: FeedScope, opts: { types?: readonly Fe
     calls.map((c): FeedItem => ({
       id: c.id, type: "call", object: "call", at: c.startedAt, direction: c.direction,
       title: `${CALL_STATUS[c.status] ? `${CALL_STATUS[c.status]} call` : c.direction === "IN" ? "Incoming call" : "Outgoing call"}${c.durationSec ? ` · ${mins(c.durationSec)}` : ""}`,
-      detail: c.notes ?? undefined, client: who(c.clientId, "client" in c ? c.client : null), tone: c.status === "missed" ? "red" : undefined,
-      href: c.clientId ? `/clients/${c.clientId}?tab=activity` : undefined,
+      detail: [c.needsFollowUp ? "Needs follow-up" : "", c.summary, c.notes].filter(Boolean).join(" · ") || undefined, client: who(c.clientId, "client" in c ? c.client : null), tone: c.status === "missed" ? "red" : undefined,
+      href: c.conversationId ? `/calls/${c.id}` : c.clientId ? `/clients/${c.clientId}?tab=activity` : undefined,
     })),
     notes.map((n): FeedItem => ({
       id: n.id, type: "note", object: "note", at: n.createdAt, title: n.pinned ? "Pinned note" : "Note", detail: n.body, photos: n.attachments.map((a) => a.id),

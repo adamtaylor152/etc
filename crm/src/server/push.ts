@@ -2,6 +2,7 @@
 // the bell in the crew header), and on every phone signed in to the etc. app (Expo push, no keys needed). A push is an outbox row like a text (template "push.*", `to` = the person's email for
 // the log, entityId = their user id), so it is durable and retried with the rest. Off, with the control hidden, unless
 // VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT are all set.
+import { queueOnce } from "./email/queue";
 import webpush from "web-push";
 import type { EmailMessage, Prisma } from "@/generated/prisma/client";
 import { clientName } from "./queries";
@@ -54,7 +55,7 @@ async function queue(tx: Db, m: { businessId: string; user: { id: string; email:
     priority: m.priority, dedupeKey: m.dedupeKey, entityType: "User", entityId: m.user.id, nextAttemptAt: m.sendAfter ?? new Date(),
   };
   if (!m.dedupeKey) return tx.emailMessage.create({ data });
-  return tx.emailMessage.upsert({ where: { businessId_dedupeKey: { businessId: m.businessId, dedupeKey: m.dedupeKey } }, create: data, update: {} });
+  return queueOnce(tx, { ...data, dedupeKey: m.dedupeKey });
 }
 
 /**
