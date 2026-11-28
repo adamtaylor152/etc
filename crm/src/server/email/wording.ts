@@ -4,8 +4,10 @@ import type { TemplateName } from "./templates";
 
 const VAR = /\{\{\s*([a-z_]+)\s*\}\}/g;
 
-/** Put values into {{variables}}. One pass (a value is never read as a variable); a variable we don't have becomes nothing. */
-export const fill = (text: string, vars: Record<string, string>) => text.replace(VAR, (_, k: string) => vars[k] ?? "");
+/** Put values into {{variables}}. One pass (a value is never read as a variable); a variable we don't have becomes nothing.
+ *  A value that ends in a full stop ("9:00–9:30 a.m.") swallows the one the wording puts after it, so it never reads "a.m.." */
+export const fill = (text: string, vars: Record<string, string>) =>
+  text.replace(new RegExp(`${VAR.source}(\\.?)`, "g"), (_, k: string, dot: string) => { const v = vars[k] ?? ""; return v + (dot && !v.endsWith(".") ? dot : ""); });
 
 /** Variables used in `text` that this message can't supply (they would send as nothing). */
 export const unknownVars = (text: string, allowed: readonly string[]) => [...new Set([...text.matchAll(VAR)].map((m) => m[1]))].filter((k) => !allowed.includes(k));

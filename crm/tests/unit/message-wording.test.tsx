@@ -12,6 +12,14 @@ import { SettingsSchema } from "@/server/settings";
 const withMail = (k: EmailKey, mail: Mail) => mailStore.run(mail, () => render(samples()[k].el));
 const emails = Object.keys(EMAIL_META) as EmailKey[];
 
+describe("fill", () => {
+  it("never doubles a full stop after a value that ends in one", () => {
+    expect(fill("on the way{{arrival}}. No need to be home.", { arrival: ", arriving around 9:00–9:30 a.m." })).toBe("on the way, arriving around 9:00–9:30 a.m. No need to be home.");
+    expect(fill("on the way{{arrival}}. No need to be home.", { arrival: "" })).toBe("on the way. No need to be home.");
+    expect(fill("Hi {{first_name}}.", { first_name: "Sam" })).toBe("Hi Sam.");
+  });
+});
+
 describe("variables", () => {
   it("fills known ones, drops unknown ones, and never reads a value as a variable", () => {
     expect(fill("Hi {{first_name}}, {{ balance }} is due{{nope}}.", { first_name: "Sam", balance: "$45" })).toBe("Hi Sam, $45 is due.");
