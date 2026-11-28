@@ -6,10 +6,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bell, BellOff, ChevronDown, LogOut, Menu, MessageSquare, Plus, Settings, X } from "lucide-react";
 import { usePush } from "@/components/sw-register";
 import { figure } from "@/components/ui";
-import { CREATE, NAV } from "./nav";
+import { CREATE, NAV, isActive } from "./nav";
 import { GlobalSearch } from "./global-search";
-
-const isActive = (path: string, href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(href + "/"));
 
 /** Closes on outside click / Escape. */
 function usePopover() {
@@ -123,6 +121,17 @@ export function AppShell({ children, counts, email, signOut, pushKey }: { childr
   const path = usePathname();
   // Ask the service worker to keep a copy of each page opened here, to show with no signal (public/sw.js "message").
   useEffect(() => { navigator.serviceWorker?.controller?.postMessage({ saveCopy: location.pathname + location.search }); }, [path]);
+  // The browser brings into view the first line of a focused text area, and the 1px input behind a switch or a file
+  // button; the rest of what you see could sit under a bar. This shows the whole box.
+  useEffect(() => {
+    const show = (e: FocusEvent) => {
+      const t = e.target;
+      if (t instanceof HTMLTextAreaElement) t.scrollIntoView({ block: "nearest" });
+      else if (t instanceof HTMLInputElement && t.offsetWidth <= 2) t.closest("label")?.scrollIntoView({ block: "nearest" });
+    };
+    document.addEventListener("focusin", show);
+    return () => document.removeEventListener("focusin", show);
+  }, []);
   const open = drawer === path;
   const menu = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (open && !menu.current?.open) menu.current?.showModal(); }, [open]);

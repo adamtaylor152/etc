@@ -5,12 +5,13 @@ import { ButtonLink, Empty, PageHeader, figure } from "@/components/ui";
 import { requireOwner } from "@/server/auth";
 import { db } from "@/server/db";
 import { cad } from "@/server/money";
+import { QUOTE_DOT, REQUEST_DOT } from "@/components/status";
 import { clientName } from "@/server/queries";
 import { age, quoteStage, requestStage, STAGES, type Stage } from "@/server/status/pipeline";
 
 export const metadata = { title: "Pipeline" };
 // A dot beside each column name: the same semantic colours as status badges (the name carries the meaning).
-const DOT: Record<Stage, string> = { new: "bg-blue", assessment: "bg-blue", quoting: "bg-ink-faint", sent: "bg-amber-500", changes: "bg-red-600", won: "bg-emerald-600", lost: "bg-ink-faint" };
+const DOT: Record<Stage, string> = { new: REQUEST_DOT.NEW, assessment: REQUEST_DOT.ASSESSMENT_SCHEDULED, quoting: QUOTE_DOT.DRAFT, sent: QUOTE_DOT.AWAITING_RESPONSE, changes: QUOTE_DOT.CHANGES_REQUESTED, won: QUOTE_DOT.APPROVED, lost: QUOTE_DOT.ARCHIVED };
 const CLOSED: Stage[] = ["won", "lost"];
 const CAP = 15; // cards shown per column before "Show all"
 type Card = { key: string; href: string; kind: string; title: string; client: string; cents: number | null; since: Date; note?: string | null };

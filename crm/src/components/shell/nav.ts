@@ -4,6 +4,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+/** Whether a menu entry is for the page at `path` (or one under it). */
+export const isActive = (path: string, href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(href + "/"));
+
 export type NavItem = { href: string; label: string; icon: LucideIcon; badge?: "unread" | "toMatch"; children?: { href: string; label: string; badge?: "toMatch" }[] };
 
 export const NAV: NavItem[][] = [

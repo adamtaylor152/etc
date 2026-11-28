@@ -6,10 +6,10 @@ export function RecurringBillingFields({ method, when = "MONTHLY", invoiceDay, l
   return (
     <div className="grid gap-3 sm:grid-cols-3">
       {!lockMethod && (
-        <Field label="Billing">
+        <Field label="Billing" hint="Per visit: each visit done adds the line items. Monthly price: their total, however many visits.">
           <select name="billing" defaultValue={method ?? "PER_VISIT"} className={inputCls}>
-            <option value="PER_VISIT">Per visit (each visit done adds the line items)</option>
-            <option value="FIXED_PRICE">Fixed price per month (the line items&apos; total, however many visits)</option>
+            <option value="PER_VISIT">Per visit</option>
+            <option value="FIXED_PRICE">Monthly price</option>
           </select>
         </Field>
       )}

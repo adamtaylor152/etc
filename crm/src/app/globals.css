@@ -38,6 +38,21 @@
 
 html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
 
+/*
+  What sticks to the edges (the top bar, the phone's bottom bar, a sticky save bar) never covers what the browser scrolls
+  to: a field with focus, a field a save was refused on, the target of a jump link. One place, so a page needs no scroll
+  margins of its own. A control that lives in such a bar is already in view, so it takes the padding back.
+*/
+html:has(header.sticky) { scroll-padding-top: 4.5rem; }
+header.sticky :where(a, button, input) { scroll-margin-top: -4.5rem; }
+html:has(.sticky[class*="bottom-"]) { scroll-padding-bottom: 6.5rem; }
+.sticky[class*="bottom-"] :where(a, button, input, select) { scroll-margin-bottom: -6.5rem; }
+@media (width < 40rem) {
+  html:has(.fixed.bottom-0) { scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  html:has(.sticky[class*="bottom-"]) { scroll-padding-bottom: calc(10rem + env(safe-area-inset-bottom)); }
+  .sticky[class*="bottom-"] :where(a, button, input, select) { scroll-margin-bottom: -10rem; }
+}
+
 body {
   background: var(--color-frost);
   color: var(--color-navy);

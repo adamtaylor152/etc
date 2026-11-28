@@ -45,7 +45,7 @@ export function ReorderList({ items, action, hidden = {}, saves }: {
         ))}
       </ol>
       {order.join(",") !== key && (
-        <div className="no-print sticky bottom-2 z-10 mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-tint p-2 text-sm shadow-card">
+        <div className="no-print sticky bottom-[4.5rem] z-10 sm:bottom-3 mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-tint p-2 text-sm shadow-card">
           <span className="font-semibold">Save this order</span>
           {saves.map((s) => (
             <form key={s.scope} action={action}>

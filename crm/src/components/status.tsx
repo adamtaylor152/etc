@@ -1,6 +1,6 @@
 import type { QuoteStatus, RequestStatus, SnowEventStatus } from "@/generated/prisma/client";
 import { JOB_STATUS_LABEL, VISIT_STATUS_LABEL, type JobStatus, type VisitStatus } from "@/server/status/job";
-import { Badge, type Tone } from "./ui";
+import { Badge, DOT, type Tone } from "./ui";
 
 const JOB_TONE: Record<JobStatus, Tone> = {
   ARCHIVED: "gray", LATE: "red", TODAY: "blue", REQUIRES_INVOICING: "amber", UPCOMING: "blue",
@@ -19,7 +19,7 @@ export const VisitBadge = ({ s }: { s: VisitStatus }) => <Badge tone={VISIT_TONE
 export const RequestBadge = ({ s }: { s: RequestStatus }) => <Badge tone={REQUEST[s][1]}>{REQUEST[s][0]}</Badge>;
 
 export const STORM: Record<SnowEventStatus, [string, Tone]> = {
-  FORECAST: ["Forecast", "blue"], ACTIVE: ["Active", "green"], COMPLETED: ["Finished", "green"], CANCELLED: ["Cancelled", "gray"],
+  FORECAST: ["Forecast", "amber"], ACTIVE: ["Active", "blue"], COMPLETED: ["Finished", "green"], CANCELLED: ["Cancelled", "gray"],
 };
 
 import type { InvoiceView } from "@/server/billing/invoice";
@@ -34,3 +34,8 @@ export const QUOTE: Record<QuoteStatus, [string, Tone]> = {
   DRAFT: ["Draft", "gray"], AWAITING_RESPONSE: ["Awaiting response", "amber"], CHANGES_REQUESTED: ["Changes requested", "red"],
   APPROVED: ["Approved", "green"], CONVERTED: ["Converted to job", "green"], ARCHIVED: ["Archived", "gray"], DECLINED: ["Declined", "red"],
 };
+
+// The dots in list overviews: the same colours as the badges above, from the same maps.
+const dots = <K extends string>(m: Record<K, Tone | [string, Tone]>) =>
+  Object.fromEntries(Object.entries<Tone | [string, Tone]>(m).map(([k, t]) => [k, DOT[Array.isArray(t) ? t[1] : t]])) as Record<K, string>;
+export const JOB_DOT = dots(JOB_TONE), REQUEST_DOT = dots(REQUEST), INVOICE_DOT = dots(INVOICE), QUOTE_DOT = dots(QUOTE);

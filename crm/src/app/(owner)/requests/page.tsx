@@ -1,7 +1,7 @@
 import { requireOwner } from "@/server/auth";
 import type { Prisma, RequestStatus } from "@/generated/prisma/client";
 import { ListPage, listHref, pageOf } from "@/components/list-page";
-import { RequestBadge } from "@/components/status";
+import { RequestBadge, REQUEST_DOT } from "@/components/status";
 import { addDays, dateOnly, localDayStart, prettyDate, prettyDateTime, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { byClient, clientName, like, nameHas, numberIs, textHas, words } from "@/server/queries";
@@ -9,7 +9,6 @@ import { byClient, clientName, like, nameHas, numberIs, textHas, words } from "@
 export const metadata = { title: "Requests" };
 const STATUSES: RequestStatus[] = ["NEW", "ASSESSMENT_SCHEDULED", "CONVERTED", "ARCHIVED"];
 const LABEL: Record<RequestStatus, string> = { NEW: "New", ASSESSMENT_SCHEDULED: "Assessment booked", CONVERTED: "Converted", ARCHIVED: "Archived" };
-const DOT: Record<RequestStatus, string> = { NEW: "bg-blue", ASSESSMENT_SCHEDULED: "bg-amber-500", CONVERTED: "bg-emerald-600", ARCHIVED: "bg-ink-soft/40" };
 
 export default async function Requests({ searchParams }: PageProps<"/requests">) {
   await requireOwner();
@@ -40,7 +39,7 @@ export default async function Requests({ searchParams }: PageProps<"/requests">)
   return (
     <ListPage
       title="Requests" base="/requests" params={params} at={at} newHref="/requests/new" newLabel="New request" searchPlaceholder="Search requests, clients, services"
-      overview={STATUSES.map((s) => ({ label: LABEL[s], count: counts.find((c) => c.status === s)?._count._all ?? 0, dot: DOT[s], active: status === s, href: listHref("/requests", params, { status: s }) }))}
+      overview={STATUSES.map((s) => ({ label: LABEL[s], count: counts.find((c) => c.status === s)?._count._all ?? 0, dot: REQUEST_DOT[s], active: status === s, href: listHref("/requests", params, { status: s }) }))}
       metrics={[
         { label: "New requests", value: fresh, sub: "past 30 days" },
         { label: "Converted", value: converted, sub: "to quotes or jobs · past 30 days" },

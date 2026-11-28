@@ -20,7 +20,7 @@ export default async function ConfirmVisit({ params, searchParams }: PageProps<"
   if (!t.ok || !t.token.visitId) return <LinkProblem title="This link has expired">Give us a call or text if anything changed.</LinkProblem>;
   const v = await db.visit.findUniqueOrThrow({ where: { id: t.token.visitId }, include: { job: { include: { client: true } }, property: true, assignees: true } });
   const when = `${prettyDate(dateOnly(v.scheduledDate))}${v.startAt && !v.anytime ? ` at ${v.startAt.toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" })}` : ""}`;
-  if (v.state !== "SCHEDULED") return v.state === "COMPLETED" ? <Done title="This visit is done. Thanks." /> : <LinkProblem title="This visit isn't scheduled any more.">Give us a call or text if you have questions.</LinkProblem>;
+  if (v.state !== "SCHEDULED") return v.state === "COMPLETED" ? <Done page title="This visit is done. Thanks." /> : <LinkProblem title="This visit isn't scheduled any more.">Give us a call or text if you have questions.</LinkProblem>;
   const pick = (await getSettings(db, v.businessId)).clientReschedule && v.job.kind !== "SNOW_PLAN" ? await rescheduleTimes(v.businessId, v) : null;
   const dayLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-CA", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
   const settled = sp.done === "moved" || ((sp.done === "confirmed" || v.confirmedAt) && !sp.done?.toString().startsWith("asked")) || sp.done === "asked" || !!v.rescheduleRequestedAt;

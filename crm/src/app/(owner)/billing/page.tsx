@@ -109,11 +109,11 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
   );
   return (
     <>
+      <PageHeader title="Billing run" sub="Turn finished work into invoices: see what is unbilled, review the drafts, then send them."
+        actions={<ButtonLink href="/invoices">All invoices</ButtonLink>} />
       <Flash error={sp.error} />
       {sp.made === "0" ? <Notice>Nothing new to invoice.</Notice> : sp.made && <Notice tone="good">{String(sp.made) === "1" ? "1 draft invoice created." : `${Number(sp.made).toLocaleString("en-CA")} draft invoices created.`} Review below, then send.</Notice>}
       {sp.sent && <Notice tone="good">{String(sp.sent) === "1" ? "1 invoice sent." : `${Number(sp.sent).toLocaleString("en-CA")} invoices sent.`}</Notice>}
-      <PageHeader title="Billing run" sub="Turn finished work into invoices: see what is unbilled, review the drafts, then send them."
-        actions={<ButtonLink href="/invoices">All invoices</ButtonLink>} />
       <Steps steps={[
         { title: "Unbilled work", state: step1, href: "#unbilled", detail: waiting ? <>{byClient.size > 0 && <>{plural(byClient.size, "client")} · {cad(unbilled)}</>}{byClient.size > 0 && fixedDone.length > 0 && " · "}{fixedDone.length > 0 && plural(fixedDone.length, "fixed-price job")}</> : "Nothing waiting" },
         { title: "Review drafts", state: step2, href: "#drafts", detail: drafts.length ? <>{plural(drafts.length, "draft")} · {cad(draftCents)}</> : "No drafts yet" },
@@ -134,8 +134,8 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
       )}
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
-        <Card className="scroll-mt-20">
-          <div id="unbilled" className="mb-3 flex scroll-mt-20 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <Card id="unbilled">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <h2 className="flex items-center gap-2 font-display text-[0.95rem] font-semibold"><StepDot n={1} state={step1} />Unbilled work</h2>
             {byClient.size > 0 && <form action={runBilling}><Button>Create drafts for everyone</Button></form>}
           </div>
@@ -155,8 +155,8 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
           )}
         </Card>
 
-        <Card className="scroll-mt-20">
-          <div id="drafts" className="mb-3 flex min-h-10 scroll-mt-20 items-center justify-between gap-3">
+        <Card id="drafts">
+          <div className="mb-3 flex min-h-10 items-center justify-between gap-3">
             <h2 className="flex items-center gap-2 font-display text-[0.95rem] font-semibold"><StepDot n={2} state={step2} />Review drafts</h2>
             {drafts.length > 0 && <span className="text-xs font-medium text-ink-soft">{plural(drafts.length, "draft")} · <Amount cents={draftCents} className="text-sm font-semibold text-navy" /></span>}
           </div>
@@ -166,7 +166,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
               <p className="border-b border-line pb-2 text-xs text-ink-soft">{drafts.length > CAP ? `All ${drafts.length.toLocaleString("en-CA")} drafts are ticked, including the ones not shown.` : "Every draft is ticked."} Untick any you want to hold back; open a draft to edit it first.</p>
               <ul className="divide-y divide-line-soft">{drafts.slice(0, CAP).map(draftRow)}</ul>
               {drafts.length > CAP && rest(drafts.length, "drafts", <ul className="divide-y divide-line-soft">{drafts.slice(CAP).map(draftRow)}</ul>)}
-              <div id="send" className="sticky bottom-16 -mx-4 -mb-4 mt-1 flex scroll-mt-20 flex-wrap items-center justify-between gap-3 rounded-b-xl border-t border-line bg-white px-4 py-3 sm:bottom-0 sm:-mx-5 sm:-mb-5 sm:px-5">
+              <div id="send" className="sticky bottom-16 -mx-4 -mb-4 mt-1 flex flex-wrap items-center justify-between gap-3 rounded-b-xl border-t border-line bg-white px-4 py-3 sm:bottom-0 sm:-mx-5 sm:-mb-5 sm:px-5">
                 <span className="flex items-center gap-2 text-sm"><StepDot n={3} state={step2} /><span><span className="font-display text-[0.95rem] font-semibold">Send</span><span className="block text-xs text-ink-soft">Each ticked draft is emailed to its client.</span></span></span>
                 <Button variant={waiting && byClient.size > 0 ? "secondary" : "primary"}>Send ticked invoices</Button>
               </div>

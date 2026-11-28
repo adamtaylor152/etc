@@ -1,7 +1,7 @@
-// CSV of any tabular report: /api/export/report/gst?from=2026-01-01&to=2026-03-31. Money columns are plain dollars.
+// CSV of any tabular report: /api/export/report/gst?from=2026-01-01&to=2026-03-31. Money columns are plain dollars, hours decimal.
 import { currentOwner } from "@/server/auth";
 import { toCsv } from "@/server/csv";
-import { parseRange, REPORTS } from "@/server/reports";
+import { csvValue, parseRange, REPORTS } from "@/server/reports";
 
 export async function GET(req: Request, ctx: RouteContext<"/api/export/report/[report]">) {
   const user = await currentOwner();
@@ -11,7 +11,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/export/report/[r
   const sp = new URL(req.url).searchParams;
   const r = { ...parseRange(Object.fromEntries(sp)), person: sp.get("person") ?? undefined, season: sp.get("season") ?? undefined };
   const t = await def.run(user.businessId, r);
-  const rows = t.rows.map((row) => row.map((v, i) => (t.columns[i][1] === "money" && typeof v === "number" ? (v / 100).toFixed(2) : v)));
+  const rows = t.rows.map((row) => row.map((v, i) => csvValue(v, t.columns[i][1])));
   return new Response(toCsv([t.columns.map(([l]) => l), ...rows]), {
     headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="etc-${report}${def.ranged ? `-${r.from}-to-${r.to}` : ""}.csv"`, "Cache-Control": "no-store" },
   });

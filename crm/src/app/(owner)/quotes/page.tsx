@@ -1,7 +1,7 @@
 import { requireOwner } from "@/server/auth";
 import type { Prisma, QuoteStatus } from "@/generated/prisma/client";
 import { ListPage, listHref, pageOf } from "@/components/list-page";
-import { QUOTE } from "@/components/status";
+import { QUOTE, QUOTE_DOT } from "@/components/status";
 import { Badge, figure } from "@/components/ui";
 import { dateOnly, localDayStart, addDays, prettyDate, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
@@ -11,7 +11,6 @@ import { quoteExpired } from "@/server/status/quote";
 
 export const metadata = { title: "Quotes" };
 const STATUSES: QuoteStatus[] = ["DRAFT", "AWAITING_RESPONSE", "CHANGES_REQUESTED", "APPROVED", "CONVERTED", "DECLINED", "ARCHIVED"]; // the overview shows the first five
-const DOT: Record<QuoteStatus, string> = { DRAFT: "bg-ink-soft/50", AWAITING_RESPONSE: "bg-amber-500", CHANGES_REQUESTED: "bg-red-600", APPROVED: "bg-emerald-600", CONVERTED: "bg-blue", DECLINED: "bg-red-600", ARCHIVED: "bg-ink-soft/30" };
 
 export default async function Quotes({ searchParams }: PageProps<"/quotes">) {
   await requireOwner();
@@ -43,7 +42,7 @@ export default async function Quotes({ searchParams }: PageProps<"/quotes">) {
   return (
     <ListPage
       title="Quotes" base="/quotes" params={params} at={at} newHref="/quotes/new" newLabel="New quote" searchPlaceholder="Search quotes, clients, addresses"
-      overview={STATUSES.slice(0, 5).map((s) => ({ label: QUOTE[s][0], count: counts.find((c) => c.status === s)?._count._all ?? 0, dot: DOT[s], active: status === s, href: listHref("/quotes", params, { status: s }) }))}
+      overview={STATUSES.slice(0, 5).map((s) => ({ label: QUOTE[s][0], count: counts.find((c) => c.status === s)?._count._all ?? 0, dot: QUOTE_DOT[s], active: status === s, href: listHref("/quotes", params, { status: s }) }))}
       metrics={[
         { label: "Conversion rate", value: sent._count._all ? `${Math.round((won._count._all / sent._count._all) * 100)}%` : "—", sub: "of quotes sent in the past 30 days" },
         { label: "Sent", value: cad(sent._sum.totalCents ?? 0), sub: `${figure(sent._count._all)} quotes · past 30 days` },

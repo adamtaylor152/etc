@@ -28,8 +28,8 @@ export default async function EditInvoice({ params, searchParams }: PageProps<"/
   const credits = inv.lineItems.filter(isCreditLine);
   return (
     <>
-      <Flash error={sp.error} />
       <DetailHeader back={{ href: here, label: `Invoice #${inv.number}` }} kind="Invoice" status={<Badge>Draft</Badge>} title={`Edit invoice #${inv.number}`} sub={<>For {clientName(inv.client)}{inv.subject && <> · {inv.subject}</>}</>} />
+      <Flash error={sp.error} />
       <Card className="max-w-3xl">
         <form action={invoiceUpdate} className="space-y-5">
           <input type="hidden" name="id" value={inv.id} /><input type="hidden" name="back" value={`${here}/edit`} />

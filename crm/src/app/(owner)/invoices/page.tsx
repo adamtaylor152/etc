@@ -3,7 +3,7 @@ import { Amount } from "@/components/billing/money";
 import { ButtonLink } from "@/components/ui";
 import type { Prisma } from "@/generated/prisma/client";
 import { ListPage, listHref, pageOf, sortRows } from "@/components/list-page";
-import { INVOICE_LABEL, InvoiceBadge } from "@/components/status";
+import { INVOICE_LABEL, InvoiceBadge, INVOICE_DOT } from "@/components/status";
 import { invoiceView, type InvoiceView } from "@/server/billing/invoice";
 import { addDays, dateOnly, localDayStart, prettyDate, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
@@ -12,7 +12,6 @@ import { byClient, clientName, inOrder, invoiceViewWhere, nameHas, numberIs, tex
 
 export const metadata = { title: "Invoices" };
 const VIEWS: InvoiceView[] = ["DRAFT", "AWAITING_PAYMENT", "PARTIAL", "PAST_DUE", "PAID", "BAD_DEBT", "VOID"];
-const DOT: Record<InvoiceView, string> = { DRAFT: "bg-ink-soft/50", AWAITING_PAYMENT: "bg-amber-500", PARTIAL: "bg-amber-500", PAST_DUE: "bg-red-600", PAID: "bg-emerald-600", BAD_DEBT: "bg-ink-soft/40", VOID: "bg-ink-soft/30" };
 
 export default async function Invoices({ searchParams }: PageProps<"/invoices">) {
   await requireOwner();
@@ -57,7 +56,7 @@ export default async function Invoices({ searchParams }: PageProps<"/invoices">)
     <ListPage
       title="Invoices" base="/invoices" params={params} at={at} newHref="/invoices/new" newLabel="New invoice" searchPlaceholder="Search invoices, ETC- refs, clients"
       actions={<ButtonLink href="/billing">Billing run</ButtonLink>}
-      overview={tiles.map((v, n) => ({ label: INVOICE_LABEL[v], count: counts[n], dot: DOT[v], active: view === v, href: listHref("/invoices", params, { status: v }) }))}
+      overview={tiles.map((v, n) => ({ label: INVOICE_LABEL[v], count: counts[n], dot: INVOICE_DOT[v], active: view === v, href: listHref("/invoices", params, { status: v }) }))}
       metrics={[
         { label: "Issued", value: cad(issuedCents), sub: `${issued._count._all.toLocaleString("en-CA")} invoice${issued._count._all === 1 ? "" : "s"} · past 30 days` },
         { label: "Average invoice", value: issued._count._all ? cad(Math.round(issuedCents / issued._count._all)) : "—", sub: "past 30 days" },

@@ -1,5 +1,6 @@
 // Refund, overpayment and tip rules. Pure, unit-tested. Integer cents throughout.
 import type { PaymentMethod, PaymentStatus } from "@/generated/prisma/client";
+import { cad } from "../money";
 
 type Paid = { amountCents: number; refundedCents: number };
 
@@ -11,7 +12,7 @@ export function refundProblem(p: Paid, cents: number): string | null {
   if (!Number.isInteger(cents) || cents <= 0) return "Enter an amount to refund";
   const left = refundableCents(p);
   if (left === 0) return "This payment is already fully refunded";
-  if (cents > left) return `Only $${(left / 100).toFixed(2)} of this payment is left to refund`;
+  if (cents > left) return `Only ${cad(left)} of this payment is left to refund`;
   return null;
 }
 
