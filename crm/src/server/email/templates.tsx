@@ -2,7 +2,7 @@
 // at send time so raw tokens never sit in the database.
 import type { ReactElement } from "react";
 import { BookingConfirmation, OwnerNewBooking, type BookingEmailProps } from "@/emails/booking";
-import { OwnerLogin } from "@/emails/login";
+import { AppCode, OwnerLogin } from "@/emails/login";
 import { AutoPayFailed, InvoiceSent, OwnerPaymentReceived, PaymentReceipt, RefundReceipt, StatementEmail, type InvoiceEmailData } from "@/emails/invoice";
 import { autoPayPending, cardLabel, declineText } from "../billing/autopay";
 import { HubLink, OwnerNotice, PlanRenewal, PriceChange, QuoteApproved, QuoteSent, type QuoteEmailData } from "@/emails/quote";
@@ -21,7 +21,7 @@ import { db } from "../db";
 import { CampaignEmail } from "@/emails/campaign";
 import { clickUrl, openPixelUrl, RENEW_LINK, unsubscribeUrl, type Block } from "../ops/campaigns";
 import { env } from "../env";
-import { mintToken } from "../tokens";
+import { mintAppCode, mintToken } from "../tokens";
 import { parseTiers } from "../snow/tiers";
 import { optionLines, optionTotals, quoteOptions } from "../status/quote";
 import { currentCharge, dollars, SIZES, type Pending } from "../ops/drive-size";
@@ -40,6 +40,12 @@ const ownerLogin: Template<{ userId: string; next: string }> = {
     const raw = await mintToken(db, ctx.businessId, "LOGIN", { userId: p.userId, redirectPath: p.next });
     return <OwnerLogin url={`${env.appUrl}/auth/go?t=${raw}`} />;
   },
+};
+
+// The phone app's sign-in code, for crew and owners. Minted at send time, like the link above.
+const teamAppCode: Template<{ userId: string }> = {
+  subject: () => "Your etc. app sign-in code",
+  render: async (p, ctx) => <AppCode code={await mintAppCode(db, ctx.businessId, p.userId)} />,
 };
 
 type OwnerBooking = { requestId: string; badge: string; booking: BookingEmailProps };
@@ -385,6 +391,7 @@ const templateTest: Template<{ template: EmailKey; wording?: Wording }> = {
 
 export const templates = {
   "owner.login": ownerLogin,
+  "team.app_code": teamAppCode,
   "owner.new_booking": ownerNewBooking,
   "booking.confirmation": bookingConfirmation,
   "owner.photos_uploaded": ownerPhotosUploaded,

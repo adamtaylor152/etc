@@ -37,7 +37,12 @@ export async function startTimer(user: Actor, visitId: string) {
 export const stopTimer = (user: Actor) => clock(user, "visitStop");
 /** The day clock: general time, not tied to a visit. */
 export const clockIn = (user: Actor) => clock(user, "clockIn");
-export const clockOut = (user: Actor) => clock(user, "clockOut");
+/** Off the clock: their phone's last position is wiped too, so the crew map never shows where someone went after work. */
+export async function clockOut(user: Actor) {
+  const stopped = await clock(user, "clockOut");
+  await db.user.update({ where: { id: user.id }, data: { lastLat: null, lastLng: null, lastLocAt: null, lastLocAccM: null } });
+  return stopped;
+}
 
 /** Owner stops someone's forgotten clock so the entry can be corrected. */
 export async function stopEntry(user: Actor, id: string) {

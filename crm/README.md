@@ -114,6 +114,8 @@ GOOGLE_GEOCODING_KEY=... pnpm import:legacy bookings.json
 
 Create the Stripe account in Dad's name (Silas is a minor). Use test keys first: run `stripe listen --forward-to localhost:3000/api/stripe/webhook`, pay a test invoice, and confirm the receipt arrives. Card fees are absorbed, with no surcharge.
 
+**The etc. phone app** (the `etc-mobile` repo) uses `/api/app/*`. People sign in with a 6-digit code emailed to them, which gives the phone its own session, sent as a bearer token. The app gets the same pushes as the web (through Expo; `EXPO_ACCESS_TOKEN` is optional). While someone is clocked in, it reports their location for the owners' live crew map. Only the latest position is kept, and it's wiped when they clock out.
+
 **Tap to Pay in person** (credit cards and Interac debit, on the phone): set `STRIPE_TERMINAL_LOCATION` to a Stripe Terminal Location id, then connect the phone app from Settings › Tap to Pay. The app lives in [`../tap`](../tap/README.md); its API is `/api/tap/*`, using the phone's own owner session as a bearer token.
 
 ### Interac e-Transfer auto-match
