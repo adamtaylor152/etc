@@ -131,13 +131,13 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
 
         {v.isReturn && (
           <div className="[&>p]:mb-0">
-            <Notice><span className="font-semibold">Return visit.</span> <span className="font-normal">We&apos;ve already cleared this address this storm; this trip is for what came back (usually the city plough at the driveway end). {v.returnPriceCents ? <>Billable: <span className="font-semibold tabular-nums">{cad(v.returnPriceCents)}</span>, {notDone ? `not charged: ${notDone}.` : "charged once when it's marked done."}</> : "Included: no charge."}</span></Notice>
+            <Notice><span className="font-semibold">Return visit.</span> <span className="font-normal">We’ve already cleared this address this storm; this trip is for what came back (usually the city plough at the driveway end). {v.returnPriceCents ? <>Billable: <span className="font-semibold tabular-nums">{cad(v.returnPriceCents)}</span>, {notDone ? `not charged: ${notDone}.` : "charged once when it’s marked done."}</> : "Included: no charge."}</span></Notice>
           </div>
         )}
         {v.extras.length > 0 && (
           <Card title="Extras the client added">
             <ul className="divide-y divide-line-soft text-sm">{v.extras.map((e) => <li key={e.id} className="flex justify-between gap-2 py-2"><span className="font-semibold">{e.name}</span><span className="tabular-nums text-ink-soft">{cad(e.unitPriceCents)}</span></li>)}</ul>
-            <p className="mt-2 text-xs text-ink-soft">Added from their client page. {notDone ? `Not billed: this visit was ${notDone}.` : "Billed once, with this visit, when it's marked done."}</p>
+            <p className="mt-2 text-xs text-ink-soft">Added from their client page. {notDone ? `Not billed: this visit was ${notDone}.` : "Billed once, with this visit, when it’s marked done."}</p>
           </Card>
         )}
 
@@ -150,12 +150,12 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
             <PhotoUploader endpoint="/api/uploads" fields={{ visitId: v.id, kind: "AFTER" }} label="After" geo />
           </div>
           {v.attachments.length > 0 && <div className="mt-3"><Gallery photos={v.attachments} back={here} /></div>}
-          {v.state === "COMPLETED" && !v.attachments.some((a) => a.kind === "AFTER") && <p className="mt-3 flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-950"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />No after photo yet. The client&apos;s “all done” email goes out 5 minutes after Done, so add one now.</p>}
+          {v.state === "COMPLETED" && !v.attachments.some((a) => a.kind === "AFTER") && <p className="mt-3 flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-950"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />No after photo yet. The client’s “all done” email goes out 5 minutes after Done, so add one now.</p>}
         </Card>
 
         <Card title="Time">
           <VisitTimer visitId={v.id} runningSince={running?.visitId === v.id ? running.startedAt.toISOString() : null} back={`/visits/${v.id}`} />
-          {running && running.visitId !== v.id && <p className="mt-2 text-xs text-ink-soft">{running.visitId ? "Your timer is running on another visit. Starting here stops that one." : "You're on the day clock. Starting here pauses it until you stop this timer."}</p>}
+          {running && running.visitId !== v.id && <p className="mt-2 text-xs text-ink-soft">{running.visitId ? "Your timer is running on another visit. Starting here stops that one." : "You’re on the day clock. Starting here pauses it until you stop this timer."}</p>}
           {visitTime.length > 0 && <p className="mt-3 text-sm tabular-nums text-ink-soft">Logged: {visitTime.map((t) => `${personName(t.user)} ${hm(t.minutes ?? 0)}`).join(" · ")}</p>}
           {(took != null || usual != null) && <p className="mt-2 text-sm tabular-nums">{v.state === "COMPLETED" && took != null ? <>Took <span className="font-semibold">{took} min</span> on site{usual != null && ` (usually ${usual})`}.</> : usual != null ? `This address usually takes ${usual} min.` : null}</p>}
         </Card>
@@ -205,7 +205,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
             </Card>
             <section className="divide-y divide-line-soft rounded-xl border border-line bg-white shadow-card" aria-label="Skip or cancel">
               <details className="p-4 sm:px-5">
-                <summary className="flex min-h-8 max-sm:min-h-11 items-center text-sm font-semibold">Couldn&apos;t do it</summary>
+                <summary className="flex min-h-8 max-sm:min-h-11 items-center text-sm font-semibold">Couldn’t do it</summary>
                 <form action={visitTransition} className="mt-3 space-y-3">
                   {hidden("SKIPPED")}
                   <Field label="Reason"><select name="skipReason" className={inputCls}>{SKIP.filter(([k]) => k !== "ALREADY_CLEARED" || isSnowVisit(v)).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
@@ -244,7 +244,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
             {returnCents != null && (
               <form action={visitReturn} className="mt-4 space-y-2 rounded-lg bg-tint p-3">
                 <input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={here} />
-                <p className="text-sm"><span className="font-semibold">Plough came back?</span> Add a return visit to today&apos;s route for this address, with the same people.</p>
+                <p className="text-sm"><span className="font-semibold">Plough came back?</span> Add a return visit to today’s route for this address, with the same people.</p>
                 <div className="grid grid-cols-2 gap-2">
                   <Button variant="secondary" name="billable" value="0" className="min-h-11!">Included (no charge)</Button>
                   <Button variant="secondary" name="billable" value="1" className="min-h-11! tabular-nums">Billable ({cad(returnCents)})</Button>
@@ -266,7 +266,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
             {!invoice?.id && v.charges.some((c) => c.invoiceLineItemId) && <p className="mt-3 text-sm text-ink-soft">Invoiced.</p>}
             {!v.charges.some((c) => c.invoiceLineItemId)
               ? <form action={visitTransition} className="mt-4 border-t border-line-soft pt-4">{hidden("SCHEDULED")}<Button variant="secondary">{v.state === "CANCELLED" ? "Un-cancel" : "Reopen"}</Button></form>
-              : <p className="mt-3 text-xs text-ink-soft">This visit is on an invoice, so it can&apos;t be reopened.</p>}
+              : <p className="mt-3 text-xs text-ink-soft">This visit is on an invoice, so it can’t be reopened.</p>}
           </Card>
         )}
 
@@ -279,11 +279,11 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
           </Card>
         )}
         {!notDone && v.job.kind !== "SNOW_PLAN" && v.job.billingType === "PER_VISIT" && (
-          <Card title={overrides ? "This visit's own price" : "What this visit charges"}>
+          <Card title={overrides ? "This visit’s own price" : "What this visit charges"}>
             <ul className="divide-y divide-line-soft text-sm">
               {priced.map((l, i) => <li key={i} className="flex justify-between gap-2 py-2"><span>{l.name}{Number(l.quantity) !== 1 && <span className="tabular-nums text-ink-soft"> × {Number(l.quantity)}</span>}</span><span className="font-semibold tabular-nums">{cad(Math.round(Number(l.quantity) * l.unitPriceCents))}</span></li>)}
             </ul>
-            <p className="mt-2 text-xs text-ink-soft">{overrides ? `Changed for this visit only; job #${v.job.number} keeps its own prices.` : "From the job's line items."}{linesLock && ` ${linesLock}.`}</p>
+            <p className="mt-2 text-xs text-ink-soft">{overrides ? `Changed for this visit only; job #${v.job.number} keeps its own prices.` : "From the job’s line items."}{linesLock && ` ${linesLock}.`}</p>
             {!linesLock && (
               <details className="mt-3">
                 <summary className="text-sm font-semibold text-blue hover:text-blue-deep">Change for this visit only</summary>
@@ -293,7 +293,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
                     initial={priced.map((l) => ({ name: l.name, desc: l.description ?? "", qty: String(Number(l.quantity)), price: String(l.unitPriceCents / 100) }))} />
                   <div className="flex flex-wrap gap-2">
                     <Button variant="secondary">Save for this visit</Button>
-                    {overrides && <Button variant="secondary" name="clear" value="1">Back to the job&apos;s prices</Button>}
+                    {overrides && <Button variant="secondary" name="clear" value="1">Back to the job’s prices</Button>}
                   </div>
                 </form>
               </details>
@@ -301,11 +301,11 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
           </Card>
         )}
 
-        <Card title="Who's on it">
+        <Card title="Who’s on it">
           {people.length ? (
             <form action={assignPeople} className="flex flex-wrap items-center gap-x-4 gap-y-3">
               <input type="hidden" name="kind" value="visit" /><input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={`/visits/${v.id}`} />
-              <PeopleChips people={people} checked={v.assignees.map((a) => a.userId)} label="Who's on it" />
+              <PeopleChips people={people} checked={v.assignees.map((a) => a.userId)} label="Who’s on it" />
               <Button variant="secondary">Save</Button>
             </form>
           ) : <p className="text-sm text-ink-soft">Nobody on the team yet.</p>}

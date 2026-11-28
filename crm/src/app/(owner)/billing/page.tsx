@@ -60,7 +60,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
           <p className="max-w-[70ch] text-sm text-amber-950">
             {i.autoPayState === "RETRYING" ? `The card payment failed${i.autoPayAttempts[0]?.failureCode ? `: ${declineWords(i.autoPayAttempts[0].failureCode)}` : ""}. Next try ${prettyDate(dateOnly(i.autoPayOn))}; the client was emailed.`
               : i.autoPayState === "NEEDS_ACTION" ? "The bank wants the client to approve it. They were emailed a link to pay."
-              : "The automatic payment failed and we've stopped trying. Collect this one another way."}
+              : "The automatic payment failed and we’ve stopped trying. Collect this one another way."}
           </p>
         </div>
         <Amount cents={i.totalCents - i.amountPaidCents} className="font-semibold" />

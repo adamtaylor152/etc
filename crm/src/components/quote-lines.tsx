@@ -105,9 +105,9 @@ export function QuoteLinesEditor({ lines, services = [], options = [], quoteId }
           </div>
         ))}
       </div>
-      <div className="border-t border-line pt-3">{rows.length < MAX ? <AddLine onClick={() => { const key = nextKey.current++; setRows((all) => [...all, { key, ...blank }]); }} /> : <p className="text-sm text-ink-soft">That&apos;s the most lines one quote can have.</p>}</div>
+      <div className="border-t border-line pt-3">{rows.length < MAX ? <AddLine onClick={() => { const key = nextKey.current++; setRows((all) => [...all, { key, ...blank }]); }} /> : <p className="text-sm text-ink-soft">That’s the most lines one quote can have.</p>}</div>
       {status && <p className="mt-2 text-sm font-medium text-ink-soft" role="status" aria-live="polite">{status}</p>}
-      <p className="mt-2 max-w-[70ch] text-xs text-ink-soft">A line with no name is left out. Optional extras are ones the client can add when approving (pre-ticked = recommended).{quoteId && " A line's photo shows beside it on the client's quote."}</p>
+      <p className="mt-2 max-w-[70ch] text-xs text-ink-soft">A line with no name is left out. Optional extras are ones the client can add when approving (pre-ticked = recommended).{quoteId && " A line’s photo shows beside it on the client’s quote."}</p>
     </div>
   );
 }

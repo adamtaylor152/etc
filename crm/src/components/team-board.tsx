@@ -25,13 +25,13 @@ export function TeamBoard({ lanes, dates, cards, today }: { lanes: Lane[]; dates
     if (!id) return;
     setMsg("Saving…");
     try { setMsg(moveStatus(await teamMove(kind as BoardCard["kind"], id, laneId, date))); router.refresh(); }
-    catch { setMsg("Couldn't move that"); }
+    catch { setMsg("Couldn’t move that"); }
   }
   const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-CA", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
   const week = dates.length > 1;
   const cap = week ? 4 : 8;
   const head = "border-b border-line bg-tint/60 px-3 py-2 text-xs font-medium text-ink-soft";
-  const msgCls = msg.startsWith("Saved, but") ? "bg-amber-50 text-amber-950" : msg.startsWith("Couldn't") ? "bg-red-50 text-red-900" : "text-ink-soft";
+  const msgCls = msg.startsWith("Saved, but") ? "bg-amber-50 text-amber-950" : msg.startsWith("Couldn’t") ? "bg-red-50 text-red-900" : "text-ink-soft";
   return (
     // `overflow-clip`, and no sideways scroller in the day view (it fits a phone): a scroll box here would stop the
     // person's name from sticking under the top bar while a long lane scrolls past. The week grid still scrolls sideways.

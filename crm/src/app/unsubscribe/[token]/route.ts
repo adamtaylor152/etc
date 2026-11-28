@@ -34,8 +34,8 @@ const page = (body: string) => new Response(
 
 export async function GET(_req: Request, ctx: RouteContext<"/unsubscribe/[token]">) {
   const { token } = await ctx.params;
-  if (!verifySigned(token)) return page("<h1>Link not recognised</h1><p>Reply to any of our emails and we'll take you off the list.</p>");
-  return page(`<h1>Unsubscribe from etc. offers?</h1><p>You'll still get messages about your own bookings, quotes and invoices.</p>
+  if (!verifySigned(token)) return page("<h1>Link not recognised</h1><p>Reply to any of our emails and we’ll take you off the list.</p>");
+  return page(`<h1>Unsubscribe from etc. offers?</h1><p>You’ll still get messages about your own bookings, quotes and invoices.</p>
     <form method="post"><button>Unsubscribe</button></form>`);
 }
 
@@ -48,5 +48,5 @@ export async function POST(_req: Request, ctx: RouteContext<"/unsubscribe/[token
     await db.client.update({ where: { id: c.id }, data: { marketingOptOut: true, emailMarketingConsentAt: null } });
     await logActivity(db, { businessId: c.businessId, type: "client.unsubscribed", entityType: "Client", entityId: c.id, actorType: "CLIENT", actorClientId: c.id, clientId: c.id });
   }
-  return page("<h1>You're unsubscribed</h1><p>No more offers from etc. You'll still hear from us about your own bookings.</p>");
+  return page("<h1>You’re unsubscribed</h1><p>No more offers from etc. You’ll still hear from us about your own bookings.</p>");
 }

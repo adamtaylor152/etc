@@ -109,7 +109,7 @@ export default async function Timesheets({ searchParams }: PageProps<"/timesheet
         {!people.length && <p className="px-4 py-8 text-center text-sm text-ink-soft">No team members yet. Add people in Settings.</p>}
         <form action={timeApprove} className="flex flex-wrap items-end gap-x-3 gap-y-2 border-t border-line bg-tint/50 px-4 py-3 text-sm">
           <input type="hidden" name="back" value={back} />
-          <label><span className={lbl}>Approve everyone&apos;s time up to</span><input name="to" type="date" required defaultValue={days[6] < today ? days[6] : today} className={`${inputCls} w-auto!`} /></label>
+          <label><span className={lbl}>Approve everyone’s time up to</span><input name="to" type="date" required defaultValue={days[6] < today ? days[6] : today} className={`${inputCls} w-auto!`} /></label>
           <Button><Check className="size-4" strokeWidth={2} aria-hidden />Approve all to date</Button>
           <span className="max-w-[48ch] basis-full text-xs text-ink-soft lg:basis-auto lg:self-center">Approved time is locked until you un-approve it. Running clocks are left alone.</span>
         </form>

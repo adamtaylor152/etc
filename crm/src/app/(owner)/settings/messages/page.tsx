@@ -39,7 +39,7 @@ export default async function MessageSettings({ searchParams }: PageProps<"/sett
       </summary>
       <div className="pb-5 pt-1">
         <Saved when={savedKey === key} />
-        {savedKey === key && unknown.length > 0 && <Notice tone="warn">Heads up: {unknown.map((n) => `{{${n}}}`).join(", ")} isn&apos;t on the list for that message, so it will send as nothing.</Notice>}
+        {savedKey === key && unknown.length > 0 && <Notice tone="warn">Heads up: {unknown.map((n) => `{{${n}}}`).join(", ")} isn’t on the list for that message, so it will send as nothing.</Notice>}
         {editor}
       </div>
     </details>
@@ -93,7 +93,7 @@ export default async function MessageSettings({ searchParams }: PageProps<"/sett
             return row(k, EMAIL_META[k], <EmailEditor k={k} saved={o ? { subject: o.subject, intro: o.intro, closing: o.closing } : null} hasClosing={"closing" in EMAIL_META[k]}
               defaultSubject={(templates[k].subject as (p: object) => string)(sample[k].props)} me={user.email} />);
           })))}
-          <p className="mt-4 max-w-[70ch] text-xs text-ink-soft">Notices to you and the team, the sign-in email and campaigns (which have their own editor under Marketing) aren&apos;t listed.</p>
+          <p className="mt-4 max-w-[70ch] text-xs text-ink-soft">Notices to you and the team, the sign-in email and campaigns (which have their own editor under Marketing) aren’t listed.</p>
         </Card>
 
         <Card title="Texts">
@@ -101,7 +101,7 @@ export default async function MessageSettings({ searchParams }: PageProps<"/sett
             const keys = (Object.keys(SMS_META) as SmsKey[]).filter((k) => SMS_META[k].group === g);
             return keys.length === 0 ? null : group(g, keys.map((k) => row(k, SMS_META[k], <SmsEditor k={k} saved={saved.get(k)?.body ?? null} />)));
           })}
-          <p className="mt-4 max-w-[70ch] text-xs text-ink-soft">Texts only go to clients who said yes to them. The link a text is for, who it&apos;s from and “Reply STOP” (where the standard text has it) are always kept.</p>
+          <p className="mt-4 max-w-[70ch] text-xs text-ink-soft">Texts only go to clients who said yes to them. The link a text is for, who it’s from and “Reply STOP” (where the standard text has it) are always kept.</p>
         </Card>
       </div>
     </div>

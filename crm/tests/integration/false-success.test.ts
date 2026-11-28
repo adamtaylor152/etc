@@ -65,7 +65,7 @@ describe("bulk schedule", () => {
     expect(await bulk({ item, moveTo: "2030-13-45" })).toContain("Check the day.");
     expect(await bulk({ item, shift: "lots" })).toContain("Check the day.");
     expect(await bulk({ item, moveTo: addDays(todayLocal(), 50), shift: "1" })).toContain("not both");
-    expect(await bulk({ item, assign: "nobody-like-that" })).toContain("isn't on the team");
+    expect(await bulk({ item, assign: "nobody-like-that" })).toContain("isn’t on the team");
     expect(await dayOf(v.id)).toBe(before);
     expect(await db.visitAssignee.count({ where: { visitId: v.id } })).toBe(1);
   });
@@ -144,8 +144,8 @@ describe("a written-off invoice", () => {
     await setBadDebt(owner.current!, i.id, true);
     const token = await mintToken(db, bid, "INVOICE", { invoiceId: i.id, clientId: c.id });
     const sign = { name: "Fay", signature: "data:image/png;base64,AAAA" };
-    expect(await redirectOf(clientSignInvoice(form({ t: token, ...sign })))).toBe(`/i/${token}?error=This invoice is closed, so there's nothing to sign.`);
-    expect(await redirectOf(signInPerson(form({ kind: "invoice", id: i.id, ...sign })))).toBe(`/invoices/${i.id}?error=This invoice is closed, so it can't be signed.`);
+    expect(await redirectOf(clientSignInvoice(form({ t: token, ...sign })))).toBe(`/i/${token}?error=This invoice is closed, so there’s nothing to sign.`);
+    expect(await redirectOf(signInPerson(form({ kind: "invoice", id: i.id, ...sign })))).toBe(`/invoices/${i.id}?error=This invoice is closed, so it can’t be signed.`);
     expect(await db.signature.count({ where: { invoiceId: i.id } })).toBe(0);
   });
 });

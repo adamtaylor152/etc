@@ -54,8 +54,8 @@ export default async function NewQuote({ searchParams }: PageProps<"/quotes/new"
         </div>
       )}
       <div className="space-y-5">
-        {photos.length > 0 && <Card title="Client's photos"><Gallery photos={photos} back={`/quotes/new?request=${request!.id}`} controls={false} /></Card>}
-        {request?.notes && <Card title="Client's notes"><p className="max-w-[70ch] whitespace-pre-line text-sm">{request.notes}</p></Card>}
+        {photos.length > 0 && <Card title="Client’s photos"><Gallery photos={photos} back={`/quotes/new?request=${request!.id}`} controls={false} /></Card>}
+        {request?.notes && <Card title="Client’s notes"><p className="max-w-[70ch] whitespace-pre-line text-sm">{request.notes}</p></Card>}
         <Card>
           <KeepForm key={tpl?.id ?? like?.id ?? "blank"} action={quoteCreate} className="space-y-5">
             <input type="hidden" name="clientId" value={client.id} />
@@ -71,9 +71,9 @@ export default async function NewQuote({ searchParams }: PageProps<"/quotes/new"
             <div className="border-t border-line-soft pt-5">
               <QuoteLinesEditor lines={lines} options={src?.options} services={services.map((s) => ({ id: s.id, name: s.name, description: s.description, unitPriceCents: s.unitPriceCents }))} />
             </div>
-            <Field label="Message to the client (optional)"><Textarea name="message" rows={3} defaultValue={src?.message ?? ""} placeholder="Thanks for the photos! Here's what we'd do…" /></Field>
+            <Field label="Message to the client (optional)"><Textarea name="message" rows={3} defaultValue={src?.message ?? ""} placeholder="Thanks for the photos! Here’s what we’d do…" /></Field>
             <FormActions cancel={request ? `/requests/${request.id}` : `/clients/${client.id}`}
-              note={src ? <>The options, discount and deposit settings come along too (line photos don&apos;t); check them on the next screen. The quote gets a new number and 30 days to respond.</> : "Saved as a draft. Discount, deposit and line photos are on the next screen, where you send it."}>
+              note={src ? <>The options, discount and deposit settings come along too (line photos don’t); check them on the next screen. The quote gets a new number and 30 days to respond.</> : "Saved as a draft. Discount, deposit and line photos are on the next screen, where you send it."}>
               <Button>Create quote</Button>
             </FormActions>
           </KeepForm>

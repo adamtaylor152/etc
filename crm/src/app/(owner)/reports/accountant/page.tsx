@@ -59,7 +59,7 @@ export default async function AccountantExport({ searchParams }: PageProps<"/rep
       </div>
       <p className="mb-5 max-w-[70ch] text-xs text-ink-soft">
         {s.registered ? "" : `The business is not set as ${tax}-registered (Settings), so no ${tax} is being charged. `}
-        Invoices count in the month they were issued; void invoices and drafts don&apos;t count. The same figures are in the <Link href={`/reports/gst?${range}`} className="font-semibold text-blue hover:text-blue-deep">{tax} collected</Link> and <Link href={`/reports/gst-paid?${range}`} className="font-semibold text-blue hover:text-blue-deep">{tax} paid</Link> reports.
+        Invoices count in the month they were issued; void invoices and drafts don’t count. The same figures are in the <Link href={`/reports/gst?${range}`} className="font-semibold text-blue hover:text-blue-deep">{tax} collected</Link> and <Link href={`/reports/gst-paid?${range}`} className="font-semibold text-blue hover:text-blue-deep">{tax} paid</Link> reports.
       </p>
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
@@ -71,7 +71,7 @@ export default async function AccountantExport({ searchParams }: PageProps<"/rep
           [`${tax} summary`, `${tax} collected, ${tax} paid on expenses, and the net`, `/api/export/accountant/gst-summary?${m}`],
         ]} />
         <div className="grid content-start gap-5">
-          <Files title="For QuickBooks Online" sub={`Invoices: Settings, Import data, Invoices; choose day/month/year dates and amounts that ${amounts} tax. Deposit invoices are left out: the job's invoice is the sale, and its memo names the deposit or overpayment to apply. Discounts and other account credits are already taken off the line amounts. Payments: upload to the bank account the money went into, then match them to the invoices; a deposit's line names the invoice it goes toward, or is kept as the client's credit until that invoice is issued.`} files={[
+          <Files title="For QuickBooks Online" sub={`Invoices: Settings, Import data, Invoices; choose day/month/year dates and amounts that ${amounts} tax. Deposit invoices are left out: the job’s invoice is the sale, and its memo names the deposit or overpayment to apply. Discounts and other account credits are already taken off the line amounts. Payments: upload to the bank account the money went into, then match them to the invoices; a deposit’s line names the invoice it goes toward, or is kept as the client’s credit until that invoice is issued.`} files={[
             ["Invoices", `Issued invoices except deposits, one row per line, ${tax} on each line`, `/api/export/accountant/quickbooks-invoices?${m}`],
             ["Payments and refunds", "Bank lines: date, description, amount", `/api/export/accountant/quickbooks-payments?${m}`],
           ]} />

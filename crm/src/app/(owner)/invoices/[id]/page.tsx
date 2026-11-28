@@ -40,9 +40,9 @@ const AUTOPAY_STATE: Record<string, [string, Tone]> = {
 const AUTOPAY_NOTE: Record<string, string> = {
   SCHEDULED: "The client chose automatic payments, and the invoice email told them the date.",
   RETRYING: "The last charge failed and the client was emailed a link to pay or update the card.",
-  NEEDS_ACTION: "The client's bank wants them to approve the payment, so they were emailed a link to pay on the invoice page. Nothing more is charged automatically for this invoice.",
-  FAILED: "The automatic payment didn't go through and we've stopped trying (details below). Collect this one another way. Auto-pay is still on for the client's next invoices.",
-  PAID: "Paid automatically from the client's saved card.",
+  NEEDS_ACTION: "The client’s bank wants them to approve the payment, so they were emailed a link to pay on the invoice page. Nothing more is charged automatically for this invoice.",
+  FAILED: "The automatic payment didn’t go through and we’ve stopped trying (details below). Collect this one another way. Auto-pay is still on for the client’s next invoices.",
+  PAID: "Paid automatically from the client’s saved card.",
   STOPPED: "Auto-pay was turned off or the card removed before the charge, so the client pays this one the usual way.",
 };
 
@@ -159,7 +159,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
       {sp.refunded && <Notice tone="good">Refund recorded. A refund receipt is on its way to the client.</Notice>}
       {settle > 0 && (
         <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm font-medium text-amber-950">
-          <p>A refund left {cad(settle)} of this invoice owing again. If the client doesn&apos;t owe that back, settle it: a &ldquo;{REFUND_KEPT_LINE}&rdquo; line takes it off and the invoice is paid. No automatic reminders go out for it meanwhile.</p>
+          <p>A refund left {cad(settle)} of this invoice owing again. If the client doesn’t owe that back, settle it: a &ldquo;{REFUND_KEPT_LINE}&rdquo; line takes it off and the invoice is paid. No automatic reminders go out for it meanwhile.</p>
           <form action={invoiceSettleRefund} className="mt-3">{hidden}<Button variant="secondary">Settle {cad(settle)}, not owed</Button></form>
         </div>
       )}
@@ -252,13 +252,13 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
                                   <div className="grid items-end gap-3 sm:grid-cols-[9rem_1fr_auto]">
                                     <Field label="Refund ($)"><Input name="amount" type="number" step="0.01" min="0.01" max={left / 100} inputMode="decimal" defaultValue={(left / 100).toFixed(2)} required className="text-right tabular-nums" /></Field>
                                     <Field label="Reason (for your records)"><Input name="reason" maxLength={200} /></Field>
-                                    <ConfirmButton message={route.via === "stripe" ? "Refund this to the client's card? This can't be undone." : "Record this refund? Remember to send the money back yourself."} className={btn("danger")}>Refund payment</ConfirmButton>
+                                    <ConfirmButton message={route.via === "stripe" ? "Refund this to the client’s card? This can’t be undone." : "Record this refund? Remember to send the money back yourself."} className={btn("danger")}>Refund payment</ConfirmButton>
                                   </div>
                                   <p className="max-w-[70ch] text-xs text-ink-soft">
                                     {route.via === "stripe"
-                                      ? `Goes back to the client's card (5 to 10 business days). The card processing fee is not returned to you.${p.tipCents ? " The tip is not included: refund a tip from your card payments account." : ""}`
+                                      ? `Goes back to the client’s card (5 to 10 business days). The card processing fee is not returned to you.${p.tipCents ? " The tip is not included: refund a tip from your card payments account." : ""}`
                                       : `This only records the refund. Send the ${METHOD[p.method].toLowerCase()} back to the client yourself.`}
-                                    {" "}The client is emailed a refund receipt, and the invoice shows the refunded amount as owing again (settle it there if the client doesn&apos;t owe it back).
+                                    {" "}The client is emailed a refund receipt, and the invoice shows the refunded amount as owing again (settle it there if the client doesn’t owe it back).
                                   </p>
                                 </form>
                               )}

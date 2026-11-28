@@ -22,9 +22,9 @@ export default async function PublicQuote({ params, searchParams }: PageProps<"/
   const { token } = await params;
   const sp = await searchParams;
   const t = await peekToken(db, token, ["QUOTE"]);
-  if (!t.ok || !t.token.quoteId) return <LinkProblem title="This link has expired">Email {env.helpEmail} and we&apos;ll send a fresh one.</LinkProblem>;
+  if (!t.ok || !t.token.quoteId) return <LinkProblem title="This link has expired">Email {env.helpEmail} and we’ll send a fresh one.</LinkProblem>;
   const q = await db.quote.findUniqueOrThrow({ where: { id: t.token.quoteId }, include: { client: true, property: true, lineItems: { orderBy: { sortOrder: "asc" } } } });
-  if (q.status === "DRAFT" || q.status === "ARCHIVED") return <LinkProblem title="This quote isn't available">Get in touch if you have questions: {env.helpEmail}.</LinkProblem>;
+  if (q.status === "DRAFT" || q.status === "ARCHIVED") return <LinkProblem title="This quote isn’t available">Get in touch if you have questions: {env.helpEmail}.</LinkProblem>;
   const expired = quoteExpired({ status: q.status, validUntil: dateOnly(q.validUntil) }, todayLocal());
   const canAct = (q.status === "AWAITING_RESPONSE" || q.status === "CHANGES_REQUESTED") && !expired;
   const sig = await db.signature.findFirst({ where: { quoteId: q.id, kind: "QUOTE" }, orderBy: { signedAt: "desc" } });
@@ -46,7 +46,7 @@ export default async function PublicQuote({ params, searchParams }: PageProps<"/
     <>
       {sp.paid && depositDue > 0 && <Notice tone="good">Thanks. Your payment is processing; a receipt is on its way by email.</Notice>}
       {sp.declined && <Notice>Thanks for letting us know.</Notice>}
-      {sp.changes && <Notice tone="good">Got it. We&apos;ll send an updated quote soon.</Notice>}
+      {sp.changes && <Notice tone="good">Got it. We’ll send an updated quote soon.</Notice>}
       {sp.error && <Notice tone="bad">{String(sp.error)}</Notice>}
       <PageTitle eyebrow={<>Quote #{q.number}{q.validUntil && !approved && q.status !== "DECLINED" && ` · ${expired ? "was good" : "good"} until ${prettyDate(dateOnly(q.validUntil))}`}</>} aside={state}
         title={q.title} sub={<>For {clientName(q.client)}{q.property && ` · ${q.property.formatted}`}</>} />

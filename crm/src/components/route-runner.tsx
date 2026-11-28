@@ -66,7 +66,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
       if (!r) break; // still offline
       if (r.status === 401) { setMsg("Signed out. Open the app and sign in again to send your saved updates."); break; }
       if (r.ok || r.status === 409 || r.status === 404) localStorage.setItem(QKEY, JSON.stringify(queue().filter((x) => x.id !== a.id)));
-      if (r.status === 409) setMsg((await r.json().catch(() => ({}))).error ?? "One action couldn't be applied");
+      if (r.status === 409) setMsg((await r.json().catch(() => ({}))).error ?? "One action couldn’t be applied");
       added ||= r.ok && a.to === "RETURN";
     }
     // A return visit is a new stop: fetch the day again so it shows up (only once nothing is waiting to send).
@@ -190,7 +190,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
               </ul>
             </div>
           )}
-          {cur.isReturn && <p className="mt-3 rounded-xl border border-sky/40 bg-sky/10 p-3 text-sm font-medium">Return visit: we&apos;ve already been here this storm. Clear what came back (usually the driveway end).</p>}
+          {cur.isReturn && <p className="mt-3 rounded-xl border border-sky/40 bg-sky/10 p-3 text-sm font-medium">Return visit: we’ve already been here this storm. Clear what came back (usually the driveway end).</p>}
           {cur.extras?.length > 0 && <p className="mt-3 rounded-xl border border-sky/40 bg-sky/10 p-3 text-sm font-medium">Also this visit: {cur.extras.join(", ")}</p>}
 
           <div className="mt-4 grid grid-cols-2 gap-2">

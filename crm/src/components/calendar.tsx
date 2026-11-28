@@ -83,11 +83,11 @@ export function ScheduleCalendar({ items, unscheduled, team, initialDate }: { it
     if (kind === "assessment") { revert?.(); return; }
     setMsg("Saving…");
     try { setMsg(moveStatus(await calendarMove(kind, id, start, end, allDay))); router.refresh(); }
-    catch { revert?.(); setMsg("Couldn't save that move"); }
+    catch { revert?.(); setMsg("Couldn’t save that move"); }
   }
   const toggleKind = (k: Kind) => setKinds((cur) => (cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]));
   const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" });
-  const msgCls = msg.startsWith("Saved, but") ? "border-amber-200 bg-amber-50 text-amber-950" : msg.startsWith("Couldn't") ? "border-red-200 bg-red-50 text-red-900" : "border-line bg-tint text-ink-soft";
+  const msgCls = msg.startsWith("Saved, but") ? "border-amber-200 bg-amber-50 text-amber-950" : msg.startsWith("Couldn’t") ? "border-red-200 bg-red-50 text-red-900" : "border-line bg-tint text-ink-soft";
 
   return (
     <div className="space-y-3">

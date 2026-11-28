@@ -89,15 +89,15 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
 
   return (
     <>
-      {sp.plan && <Notice tone="good">Your snow plan is {String(sp.plan)}. We&apos;ve let Silas know.</Notice>}
+      {sp.plan && <Notice tone="good">Your snow plan is {String(sp.plan)}. We’ve let Silas know.</Notice>}
       {sp.requested && <Notice tone="good">Thanks. We got your request and will be in touch.</Notice>}
-      {sp.addon && <Notice tone="good">Done: {String(sp.addon)}, starting with your next clearing. We&apos;ve let Silas know.</Notice>}
-      {sp.extra && <Notice tone="good">{String(sp.extra)}. We&apos;ve let Silas know.</Notice>}
+      {sp.addon && <Notice tone="good">Done: {String(sp.addon)}, starting with your next clearing. We’ve let Silas know.</Notice>}
+      {sp.extra && <Notice tone="good">{String(sp.extra)}. We’ve let Silas know.</Notice>}
       {sp.paid && <Notice tone="good">Payment received. Thank you.</Notice>}
       {sp.card && <Notice tone="good">{sp.card === "saved" ? "Thanks. Your card is being saved. It will show here in a moment." : "Your card has been removed."}</Notice>}
       {sp.autopay && <Notice tone="good">Automatic payments are {c.autoPayConsentAt ? "on" : "off"}.</Notice>}
       {sp.texts && <Notice tone="good">Text updates {sp.texts === "on" ? "turned on" : "turned off"}.</Notice>}
-      {sp.renewed && <Notice tone="good">You&apos;re renewed. See you after the next snowfall.</Notice>}
+      {sp.renewed && <Notice tone="good">You’re renewed. See you after the next snowfall.</Notice>}
       {sp.error && <Notice tone="bad">{String(sp.error)}</Notice>}
       <PageTitle title={`Hi ${c.firstName}`} sub="Your visits, quotes and invoices, all in one place. This page is private to you." />
       <div className="grid gap-5">
@@ -160,7 +160,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
         {canRenew && (
           <Card title={`Renew your snow plan for ${renewTo!.name}?`}>
             <p>{lastPlan!.snowBillingMode === "SEASONAL"
-              ? `Same address, same ${cad(lastPlan!.seasonalPriceCents ?? 0)} season price. We'll send the invoice when the season starts.`
+              ? `Same address, same ${cad(lastPlan!.seasonalPriceCents ?? 0)} season price. We’ll send the invoice when the season starts.`
               : parseTiers(lastPlan!.depthTiers).length ? `Same address, same prices: from ${cad(lastPlan!.pricePerPushCents ?? 3000)} per clearing (${describeTiers(parseTiers(lastPlan!.depthTiers), lastPlan!.pricePerPushCents ?? 3000, cad)}). Nothing to pay now.`
               : "Same address, same price per clearing. Nothing to pay now."}</p>
             <form action={hubRenewPlan} className="mt-3">{hidden}<Tap className="w-full sm:w-auto">Renew my plan</Tap></form>
@@ -196,7 +196,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
               </>
             )}
             <form action={hubPausePlan} className="mt-3">{hidden}<input type="hidden" name="jobId" value={p.id} /><input type="hidden" name="pause" value={p.planPausedAt ? "0" : "1"} />
-              {p.planPausedAt ? <Tap className="w-full sm:w-auto">Resume my plan</Tap> : <Tap className="w-full sm:w-auto">Pause (I&apos;m away)</Tap>}
+              {p.planPausedAt ? <Tap className="w-full sm:w-auto">Resume my plan</Tap> : <Tap className="w-full sm:w-auto">Pause (I’m away)</Tap>}
             </form>
           </Card>
           );
@@ -252,7 +252,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
         <Card title="Payment history" actions={<a href={`/hub/${token}/statement`} className={textLink}>Statement</a>}>
           {payments.length ? (
             <ul className="-my-2.5 divide-y divide-line-soft">{payments.map((p) => <li key={p.id} className="flex items-baseline justify-between gap-3 py-2.5"><span className="min-w-0 tabular-nums">{p.receivedAt.toLocaleDateString("en-CA", { timeZone: "America/Edmonton", month: "short", day: "numeric", year: "numeric" })}<span className="block text-sm text-ink-soft">{p.method === "ETRANSFER" ? "e-Transfer" : p.method.charAt(0) + p.method.slice(1).toLowerCase()} · invoice #{p.invoice.number}</span></span><span className="shrink-0 font-semibold tabular-nums">{cad(p.amountCents - p.refundedCents)}</span></li>)}</ul>
-          ) : <p className="text-ink-soft">No payments yet. They&apos;ll be listed here as we receive them.</p>}
+          ) : <p className="text-ink-soft">No payments yet. They’ll be listed here as we receive them.</p>}
         </Card>
         {(cards || card) && (
           <Card title="Card on file">
@@ -271,7 +271,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
               </>
             ) : (
               <form action={hubSaveCard} className="space-y-3">{hidden}
-                <p>Optional. e-Transfer and cash always work; a saved card is there if you&apos;d rather not think about it. You type the card on Stripe&apos;s secure page, and we never see or keep the number.</p>
+                <p>Optional. e-Transfer and cash always work; a saved card is there if you’d rather not think about it. You type the card on Stripe’s secure page, and we never see or keep the number.</p>
                 <TickRow name="autopay"><b className="font-semibold">Charge this card automatically for my invoices.</b> We email each invoice first, with the date the card will be charged. You can turn this off here any time.</TickRow>
                 <Tap className="w-full sm:w-auto">Save a card</Tap>
               </form>
@@ -280,7 +280,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
         )}
         {c.phone && (
           <Card title="Text updates" actions={c.smsOptIn ? <Badge tone="green">On</Badge> : <Badge tone="gray">Off</Badge>}>
-            <p>{c.smsOptIn ? `We text ${prettyPhone(c.phone)} when we're on the way and when the job's done.` : `Want a text at ${prettyPhone(c.phone)} when we're on the way and when the job's done?`}</p>
+            <p>{c.smsOptIn ? `We text ${prettyPhone(c.phone)} when we’re on the way and when the job’s done.` : `Want a text at ${prettyPhone(c.phone)} when we’re on the way and when the job’s done?`}</p>
             <form action={hubSetTexts} className="mt-3">{hidden}<input type="hidden" name="on" value={c.smsOptIn ? "0" : "1"} />
               <Tap className="w-full sm:w-auto">{c.smsOptIn ? "Stop texts" : "Yes, text me"}</Tap>
             </form>

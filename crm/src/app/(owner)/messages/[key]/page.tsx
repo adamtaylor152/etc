@@ -41,7 +41,7 @@ export default async function Thread({ params, searchParams }: PageProps<"/messa
   await db.textMessage.updateMany({ where: { ...where, direction: "IN", readAt: null }, data: { readAt: new Date() } });
 
   const optedOut = !!client?.smsOptOutAt;
-  const disabled = !smsEnabled() ? "Texting isn't set up yet. Ask whoever runs your hosting to turn it on."
+  const disabled = !smsEnabled() ? "Texting isn’t set up yet. Ask whoever runs your hosting to turn it on."
     : !phone ? "No mobile number on file. Add one on the client page."
     : client?.smsOptOutAt ? `${client.firstName} texted STOP. They have to text START before you can text them.` : undefined;
   const name = client ? clientName(client) : prettyPhone(number!);
@@ -60,7 +60,7 @@ export default async function Thread({ params, searchParams }: PageProps<"/messa
           </p>
         </div>
         {phone && <a href={`tel:${phone}`} className={btn("secondary", "min-h-11 px-3 sm:min-h-10 sm:px-4")} aria-label={`Call ${name}`}><Phone className="size-4" aria-hidden /><span className="hidden sm:inline">Call</span></a>}
-        {client && <Link href={`/clients/${client.id}`} className={btn("secondary", "min-h-11 px-3 sm:min-h-10 sm:px-4")} aria-label={`Open ${name}'s client page`}><User className="size-4" aria-hidden /><span className="hidden sm:inline">Client</span></Link>}
+        {client && <Link href={`/clients/${client.id}`} className={btn("secondary", "min-h-11 px-3 sm:min-h-10 sm:px-4")} aria-label={`Open ${name}’s client page`}><User className="size-4" aria-hidden /><span className="hidden sm:inline">Client</span></Link>}
       </header>
 
       {unknown && (
@@ -126,7 +126,7 @@ export default async function Thread({ params, searchParams }: PageProps<"/messa
                     <time dateTime={t.createdAt.toISOString()}>{time(t.createdAt)}</time>{t.type !== "SMS" && <span>· {t.type}</span>}{out && <span className={failed ? "font-semibold text-red-700" : ""}>· {STATUS[t.status] ?? t.status}</span>}
                   </p>
                   {/* The stored error is the provider's own words: kept on the row and in the logs, never shown. */}
-                  {t.error && <p className={`max-w-[85%] px-1 text-xs text-red-700 ${out ? "text-right" : ""}`}>{out ? "Couldn't send. Try again, or check texting is set up." : "Couldn't download an attachment."}</p>}
+                  {t.error && <p className={`max-w-[85%] px-1 text-xs text-red-700 ${out ? "text-right" : ""}`}>{out ? "Couldn’t send. Try again, or check texting is set up." : "Couldn’t download an attachment."}</p>}
                   {t.media.length > 0 && <PhotoLinks messageKey={key} messageId={t.id} media={t.media} jobs={jobs} quotes={quotes} canLink={!!client} out={out} />}
                 </div>
               </li>

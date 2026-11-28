@@ -80,7 +80,7 @@ export default async function Marketing({ searchParams }: PageProps<"/marketing"
                 </li>
               ))}
             </ul>
-          ) : <Empty>No referrals yet. Each client&apos;s share link is in their client hub and on their client page.</Empty>}
+          ) : <Empty>No referrals yet. Each client’s share link is in their client hub and on their client page.</Empty>}
         </Card>
 
         <Card title="Automated emails">
@@ -127,7 +127,7 @@ export default async function Marketing({ searchParams }: PageProps<"/marketing"
                 </SwitchRow>
                 <div className="mt-5 space-y-2">
                   <H3>Referrals</H3>
-                  <InlineField>Referrer gets $<input name="referralReward" type="number" min={0} step="1" defaultValue={s.referralRewardCents / 100} className={`${numCls} ml-1`} /> credit when the new client&apos;s first invoice is paid</InlineField>
+                  <InlineField>Referrer gets $<input name="referralReward" type="number" min={0} step="1" defaultValue={s.referralRewardCents / 100} className={`${numCls} ml-1`} /> credit when the new client’s first invoice is paid</InlineField>
                   <InlineField>New client gets $<input name="referralDiscount" type="number" min={0} step="1" defaultValue={s.referralDiscountCents / 100} className={`${numCls} ml-1`} /> off their first invoice</InlineField>
                 </div>
               </div>
@@ -137,7 +137,7 @@ export default async function Marketing({ searchParams }: PageProps<"/marketing"
                   <InlineField>Between
                     <select name="missedCallFromHour" defaultValue={s.missedCallFromHour} aria-label="From" className={inlineCls}>{hours.slice(0, 24).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</select> and
                     <select name="missedCallToHour" defaultValue={s.missedCallToHour} aria-label="To" className={inlineCls}>{hours.slice(1).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</select></InlineField>
-                  <p className="max-w-[70ch] text-xs text-ink-soft">Once per number per day, never to a number that texted STOP, and a “Call back” task lands on today. A call missed outside those hours gets its text when they start. Calls your phone&apos;s voicemail picked up count as answered, so they get no text.</p>
+                  <p className="max-w-[70ch] text-xs text-ink-soft">Once per number per day, never to a number that texted STOP, and a “Call back” task lands on today. A call missed outside those hours gets its text when they start. Calls your phone’s voicemail picked up count as answered, so they get no text.</p>
                 </SwitchRow>
                 <div className="mt-5">
                   <H3>Skipped visits</H3>
@@ -145,7 +145,7 @@ export default async function Marketing({ searchParams }: PageProps<"/marketing"
                     <div className="flex flex-wrap gap-x-5">
                       {(["BLOCKED_BY_CAR", "NO_ACCESS", "WEATHER"] as const).map((k) => [k, SKIP_LABEL[k].toLowerCase()] as const).map(([k, l]) => <label key={k} className="flex min-h-10 items-center gap-2"><input type="checkbox" name="skipNoticeReasons" value={k} defaultChecked={s.skipNoticeReasons.includes(k)} className="size-5" />{l}</label>)}
                     </div>
-                    <p className="max-w-[70ch] text-xs text-ink-soft">Says what happened, that there&apos;s no charge, and what to do next. Never sent for “already cleared”, “below the trigger depth”, “client cancelled” or “other”. Goes 3 minutes after the skip; reopening the visit in that time stops it.</p>
+                    <p className="max-w-[70ch] text-xs text-ink-soft">Says what happened, that there’s no charge, and what to do next. Never sent for “already cleared”, “below the trigger depth”, “client cancelled” or “other”. Goes 3 minutes after the skip; reopening the visit in that time stops it.</p>
                   </SwitchRow>
                 </div>
               </div>

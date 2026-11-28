@@ -114,7 +114,7 @@ export default async function Team({ searchParams }: PageProps<"/settings/team">
                   <span className="mb-1 block text-sm font-semibold">Calendar feed</span>
                   <input readOnly value={feed} aria-describedby={`feed-${u.id}`} className="min-h-10 w-full select-all rounded-lg border border-line bg-tint px-3 py-2 font-mono text-base focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-[13px]" />
                 </label>
-                <p id={`feed-${u.id}`} className="mt-1 max-w-[70ch] text-xs text-ink-soft">Click the link to select it, then copy. Add it to Google, Apple or Outlook as a subscribed calendar; anyone with this link can see {personName(u)}&apos;s schedule. Reset it if the link got out or they leave.</p>
+                <p id={`feed-${u.id}`} className="mt-1 max-w-[70ch] text-xs text-ink-soft">Click the link to select it, then copy. Add it to Google, Apple or Outlook as a subscribed calendar; anyone with this link can see {personName(u)}’s schedule. Reset it if the link got out or they leave.</p>
                 <form action={calendarReset} className="mt-3">
                   <input type="hidden" name="userId" value={u.id} />
                   <ConfirmButton message={`Make a new calendar link for ${personName(u)}? The old link stops working, so any calendar using it stops updating until the new one is added.`} className={btn("secondary")}>Reset calendar link</ConfirmButton>

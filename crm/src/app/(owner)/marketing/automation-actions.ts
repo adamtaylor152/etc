@@ -25,7 +25,7 @@ export async function automationSave(f: FormData) {
   await db.campaign.update({ where: { id: c.id }, data: { subject: subject || null, blocks: blocks.data as Prisma.InputJsonValue, audience: cfg.data as Prisma.InputJsonValue, ...(next === "off" ? { automationOn: false } : {}) } });
   if (next === "on" || next === "test") {
     const biz = await db.business.findUniqueOrThrow({ where: { id: user.businessId } });
-    if (!biz.mailingAddress) return fail("Add your business mailing address in Settings first (Canada's anti-spam law requires it in these emails)");
+    if (!biz.mailingAddress) return fail("Add your business mailing address in Settings first (Canada’s anti-spam law requires it in these emails)");
     if (!subject || !blocks.data.length) return fail("Add a subject and some content first");
     if (next === "test") await sendCampaign(user, c.id, { testTo: env.ownerEmails });
     else await db.campaign.update({ where: { id: c.id }, data: { automationOn: true } });

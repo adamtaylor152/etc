@@ -20,7 +20,7 @@ export default async function NewMessage({ searchParams }: PageProps<"/messages/
         <div className="max-w-md"><Flash error={typeof sp.error === "string" ? sp.error : undefined} /></div>
         <form action={textStart} className="max-w-md space-y-4">
           <Field label="Client" hint="Search by name, phone or email."><ClientSelect /></Field>
-          <p className="flex items-center gap-3 text-xs font-medium text-ink-soft before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or text a number that isn&apos;t a client yet</p>
+          <p className="flex items-center gap-3 text-xs font-medium text-ink-soft before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or text a number that isn’t a client yet</p>
           <Field label="Phone number"><Input name="number" type="tel" inputMode="tel" placeholder="(403) 555-0101" className="min-h-11 tabular-nums" /></Field>
           <FormActions cancel="/messages"><Button>Open conversation</Button></FormActions>
         </form>
