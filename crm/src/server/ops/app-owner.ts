@@ -1,5 +1,6 @@
 // The phone app's owner tools (src/app/api/app/owner/*): clients, requests, the schedule, quotes and snow, shaped for a
 // phone. Read models only, plus thin wrappers over the existing ops; no business rule lives here.
+import { cardLabel } from "@/server/billing/autopay";
 import { Prisma } from "@/generated/prisma/client";
 import { activityFeed } from "../activity";
 import { invoiceView } from "../billing/invoice";
@@ -73,6 +74,8 @@ export async function clientDetail(businessId: string, id: string, today = today
     id: c.id, name: clientName(c), firstName: c.firstName, lastName: c.lastName, companyName: c.companyName,
     phones: phones.map((p) => ({ number: p.number, label: p.label })), emails: emails.map((e) => ({ address: e.address, label: e.label })),
     notes: c.notes, tags: c.tags, doNotService: c.doNotService, archived: !!c.archivedAt,
+    // Card on file: display data only. Owners can remove it or turn auto-pay off, never add a card or turn auto-pay on.
+    card: c.cardLast4 ? { label: cardLabel(c), expMonth: c.cardExpMonth, expYear: c.cardExpYear, autoPay: !!c.autoPayConsentAt } : null,
     balanceCents: ledger(c.invoices, c.payments).balanceCents, creditCents: credits._sum.amountCents ?? 0,
     properties: c.properties.map((p) => ({ id: p.id, address: p.formatted, community: p.community?.name ?? null, gateCode: p.gateCode, accessNotes: p.accessNotes })),
     requests: c.requests.map((r) => ({ id: r.id, number: r.number, title: r.title, status: r.status, createdAt: r.createdAt })),
@@ -121,7 +124,7 @@ export async function requestDetail(businessId: string, id: string) {
     id: r.id, number: r.number, title: r.title, status: r.status, source: r.source, createdAt: r.createdAt,
     client: { id: r.clientId, name: clientName(r.client), phone: r.client.phone, email: r.client.email || null, doNotService: r.client.doNotService },
     services: r.services, snowPlan: r.snowPlan, iceMelt: r.iceMelt, preferredDate: dateOnly(r.preferredDate), estimate: r.estimateText,
-    address: r.property?.formatted ?? null, community: r.property?.community?.name ?? null, accessNotes: r.accessNotes, notes: r.notes,
+    propertyId: r.propertyId, address: r.property?.formatted ?? null, community: r.property?.community?.name ?? null, accessNotes: r.accessNotes, notes: r.notes,
     assessmentAt: r.assessmentAt, lostReason: r.lostReason, photos,
     jobs: r.jobs, quotes: r.quotes,
   };
