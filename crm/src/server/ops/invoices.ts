@@ -45,6 +45,9 @@ async function depositPlan(tx: Tx, jobIds: string[], lines: { jobId?: string | n
 }
 
 const taken = () => new TransitionError("A deposit or credit was just used on another invoice. Refresh and try again.");
+/** A credit row changed between its read and its write (taken back, or used elsewhere). Nothing was saved. */
+export const CREDIT_CHANGED = "The client's account credit changed while this was being saved. Nothing was changed. Refresh and try again.";
+const lockInvoice = (tx: Tx, id: string) => tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${id} FOR UPDATE`;
 
 /** Referrals (of `ids`) with some of their credit still used on an invoice. */
 const stillUsed = async (tx: Tx, ids: string[]) =>
@@ -61,7 +64,8 @@ async function pickCredits(tx: Tx, clientId: string, owing: number) {
 async function claimCredits(tx: Tx, businessId: string, clientId: string, picked: Awaited<ReturnType<typeof pickCredits>>, invoiceId: string) {
   for (const c of picked.use) {
     const row = picked.open.find((x) => x.id === c.id)!;
-    if ((await tx.clientCredit.updateMany({ where: { id: row.id, appliedToInvoiceId: null }, data: { appliedToInvoiceId: invoiceId, amountCents: c.cents } })).count !== 1) throw taken();
+    // Still unused and at the amount read: a refund that took some of it back since then makes this invoice try again.
+    if ((await tx.clientCredit.updateMany({ where: { id: row.id, appliedToInvoiceId: null, amountCents: row.amountCents }, data: { appliedToInvoiceId: invoiceId, amountCents: c.cents } })).count !== 1) throw taken();
     if (c.cents < row.amountCents) await tx.clientCredit.create({ data: { businessId, clientId, amountCents: row.amountCents - c.cents, reason: row.reason, paymentId: row.paymentId, referralId: row.referralId } });
   }
   const refIds = picked.open.filter((c) => picked.use.some((u) => u.id === c.id) && c.referralId).map((c) => c.referralId!);
@@ -335,6 +339,7 @@ export async function applyLateFees() {
  *   Not when their email bounces: they couldn't be told first.
  */
 export async function issueInvoice(t: Tx, invoiceId: string) {
+  await lockInvoice(t, invoiceId); // as void, edit and payment do: a void or edit at this moment waits, or is waited for and read
   const inv = await t.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { client: true } });
   if (inv.status !== "DRAFT") return inv;
   const today = todayLocal(), due = dueDate(today, inv.paymentTerms);
@@ -352,6 +357,7 @@ export async function issueInvoice(t: Tx, invoiceId: string) {
 
 export async function sendInvoice(user: Actor, invoiceId: string, tx?: Tx) {
   const run = async (t: Tx) => {
+    await lockInvoice(t, invoiceId); // so a void at the same moment can't land between this check and the email
     const inv = await t.invoice.findFirstOrThrow({ where: { id: invoiceId, businessId: user.businessId }, include: { client: true } });
     if (inv.status === "VOID" || inv.status === "BAD_DEBT") throw new TransitionError("Void invoices can't be sent");
     if (inv.status === "DRAFT") await issueInvoice(t, inv.id);
@@ -453,14 +459,18 @@ export async function recordPayment(user: Actor, input: {
 /** Undo a manually recorded payment (typo, cheque bounced). Card payments are refunded in Stripe instead. */
 export async function deletePayment(user: Actor, paymentId: string) {
   await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${paymentId} FOR UPDATE`; // as a refund does: one of them waits for the other
     const p = await tx.payment.findFirstOrThrow({ where: { id: paymentId, businessId: user.businessId } });
     if (p.method === "CARD") throw new TransitionError("Card payments can't be removed. Refund it instead.");
-    // An overpayment's extra went to account credit: it leaves with the payment, unless it has been spent.
+    const held = p.amountCents - p.refundedCents;
+    if (await takeBackDeposit(tx, p.invoiceId, held, false)) throw new TransitionError(DEPOSIT_SPENT); // locks the job invoice, then the deposit
+    // An overpayment's extra went to account credit: it leaves with the payment, unless it has been spent. Its invoice,
+    // then its credit rows are locked, so it can't be spent between this check and the delete.
+    await lockInvoice(tx, p.invoiceId);
+    await tx.$queryRaw`SELECT id FROM "ClientCredit" WHERE "paymentId" = ${p.id} ORDER BY id FOR UPDATE`;
     const extra = await tx.clientCredit.findMany({ where: { paymentId: p.id } });
     if (extra.some((c) => c.appliedToInvoiceId)) throw new TransitionError("The extra from this payment was already used as credit on another invoice. Refund it instead.");
-    const held = p.amountCents - p.refundedCents;
-    if (await takeBackDeposit(tx, p.invoiceId, held, false)) throw new TransitionError(DEPOSIT_SPENT);
-    await tx.clientCredit.deleteMany({ where: { paymentId: p.id } });
+    if ((await tx.clientCredit.deleteMany({ where: { id: { in: extra.map((c) => c.id) }, appliedToInvoiceId: null } })).count !== extra.length) throw new TransitionError(CREDIT_CHANGED);
     await tx.payment.delete({ where: { id: p.id } });
     await takeBackDeposit(tx, p.invoiceId, held, true); // a deposit taken off the job invoice: that invoice asks for it again
     await recompute(tx, p.invoiceId);
@@ -566,12 +576,14 @@ export async function updateDraftInvoice(user: Actor & { id: string }, invoiceId
 }
 
 export async function setBadDebt(user: Actor, invoiceId: string, bad: boolean) {
-  const inv = await db.invoice.findFirstOrThrow({ where: { id: invoiceId, businessId: user.businessId } });
-  if (bad && inv.kind === "DEPOSIT") throw new TransitionError("A deposit can't be written off. It closes when the job is invoiced. If the work isn't going ahead, refund any payment on it, then void it.");
-  if (bad && inv.status !== "AWAITING_PAYMENT") throw new TransitionError("Only unpaid invoices can be written off");
-  if (!bad && inv.status !== "BAD_DEBT") return;
   await db.$transaction(async (tx) => {
-    await tx.invoice.update({ where: { id: invoiceId }, data: bad ? { status: "BAD_DEBT", badDebtAt: new Date() } : { status: "AWAITING_PAYMENT", badDebtAt: null } });
+    await lockInvoice(tx, invoiceId); // a payment landing at this moment (webhook, auto-pay, e-Transfer match) waits, or is waited for and read
+    const inv = await tx.invoice.findFirstOrThrow({ where: { id: invoiceId, businessId: user.businessId } });
+    if (bad && inv.kind === "DEPOSIT") throw new TransitionError("A deposit can't be written off. It closes when the job is invoiced. If the work isn't going ahead, refund any payment on it, then void it.");
+    if (bad && inv.status !== "AWAITING_PAYMENT") throw new TransitionError("Only unpaid invoices can be written off");
+    if (!bad && inv.status !== "BAD_DEBT") return;
+    const res = await tx.invoice.updateMany({ where: { id: invoiceId, status: inv.status }, data: bad ? { status: "BAD_DEBT", badDebtAt: new Date() } : { status: "AWAITING_PAYMENT", badDebtAt: null } });
+    if (res.count !== 1) throw new TransitionError("This invoice changed. Refresh and try again.");
     if (!bad) await recompute(tx, invoiceId); // paid in full while written off: undoing the write-off shows it paid
   });
 }
@@ -621,12 +633,19 @@ export async function settleRefund(user: Actor & { id: string }, invoiceId: stri
  */
 export const DEPOSIT_SPENT = "Part of this deposit was already used as credit on another of the client's invoices. Void that invoice first, then try again.";
 export async function takeBackDeposit(tx: Tx, invoiceId: string, cents: number, apply: boolean, refund = false) {
+  const first = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
+  if (first.kind !== "DEPOSIT" || !first.appliedToInvoiceId || cents <= 0) return 0;
+  // The job invoice, then the deposit, then the credit rows below (the order an edit or a void takes them), each read
+  // under its lock: none of them can change, or be used on another invoice, until this transaction ends.
+  await lockInvoice(tx, first.appliedToInvoiceId);
+  await lockInvoice(tx, first.id);
   const dep = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
-  if (dep.kind !== "DEPOSIT" || !dep.appliedToInvoiceId || cents <= 0) return 0;
-  await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${dep.appliedToInvoiceId} FOR UPDATE`; // invoice row before credit rows, as an edit does
-  const target = await tx.invoice.findUniqueOrThrow({ where: { id: dep.appliedToInvoiceId } });
+  if (dep.appliedToInvoiceId !== first.appliedToInvoiceId) throw new TransitionError("This deposit changed. Refresh and try again.");
+  const target = await tx.invoice.findUniqueOrThrow({ where: { id: first.appliedToInvoiceId } });
   const used = await tx.invoiceLineItem.findFirst({ where: { invoiceId: target.id, name: `Less deposit (invoice #${dep.number})` } });
   const line = target.status === "VOID" ? null : used;
+  const reasons = [`Rest of deposit (invoice #${dep.number})`, `Deposit returned (void invoice #${target.number})`];
+  await tx.$queryRaw`SELECT id FROM "ClientCredit" WHERE "clientId" = ${dep.clientId} AND "appliedToInvoiceId" IS NULL AND reason = ANY(${reasons}) ORDER BY id FOR UPDATE`;
   const rest = (await tx.clientCredit.findMany({ where: { clientId: dep.clientId, appliedToInvoiceId: null, reason: `Rest of deposit (invoice #${dep.number})` }, orderBy: { createdAt: "asc" } })).map((c) => ({ ...c, full: c.amountCents }));
   // Voiding that invoice turned the part it used back into "Deposit returned" credit (voidInvoice): that is this
   // deposit's remainder too, up to what the void invoice's line took. ponytail: two deposits on one voided invoice share
@@ -645,8 +664,10 @@ export async function takeBackDeposit(tx: Tx, invoiceId: string, cents: number, 
   for (const c of rest) {
     const take = Math.min(left, c.amountCents);
     if (take <= 0) break;
-    if (take === c.full) await tx.clientCredit.delete({ where: { id: c.id } });
-    else await tx.clientCredit.update({ where: { id: c.id }, data: { amountCents: { decrement: take } } });
+    // Still unused and as read (always, under the lock above; checked so a credit on an invoice is never taken back).
+    const where = { id: c.id, appliedToInvoiceId: null, amountCents: c.full };
+    const res = take === c.full ? await tx.clientCredit.deleteMany({ where }) : await tx.clientCredit.updateMany({ where, data: { amountCents: { decrement: take } } });
+    if (res.count !== 1) throw new TransitionError(CREDIT_CHANGED);
     left -= take;
   }
   if (line && split.fromLine > 0) {

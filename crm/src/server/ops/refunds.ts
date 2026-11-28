@@ -62,7 +62,13 @@ export async function refundPayment(user: { id: string; businessId: string }, in
         throw new TransitionError(`Stripe couldn't refund this: ${e instanceof Error ? e.message : "unknown error"}`);
       }
     }
-    await applyRefund(tx, p, input.amountCents, { userId: user.id, via: route.via, reason: input.reason });
+    try {
+      await applyRefund(tx, p, input.amountCents, { userId: user.id, via: route.via, reason: input.reason });
+    } catch (e) {
+      // Nothing here is written, but the card refund already went through: charge.refunded records it (syncStripeRefund).
+      if (route.via === "stripe" && e instanceof TransitionError) throw new TransitionError("The card refund went through, but the client's account changed while it was being saved. It will show here in a minute, once Stripe confirms it.");
+      throw e;
+    }
   }, { timeout: 30_000, maxWait: 10_000 }); // the Stripe round trip happens inside
   kickOutbox();
 }
@@ -106,6 +112,8 @@ export async function syncStripeRefund(paymentIntentId: string, refundedTotalCen
     // credit is taken away; what was already used on another invoice can't be, so the owners are told.
     let changed = updates.length;
     for (const row of fresh > 0 ? rows : []) {
+      // Payment rows, then its credit rows, locked before they are read: none can be used on an invoice in between.
+      await tx.$queryRaw`SELECT id FROM "ClientCredit" WHERE "paymentId" = ${row.id} ORDER BY id FOR UPDATE`;
       const credits = await tx.clientCredit.findMany({ where: { paymentId: row.id }, orderBy: { createdAt: "asc" } });
       const before = extraBack.filter((e) => e.paymentId === row.id);
       // The overpayment as it came in (the credit there is now, plus what earlier refunds took away), less those refunds.
@@ -115,8 +123,11 @@ export async function syncStripeRefund(paymentIntentId: string, refundedTotalCen
       for (const c of credits.filter((x) => !x.appliedToInvoiceId)) {
         const take = Math.min(left, c.amountCents);
         if (take <= 0) break;
-        if (take === c.amountCents) await tx.clientCredit.delete({ where: { id: c.id } });
-        else await tx.clientCredit.update({ where: { id: c.id }, data: { amountCents: { decrement: take } } });
+        const at = { id: c.id, appliedToInvoiceId: null, amountCents: c.amountCents };
+        const res = take === c.amountCents ? await tx.clientCredit.deleteMany({ where: at }) : await tx.clientCredit.updateMany({ where: at, data: { amountCents: { decrement: take } } });
+        // Can't happen under the lock. If it ever does, all of this rolls back and the webhook fails, so Stripe sends it
+        // again: the retry reads the credit as it is then (a used part goes to the owners' notice below), so it settles.
+        if (res.count !== 1) throw new Error(`Credit ${c.id} changed while refund of ${paymentIntentId} was applied; rolled back for Stripe to retry`);
         left -= take;
       }
       const inv = await tx.invoice.findUniqueOrThrow({ where: { id: row.invoiceId } });

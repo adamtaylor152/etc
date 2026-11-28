@@ -38,6 +38,7 @@ export async function applyUnmatched(user: Actor, id: string, allocations: Alloc
     } catch (e) {
       throw new TransitionError((e as Error).message);
     }
+    rows.sort((a, b) => (a.invoiceId < b.invoiceId ? -1 : a.invoiceId > b.invoiceId ? 1 : 0)); // invoice rows in id order: two applications can't deadlock
     for (const r of rows) {
       await recordPayment(user, {
         invoiceId: r.invoiceId, method: u.method, amountCents: r.amountCents, unmatchedPaymentId: u.id, receivedAt: u.receivedAt,
