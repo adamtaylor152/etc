@@ -20,6 +20,11 @@ describe("phone assistant call flow", () => {
     expect(sameAddress("123 Elm Street", "123 Main St NW, Calgary")).toBe(false);
     expect(sameAddress("Main Street", "Main Street, Calgary")).toBe(false); // a house number is required
     expect(sameAddress("123", "123 Main St")).toBe(false);
+    expect(sameAddress("123 Country Village Road NE", "123 Country Hills Boulevard NW")).toBe(false); // the whole street name
+    expect(sameAddress("123 Main St", "123 Main Ave NW, Calgary")).toBe(false); // both say a type: it must agree
+    expect(sameAddress("123 everwillow pk", "123 Everwillow Park SW, Calgary, AB")).toBe(true);
+    expect(sameAddress("123 Everwillow Park Southwest Calgary", "123 Everwillow Pk SW")).toBe(true);
+    expect(sameAddress("123 Country Hills", "123 Country Hills Blvd NW")).toBe(true);
   });
   it("greets known callers by name with the snow heads-up, and asks new ones if they're a client", () => {
     const known = greeting({ firstName: "AJ", snow: { first: "2026-11-29", big: null }, today: "2026-11-28", city: "Calgary" });

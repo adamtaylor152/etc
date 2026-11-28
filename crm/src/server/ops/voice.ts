@@ -3,12 +3,12 @@
 // The caller's number comes from the assistant config (a preset, not the model), and every request is Telnyx-signed.
 // ponytail: caller ID is trusted as the account (owner's call: $35 jobs, nobody spoofs a number for snow shovelling).
 // A caller on a number we don't have says their account phone or address once (identify), then passes `account`.
-import { bookingMenu, normalizeAddress, placeBooking } from "../booking/create";
+import { bookingMenu, bookingPrices, normalizeAddress, placeBooking } from "../booking/create";
 import { claimReschedule, clientMovesVisit, publicTimes, rescheduleTimes, slotText } from "../booking/slots";
 import { BookingError, bookingLabels, validate, whenText } from "../booking/validate";
 import { fmtMin, localParts } from "../availability";
 import { addDays, dateOnly, dayWord, prettyDate, todayLocal, toDbDate } from "../dates";
-import { db } from "../db";
+import { businessId, db } from "../db";
 import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
 import { arrival } from "../email/sms-templates";
 import { forecast, snowByDay } from "../forecast";
@@ -17,7 +17,7 @@ import { limited } from "../http";
 import { money } from "../money";
 import { clientName } from "../queries";
 import { getSettings } from "../settings";
-import { toE164 } from "../sms";
+import { smsFrom, toE164 } from "../sms";
 import { windowHint } from "../windows";
 import { clientByPhone } from "./texts";
 
@@ -44,11 +44,44 @@ export function afterDial(dialStatus: string, assistantId: string) {
 /** CallLog status for a Dial outcome: answered by us, missed (caller hung up while it rang), or the assistant took it. */
 export const callStatus = (dialStatus: string) => (dialStatus === "completed" ? "answered" : dialStatus === "canceled" ? "missed" : "assistant");
 
+/** Log an inbound call once per CallSid (Telnyx retries callbacks; the upsert is one atomic insert-or-read). */
+export async function recordCall(form: URLSearchParams, status: string) {
+  const sid = form.get("CallSid");
+  if (!sid) return null;
+  const bid = await businessId(), from = toE164(form.get("From")) ?? form.get("From") ?? "";
+  const client = from ? await clientByPhone(bid, from) : null, durationSec = Number(form.get("DialCallDuration")) || null;
+  const at = Date.parse(form.get("CallInitiatedAt") ?? ""); // when it started, not when this callback came (after the ring)
+  const startedAt = Number.isFinite(at) ? new Date(at) : new Date(Date.now() - (durationSec ?? 0) * 1000);
+  return db.callLog.upsert({
+    where: { providerId: sid }, update: {},
+    create: { businessId: bid, clientId: client?.id, providerId: sid, direction: "IN", from, to: smsFrom(), status, durationSec, startedAt },
+  });
+}
+
 // ---------- who's calling ----------
-/** "123 Main Street" said on the phone vs "123 Main St NW, Calgary" on file: same house number and street name. Pure, unit-tested. */
+const TYPES: Record<string, string> = {
+  st: "street", street: "street", ave: "avenue", av: "avenue", avenue: "avenue", rd: "road", road: "road", blvd: "boulevard", boulevard: "boulevard",
+  dr: "drive", drive: "drive", cres: "crescent", crescent: "crescent", ct: "court", court: "court", pl: "place", place: "place", ln: "lane", lane: "lane",
+  way: "way", pk: "park", park: "park", gate: "gate", gt: "gate", cir: "circle", circle: "circle", ter: "terrace", terr: "terrace", terrace: "terrace",
+  cl: "close", close: "close", mews: "mews", bay: "bay", rise: "rise", grn: "green", green: "green", gr: "grove", grove: "grove", mnr: "manor", manor: "manor",
+  ldg: "landing", landing: "landing", pt: "point", point: "point", vw: "view", view: "view", hl: "hill", hill: "hill", hts: "heights", heights: "heights",
+  sq: "square", square: "square", tr: "trail", trl: "trail", trail: "trail", link: "link", row: "row", cmn: "common", common: "common", hwy: "highway", highway: "highway",
+};
+const TAIL = new Set(["sw", "nw", "ne", "se", "southwest", "northwest", "northeast", "southeast", "calgary", "ab", "alberta", "canada"]);
+
+/** "123 Everwillow Pk SW, Calgary" -> number, street name words, street type (or null when not said). Pure. */
+function streetParts(addr: string) {
+  const t = normalizeAddress(addr.split(",")[0]).split(" ");
+  while (t.length > 1 && TAIL.has(t[t.length - 1])) t.pop();
+  const type = t.length > 2 && TYPES[t[t.length - 1]] ? TYPES[t.pop()!] : null;
+  return { num: t[0] ?? "", name: t.slice(1).join(" "), type };
+}
+
+/** "123 Everwillow Park" said on the phone vs "123 Everwillow Pk SW, Calgary" on file: same house number and the whole
+ *  street name; the street type too when both have one (Main St is not Main Ave). Pure, unit-tested. */
 export function sameAddress(said: string, onFile: string) {
-  const a = normalizeAddress(said).split(" "), b = normalizeAddress(onFile.split(",")[0]).split(" ");
-  return a.length >= 2 && /\d/.test(a[0]) && a[0] === b[0] && a[1] === b[1];
+  const a = streetParts(said), b = streetParts(onFile);
+  return /\d/.test(a.num) && a.num === b.num && !!a.name && a.name === b.name && (!a.type || !b.type || a.type === b.type);
 }
 
 const HOUR = 3_600_000;
@@ -175,7 +208,7 @@ export const tools: Record<string, Tool> = {
   async open_times(bid) {
     const days = await publicTimes(bid);
     const wins = (await getSettings(db, bid)).arrivalWindows;
-    return { days: days.filter((d) => d.windows.length).map((d) => ({ date: d.date, day: prettyDate(d.date), windows: d.windows.map((k) => { const w = wins.find((x) => x.key === k)!; return { key: k, label: `${w.label} (${windowHint(w)})` }; }) })) };
+    return { days: days.filter((d) => d.windows.length).map((d) => ({ date: d.date, day: prettyDate(d.date), windows: d.windows.flatMap((k) => { const w = wins.find((x) => x.key === k); return w ? [{ key: k, label: `${w.label} (${windowHint(w)})` }] : []; }) })).filter((d) => d.windows.length) };
   },
 
   /** Book a service, same rules as the website form. Existing clients: the email on file, and their saved address when it's one of theirs. */
@@ -191,7 +224,7 @@ export const tools: Record<string, Tool> = {
         name: str(a.name, 100) || (known ? clientName(known) : ""), email: known?.email || str(a.email, 200), phone: caller, address: saved?.formatted ?? said, access: str(a.access),
         notes: `${str(a.notes, 1800)}\n(Booked by phone with the assistant.)`.trim(), plan: str(a.plan, 40), payment: str(a.payment, 20),
         date: str(a.date, 10), size: str(a.size, 20), services: Array.isArray(a.services) ? a.services.map((s) => str(s, 80)) : [], icemelt: a.icemelt === true,
-      }, todayLocal(), bookingLabels(services));
+      }, todayLocal(), bookingLabels(services), await bookingPrices(db, bid)); // the price book, like the website form
     } catch (e) {
       if (e instanceof BookingError) return { error: `${e.message}. Allowed services: ${bookingLabels(services).join(", ")}. Payment: Cash or e-Transfer. Plan (snow): One-time visit or Every snowfall. Size (snow): Standard, Large or Oversized.` };
       throw e;
@@ -241,10 +274,13 @@ export const tools: Record<string, Tool> = {
     const c = await whoIs(bid, caller, a);
     if (!c) return { error: "Not a client yet. Book them with book, or tell them to visit etccrew.ca." };
     if (c.smsOptOutAt) return { error: "They texted STOP, so we can't text them. Their page link is in every email from us." };
-    // They asked for it on this call, so no "text me" opt-in is needed (like missed-call text-back); one per 10 minutes.
-    const sent = await enqueueSms(db, { businessId: bid, template: "sms.hub_link", client: { id: c.id, phone: caller, smsOptIn: true, smsOptOutAt: c.smsOptOutAt }, props: { clientId: c.id }, dedupeKey: `voice-link:${c.id}:${Math.floor(Date.now() / 600_000)}` });
+    // The link opens their whole account, so it only goes to a number on the account: this one if it's theirs, else the
+    // phone on file (a caller who identified from another phone). No "text me" opt-in needed: they asked on this call.
+    const ours = (await clientByPhone(bid, caller))?.id === c.id, to = ours ? caller : toE164(c.phone);
+    if (!to) return { error: "No mobile number on their account to text. Their page link is in every email from us." };
+    const sent = await enqueueSms(db, { businessId: bid, template: "sms.hub_link", client: { id: c.id, phone: to, smsOptIn: true, smsOptOutAt: c.smsOptOutAt }, props: { clientId: c.id }, dedupeKey: `voice-link:${c.id}:${to}:${Math.floor(Date.now() / 600_000)}` });
     kickOutbox();
-    return sent ? { ok: true, sent_to: "the number they're calling from" } : { error: "Couldn't text that number." };
+    return sent ? { ok: true, sent_to: ours ? "the number they're calling from" : "the mobile number on their account" } : { error: "Couldn't text that number." };
   },
 
   /** Anything the assistant can't do: a task on today's list and a notice to the owner. */
@@ -253,8 +289,10 @@ export const tools: Record<string, Tool> = {
     const who = c ? clientName(c) : caller, reason = str(a.reason, 500) || "Asked for a call back.";
     const title = `Call back ${who}`, date = toDbDate(todayLocal());
     if (!(await db.task.count({ where: { businessId: bid, title, date, clientId: c?.id ?? null, completedAt: null } }))) { // one open per caller per day
-      await db.task.create({ data: { businessId: bid, title, date, clientId: c?.id, instructions: `Phone assistant, ${caller}: ${reason}` } });
-      for (const to of env.ownerEmails) await enqueue(db, { businessId: bid, template: "owner.notice", to, priority: 2, props: { title, body: `${caller}: ${reason}`, path: "/tasks" } });
+      await db.$transaction(async (tx) => { // the task and its notices together, so a failed try leaves nothing to skip next time
+        await tx.task.create({ data: { businessId: bid, title, date, clientId: c?.id, instructions: `Phone assistant, ${caller}: ${reason}` } });
+        for (const to of env.ownerEmails) await enqueue(tx, { businessId: bid, template: "owner.notice", to, priority: 2, props: { title, body: `${caller}: ${reason}`, path: "/tasks" } });
+      });
       kickOutbox();
     }
     return { ok: true, say: "Someone from etc. will call them back, usually the same day." };

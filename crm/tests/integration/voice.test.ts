@@ -5,7 +5,10 @@ import { addDays, todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { callStart, tools } from "@/server/ops/voice";
 
-const tag = Date.now().toString(36);
+// No network: a clear forecast (the snow wording is unit-tested in tests/unit/voice.test.ts).
+vi.mock("@/server/forecast", async (orig) => ({ ...(await orig<typeof import("@/server/forecast")>()), forecast: async () => [] }));
+
+const tag = String(Date.now()).slice(-8); // digits: it's the house number in these addresses
 const caller = `+1403${String(Date.now()).slice(-7)}`;
 const other = `+1587${String(Date.now()).slice(-7)}`;
 
@@ -46,7 +49,7 @@ describe("phone assistant tools", () => {
     expect(await tools.request_callback(bid, caller, { reason: "Wants a quote for gutters" })).toMatchObject({ ok: true });
     await tools.request_callback(bid, caller, { reason: "again" });
     expect(await db.task.count({ where: { businessId: bid, clientId: client.id, title: `Call back Voice ${tag}`, completedAt: null } })).toBe(1);
-  });
+  }, 30_000); // ~20 tool calls, each matching the caller against every client (slow on a dev database full of test rows)
 });
 
 describe("signed routes", () => {
