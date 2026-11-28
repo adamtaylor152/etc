@@ -1,6 +1,6 @@
 // Settings › Phone assistant: the questions and answers the assistant may use on calls and in texts.
 import { DetailHeader } from "@/components/detail-header";
-import { Flash } from "@/components/flash";
+import { KeepForm } from "@/components/keep-form";
 import { Saved } from "@/components/settings/fields";
 import { Button, Card, Field, FormActions, Input, Textarea } from "@/components/ui";
 import { MAX_A, MAX_FACTS, MAX_Q } from "@/server/assistant-facts";
@@ -19,12 +19,11 @@ export default async function AssistantSettings({ searchParams }: PageProps<"/se
   return (
     <>
       <DetailHeader back={{ href: "/settings", label: "Settings" }} title="Phone assistant" sub="What the assistant can tell callers and people who text. If an answer isn't here, it offers a call back instead of guessing." />
-      <Flash error={sp.error} />
       <Saved when={!!sp.saved} />
       <div className="max-w-3xl">
         <Card title="Questions and answers">
           <p className="mb-4 text-sm text-ink-soft">Prices come from your price book, and visits and balances from each client, so leave those out. Anyone who calls can hear these.</p>
-          <form action={saveFacts} className="space-y-4">
+          <KeepForm key={JSON.stringify(facts)} action={saveFacts} className="space-y-4 scroll-mt-24">{/* saved: start again from what was saved */}
             {rows.map((f, i) => (
               <fieldset key={i} className="space-y-2 border-t border-line-soft pt-4 first:border-t-0 first:pt-0">
                 <legend className="sr-only">Answer {i + 1}</legend>
@@ -34,7 +33,7 @@ export default async function AssistantSettings({ searchParams }: PageProps<"/se
             ))}
             <p className="text-xs text-ink-soft">Clear both boxes to remove one. Save to get more empty rows. Up to {MAX_FACTS}.</p>
             <FormActions><Button>Save answers</Button></FormActions>
-          </form>
+          </KeepForm>
         </Card>
       </div>
     </>

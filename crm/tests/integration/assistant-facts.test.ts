@@ -24,10 +24,12 @@ describe("what the assistant may say", () => {
     await saveAssistantFacts(user, ["  Do you do roofs? ", "", "Hours?"], [" Yes, with Dad. ", "", "Any time"]);
     expect((await tools.business_info(bid, "x", {})).answers).toEqual([{ q: "Do you do roofs?", a: "Yes, with Dad." }, { q: "Hours?", a: "Any time" }]);
     expect((await getSettings(db, bid)).tipsEnabled).toBe(true);
-    await expect(saveAssistantFacts(user, ["Hours?"], [""])).rejects.toThrow("needs an answer");
-    await expect(saveAssistantFacts(user, [""], ["Any time"])).rejects.toThrow("needs a question");
-    await expect(saveAssistantFacts(user, Array(MAX_FACTS + 1).fill("q"), Array(MAX_FACTS + 1).fill("a"))).rejects.toThrow(`Up to ${MAX_FACTS}`);
-    expect((await getSettings(db, bid)).assistantFacts).toHaveLength(2); // refused saves change nothing
+    const before = await getSettings(db, bid);
+    const tooMany = Array(MAX_FACTS + 1).fill("x");
+    for (const [qs, as, why] of [[["Hours?"], [""], "needs an answer"], [[""], ["Any time"], "needs a question"], [tooMany, tooMany, `Up to ${MAX_FACTS}`]] as [string[], string[], string][]) {
+      await expect(saveAssistantFacts(user, qs, as)).rejects.toThrow(why);
+      expect(await getSettings(db, bid)).toEqual(before); // a refused save changes nothing
+    }
     await saveAssistantFacts(user, [""], [""]);
     expect((await tools.business_info(bid, "x", {})).answers).toEqual([]);
   });
