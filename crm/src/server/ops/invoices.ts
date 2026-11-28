@@ -23,16 +23,13 @@ export const billingEmailFor = async (tx: Tx, client: { id: string; email: strin
 type Actor = { id: string; businessId: string } | { id: null; businessId: string }; // id null = system (Stripe webhook)
 type LineIn = { name: string; quantity: number; unitPriceCents: number; totalCents: number; serviceDate?: Date | null; jobId?: string | null; visitId?: string | null; chargeId?: string };
 
-async function createDraft(tx: Tx, user: Actor, input: {
-  clientId: string; propertyId?: string | null; jobId?: string | null; snowEventId?: string | null; subject: string; lines: LineIn[];
-  instalmentKey?: string; priorNetCents?: number; // earlier instalments of the same price (their tax is already charged)
-}) {
-  if (!input.lines.length) throw new TransitionError("Nothing to invoice");
-  const biz = await tx.business.findUniqueOrThrow({ where: { id: user.businessId } });
-  // Deposits on these jobs' quotes (depositOnJobInvoice): one this invoice takes past the job's price closes (unpaid:
-  // void, part-paid: brought down to what was paid); a closed one not used yet becomes a "Less deposit" line, once.
-  // An open one keeps its money until it closes, so a payment on it later is never left uncounted.
-  const jobIds = [...new Set([input.jobId, ...input.lines.map((l) => l.jobId)].filter((x): x is string => !!x))];
+/**
+ * Deposits on these jobs' quotes, and how each closes with `lines` billed (depositOnJobInvoice): one the job's invoices
+ * take past its price closes (unpaid: void, part-paid: brought down to what was paid); a closed one not used yet is
+ * `deposits`, to become a "Less deposit" line, once. An open one keeps its money until it closes, so a payment on it
+ * later is never left uncounted. `except`: a draft being edited, whose old lines are replaced by `lines`.
+ */
+async function depositPlan(tx: Tx, jobIds: string[], lines: { jobId?: string | null; totalCents: number }[], except?: string) {
   const quotes = jobIds.length ? await tx.quote.findMany({ where: { jobId: { in: jobIds } }, select: { id: true, jobId: true } }) : [];
   // (Still asking but already used: credited while part-paid before this rule. It closes too, and is not credited again.)
   const open = quotes.length ? await tx.invoice.findMany({ where: { kind: "DEPOSIT", quoteId: { in: quotes.map((q) => q.id) }, OR: [{ appliedToInvoiceId: null, status: "PAID" }, { status: "AWAITING_PAYMENT" }] }, orderBy: { number: "asc" } }) : [];
@@ -40,19 +37,58 @@ async function createDraft(tx: Tx, user: Actor, input: {
   for (const d of open) {
     const jobId = quotes.find((q) => q.id === d.quoteId)!.jobId!;
     const job = await tx.job.findUniqueOrThrow({ where: { id: jobId }, select: { discountCents: true, lineItems: { select: { totalCents: true } } } });
-    const earlier = (await tx.invoiceLineItem.aggregate({ where: { jobId, totalCents: { gt: 0 }, invoice: { kind: "STANDARD", status: { not: "VOID" } } }, _sum: { totalCents: true } }))._sum.totalCents ?? 0;
-    const billed = earlier + input.lines.filter((l) => l.jobId === jobId && l.totalCents > 0).reduce((n, l) => n + l.totalCents, 0);
+    const earlier = (await tx.invoiceLineItem.aggregate({ where: { jobId, totalCents: { gt: 0 }, ...(except ? { invoiceId: { not: except } } : {}), invoice: { kind: "STANDARD", status: { not: "VOID" } } }, _sum: { totalCents: true } }))._sum.totalCents ?? 0;
+    const billed = earlier + lines.filter((l) => l.jobId === jobId && l.totalCents > 0).reduce((n, l) => n + l.totalCents, 0);
     closing.set(d.id, depositOnJobInvoice(d, depositPastPrice(billed, d.totalCents, job.lineItems.reduce((n, l) => n + l.totalCents, 0) - job.discountCents)));
   }
-  const deposits = open.filter((d) => !d.appliedToInvoiceId && d.amountPaidCents > 0 && (d.status === "PAID" || closing.get(d.id) === "shrink"));
-  const work = input.lines.map((l) => l.totalCents);
-  // A discount agreed on the quote this job came from comes off the job's first invoice, once.
-  let discountCents = 0;
-  if (jobIds.length === 1) {
-    const job = await tx.job.findUnique({ where: { id: jobIds[0] }, select: { discountCents: true } });
-    const used = job?.discountCents ? await tx.invoice.count({ where: { status: { not: "VOID" }, discountCents: { gt: 0 }, OR: [{ jobId: jobIds[0] }, { lineItems: { some: { jobId: jobIds[0] } } }] } }) : 1;
-    if (job?.discountCents && !used) discountCents = Math.min(job.discountCents, work.reduce((a, b) => a + b, 0));
+  return { open, closing, deposits: open.filter((d) => !d.appliedToInvoiceId && d.amountPaidCents > 0 && (d.status === "PAID" || closing.get(d.id) === "shrink")) };
+}
+
+const taken = () => new TransitionError("A deposit or credit was just used on another invoice. Refresh and try again.");
+/**
+ * Writes what depositPlan decided for invoice `inv`, with `credits` the part of each deposit its "Less deposit" line
+ * takes. Each is claimed only if still unused and unchanged (two invoices, or a payment, at once can't both count it),
+ * and the part this invoice didn't need stays on the client's account. A deposit closed by voiding points here, so
+ * voiding this invoice makes it payable again.
+ */
+async function claimDeposits(tx: Tx, plan: Awaited<ReturnType<typeof depositPlan>>, credits: { id: string; cents: number }[], inv: { id: string; number: number }) {
+  for (const d of plan.open) {
+    const close = plan.closing.get(d.id), at = { id: d.id, appliedToInvoiceId: d.appliedToInvoiceId, status: d.status, amountPaidCents: d.amountPaidCents };
+    if (close === "void" && (await tx.invoice.updateMany({ where: at, data: { status: "VOID", voidedAt: new Date(), voidReason: `Billed in full on invoice #${inv.number}`, appliedToInvoiceId: inv.id, autoPayState: null, autoPayOn: null } })).count !== 1) throw taken();
+    if (close === "shrink") {
+      if ((await tx.invoice.updateMany({ where: at, data: { subtotalCents: d.amountPaidCents, totalCents: d.amountPaidCents, status: "PAID", paidAt: new Date(), autoPayState: null, autoPayOn: null } })).count !== 1) throw taken();
+      await tx.invoiceLineItem.updateMany({ where: { invoiceId: d.id }, data: { unitPriceCents: d.amountPaidCents, totalCents: d.amountPaidCents, description: `The rest is billed on invoice #${inv.number}` } });
+    }
   }
+  for (const c of credits) {
+    const d = plan.deposits.find((x) => x.id === c.id)!;
+    if ((await tx.invoice.updateMany({ where: { id: d.id, appliedToInvoiceId: null, status: "PAID", amountPaidCents: d.amountPaidCents }, data: { appliedToInvoiceId: inv.id } })).count !== 1) throw taken();
+    if (c.cents < d.amountPaidCents) await tx.clientCredit.create({ data: { businessId: d.businessId, clientId: d.clientId, amountCents: d.amountPaidCents - c.cents, reason: `Rest of deposit (invoice #${d.number})` } });
+  }
+}
+const lessDeposit = (d: { number: number }, cents: number) => ({ name: `Less deposit (invoice #${d.number})`, quantity: 1, unitPriceCents: -cents, totalCents: -cents });
+
+/** The quote discount on a job not yet taken off its live invoices (`except`: a draft being edited). */
+async function discountLeft(tx: Tx, jobId: string, except?: string) {
+  const job = await tx.job.findUnique({ where: { id: jobId }, select: { discountCents: true } });
+  if (!job?.discountCents) return 0;
+  const used = (await tx.invoice.aggregate({ where: { status: { not: "VOID" }, ...(except ? { id: { not: except } } : {}), OR: [{ jobId }, { lineItems: { some: { jobId } } }] }, _sum: { discountCents: true } }))._sum.discountCents ?? 0;
+  return Math.max(0, job.discountCents - used);
+}
+
+async function createDraft(tx: Tx, user: Actor, input: {
+  clientId: string; propertyId?: string | null; jobId?: string | null; snowEventId?: string | null; subject: string; lines: LineIn[];
+  instalmentKey?: string; priorNetCents?: number; // earlier instalments of the same price (their tax is already charged)
+}) {
+  if (!input.lines.length) throw new TransitionError("Nothing to invoice");
+  const biz = await tx.business.findUniqueOrThrow({ where: { id: user.businessId } });
+  const jobIds = [...new Set([input.jobId, ...input.lines.map((l) => l.jobId)].filter((x): x is string => !!x))];
+  const plan = await depositPlan(tx, jobIds, input.lines);
+  const deposits = plan.deposits;
+  const work = input.lines.map((l) => l.totalCents);
+  // A discount agreed on the quote this job came from comes off the job's invoices until it is all used: what a small
+  // first invoice couldn't take comes off the next.
+  const discountCents = jobIds.length === 1 ? Math.min(await discountLeft(tx, jobIds[0]), work.reduce((a, b) => a + b, 0)) : 0;
   // Deposits and credits are money already paid (tax included), so they come off what the work totals WITH tax.
   let owing = invoiceTotals(work, discountCents, biz, input.priorNetCents).totalCents;
   const credits = depositCredit(owing, deposits.map((d) => ({ id: d.id, paidCents: d.amountPaidCents })));
@@ -63,7 +99,7 @@ async function createDraft(tx: Tx, user: Actor, input: {
   const creditCents = [...credits, ...creditUse].reduce((n, c) => n + c.cents, 0);
   input = { ...input, lines: [
     ...input.lines,
-    ...credits.map((c) => ({ name: `Less deposit (invoice #${deposits.find((d) => d.id === c.id)!.number})`, quantity: 1, unitPriceCents: -c.cents, totalCents: -c.cents })),
+    ...credits.map((c) => lessDeposit(deposits.find((d) => d.id === c.id)!, c.cents)),
     ...creditUse.map((c) => ({ name: openCredits.find((x) => x.id === c.id)!.reason, quantity: 1, unitPriceCents: -c.cents, totalCents: -c.cents })),
   ] };
   const number = await nextNumber(tx, user.businessId, "INVOICE");
@@ -84,26 +120,10 @@ async function createDraft(tx: Tx, user: Actor, input: {
       if (res.count !== 1) throw new TransitionError("Some charges were already invoiced. Refresh and try again.");
     }
   }
-  // Claim each one only if it is still unused and unchanged (two invoices, or a payment, at once can't both count it),
-  // and never lose the part this invoice didn't need: what is left of a deposit or a credit stays on the client's
-  // account. A deposit closed by voiding points here, so voiding this invoice makes it payable again.
-  const taken = new TransitionError("A deposit or credit was just used on another invoice. Refresh and try again.");
-  for (const d of open) {
-    const close = closing.get(d.id), at = { id: d.id, appliedToInvoiceId: d.appliedToInvoiceId, status: d.status, amountPaidCents: d.amountPaidCents };
-    if (close === "void" && (await tx.invoice.updateMany({ where: at, data: { status: "VOID", voidedAt: new Date(), voidReason: `Billed in full on invoice #${number}`, appliedToInvoiceId: inv.id, autoPayState: null, autoPayOn: null } })).count !== 1) throw taken;
-    if (close === "shrink") {
-      if ((await tx.invoice.updateMany({ where: at, data: { subtotalCents: d.amountPaidCents, totalCents: d.amountPaidCents, status: "PAID", paidAt: new Date(), autoPayState: null, autoPayOn: null } })).count !== 1) throw taken;
-      await tx.invoiceLineItem.updateMany({ where: { invoiceId: d.id }, data: { unitPriceCents: d.amountPaidCents, totalCents: d.amountPaidCents, description: `The rest is billed on invoice #${number}` } });
-    }
-  }
-  for (const c of credits) {
-    const d = deposits.find((x) => x.id === c.id)!;
-    if ((await tx.invoice.updateMany({ where: { id: d.id, appliedToInvoiceId: null, status: "PAID", amountPaidCents: d.amountPaidCents }, data: { appliedToInvoiceId: inv.id } })).count !== 1) throw taken;
-    if (c.cents < d.amountPaidCents) await tx.clientCredit.create({ data: { businessId: user.businessId, clientId: input.clientId, amountCents: d.amountPaidCents - c.cents, reason: `Rest of deposit (invoice #${d.number})` } });
-  }
+  await claimDeposits(tx, plan, credits, inv);
   for (const c of creditUse) {
     const row = openCredits.find((x) => x.id === c.id)!;
-    if ((await tx.clientCredit.updateMany({ where: { id: row.id, appliedToInvoiceId: null }, data: { appliedToInvoiceId: inv.id, amountCents: c.cents } })).count !== 1) throw taken;
+    if ((await tx.clientCredit.updateMany({ where: { id: row.id, appliedToInvoiceId: null }, data: { appliedToInvoiceId: inv.id, amountCents: c.cents } })).count !== 1) throw taken();
     if (c.cents < row.amountCents) await tx.clientCredit.create({ data: { businessId: user.businessId, clientId: input.clientId, amountCents: row.amountCents - c.cents, reason: row.reason, paymentId: row.paymentId } });
   }
   if (creditUse.length) {
@@ -371,6 +391,9 @@ export async function recordPayment(user: Actor, input: {
 }, outerTx?: Tx) {
   if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) throw new TransitionError("Enter an amount");
   const run = async (tx: Tx) => {
+    // Locked first (as settleRefund does): a job invoice bringing this deposit down at the same moment either finishes
+    // first, and this payment sees what is left (the extra becomes credit), or waits and finds the deposit changed.
+    await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${input.invoiceId} FOR UPDATE`;
     const inv = await tx.invoice.findFirstOrThrow({ where: { id: input.invoiceId, businessId: user.businessId } });
     if (inv.status === "VOID") throw new TransitionError("This invoice is void");
     if (input.stripePaymentIntentId && await tx.payment.findUnique({ where: { stripePaymentIntentId: input.stripePaymentIntentId } })) return null; // webhook replay
@@ -478,9 +501,18 @@ export async function updateDraftInvoice(user: Actor & { id: string }, invoiceId
     const ids = lines.flatMap((l) => (l.id ? [l.id] : []));
     if (new Set(ids).size !== ids.length || ids.some((id) => !editable.some((e) => e.id === id))) throw new TransitionError("This invoice changed. Refresh and try again.");
     const biz = await tx.business.findUniqueOrThrow({ where: { id: user.businessId } });
-    const problem = draftEditProblem(lines.map((l) => l.totalCents), -credits.reduce((n, c) => n + c.totalCents, 0), input.discountCents, inv.amountPaidCents, biz);
+    // The deposit rule, as for a new invoice (createDraft): edited lines that take the job past its price close its
+    // deposit, and a closed one not used yet comes off here. ponytail: an edit that brings the lines back under the price
+    // leaves a deposit this draft already closed closed; void the draft and re-create it to have the deposit asked again.
+    const jobOf = (l: { id?: string }) => (l.id ? editable.find((e) => e.id === l.id)!.jobId : inv.jobId);
+    const jobIds = [...new Set([inv.jobId, ...lines.map(jobOf)].filter((x): x is string => !!x))];
+    const plan = await depositPlan(tx, jobIds, lines.map((l) => ({ jobId: jobOf(l), totalCents: l.totalCents })), inv.id);
+    const held = -credits.reduce((n, c) => n + c.totalCents, 0);
+    const fresh = depositCredit(Math.max(0, invoiceTotals(lines.map((l) => l.totalCents), input.discountCents, biz).totalCents - held), plan.deposits.map((d) => ({ id: d.id, paidCents: d.amountPaidCents })));
+    const creditCents = held + fresh.reduce((n, c) => n + c.cents, 0);
+    const problem = draftEditProblem(lines.map((l) => l.totalCents), creditCents, input.discountCents, inv.amountPaidCents, biz);
     if (problem) throw new TransitionError(problem);
-    const totals = invoiceTotalsWithCredits(lines.map((l) => l.totalCents), -credits.reduce((n, c) => n + c.totalCents, 0), input.discountCents, biz);
+    const totals = invoiceTotalsWithCredits(lines.map((l) => l.totalCents), creditCents, input.discountCents, biz);
     // Checked again in the write, so an invoice sent a moment ago can't be changed under the client.
     const res = await tx.invoice.updateMany({
       where: { id: inv.id, status: "DRAFT", kind: "STANDARD" },
@@ -496,6 +528,8 @@ export async function updateDraftInvoice(user: Actor & { id: string }, invoiceId
       else await tx.invoiceLineItem.create({ data: { ...data, invoiceId: inv.id, jobId: inv.jobId } });
     }
     for (const [i, c] of credits.entries()) await tx.invoiceLineItem.update({ where: { id: c.id }, data: { sortOrder: lines.length + i } });
+    for (const [i, c] of fresh.entries()) await tx.invoiceLineItem.create({ data: { ...lessDeposit(plan.deposits.find((d) => d.id === c.id)!, c.cents), invoiceId: inv.id, sortOrder: lines.length + credits.length + i } });
+    await claimDeposits(tx, plan, fresh, inv);
     if (inv.amountPaidCents) await recompute(tx, inv.id); // a part-paid draft whose new total is covered becomes paid
     await logActivity(tx, { businessId: user.businessId, type: "invoice.edited", entityType: "Invoice", entityId: inv.id, actorType: "USER", actorUserId: user.id, clientId: inv.clientId, jobId: inv.jobId ?? undefined });
   });
