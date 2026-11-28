@@ -33,6 +33,9 @@ What callers hear:
     carries on as for a known number.
   - **New:** services, prices and booking only.
 
+**What it knows about the business** is on Settings › Phone assistant: questions and answers you edit, starting from the
+website's FAQ, service area and terms. Changes apply on the next call. Prices stay in the price book.
+
 After a call:
 - **Cut-off bookings** get a text with a booking link (Settings › "Finish-your-booking text", on by default): once per
   number per day, not in quiet hours, and not if they booked, were promised a call back, or texted STOP.
@@ -128,7 +131,8 @@ Pass the value `identify` returned for callers on any other number.
 |---|---|---|
 | `lookup_caller` | none | `{known, first_name, addresses}` from caller ID. Only needed if the greeting didn't load. |
 | `identify` | `phone` or `address`, plus `name` if several clients share the address | Finds an existing client calling from a number we don't have. Returns `account`. |
-| `services` | none | Price list, arrival windows, how to pay. |
+| `services` | none | Price list and arrival windows. |
+| `business_info` | none | What it may say about the business: the answers on Settings › Phone assistant. |
 | `open_times` | none | Open days and windows for an on-site look (any service but snow shovelling). |
 | `book` | `address`, `services` (array of service names), `plan` ("One-time visit" or "Every snowfall", snow only), `size` ("Standard", "Large" or "Oversized", snow only), `payment` ("Cash" or "e-Transfer"), `icemelt` (bool), `access`, `notes`, `date` (one-time snow shovelling: the day they want, or leave it out for the next snowfall; other services: the on-site look's day, with `window` from `open_times`). New clients also need `name` and `email`. | Books it, emails the confirmation and tells you. For a one-time shovel with a big storm (10 cm+) coming later that week, the reply has an `offer` to book that day too. |
 | `my_account` | none | Their addresses, upcoming visits (with `visit_id` and when we'll arrive) and the balance owing. |
@@ -180,6 +184,8 @@ By text ({{telnyx_conversation_channel}} is not phone_call): keep answers under 
 no greeting speech and no "office" transfer; offer request_callback instead. Confirm details back before booking.
 
 Always:
+- General questions (area, timing, what's included, cancelling, paying, who we are): call business_info and answer only
+  from it. If it isn't there, say you're not sure and offer a call back. Never guess.
 - Prices come from services; never make up a price. Anything without one is "quoted after a quick look".
 - If they say "office", or insist on a person, use the office transfer. If that doesn't connect, call
   request_callback with a one-line reason.

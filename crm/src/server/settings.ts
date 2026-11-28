@@ -1,4 +1,5 @@
 // Business.settings JSON, typed with defaults. Every automation switch lives here (Settings → Automations).
+import { MAX_A, MAX_FACTS, MAX_Q, STARTING_FACTS } from "./assistant-facts";
 import { z } from "zod";
 import { brandColorError } from "./brand";
 import type { Db } from "./db";
@@ -60,6 +61,7 @@ export const SettingsSchema = z.object({
   // Branding (Settings › Messages): null = etc. blue and the "etc." wordmark, on emails, client pages and PDFs.
   brandColor: z.string().superRefine((c, ctx) => { const e = brandColorError(c); if (e) ctx.addIssue({ code: "custom", message: e }); }).nullable().default(null),
   logoId: z.string().max(40).nullable().default(null), // Attachment id (see saveLogo)
+  assistantFacts: z.array(z.object({ q: z.string().trim().min(1, "Every answer needs a question").max(MAX_Q), a: z.string().trim().min(1, "Every question needs an answer").max(MAX_A) })).max(MAX_FACTS, `Up to ${MAX_FACTS} answers`).default(STARTING_FACTS),
   quickReplies: z.array(z.string().trim().min(1).max(300)).max(8).default(QUICK_REPLIES),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
