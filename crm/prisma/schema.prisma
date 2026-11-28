@@ -1213,7 +1213,7 @@ model CallLog {
   loggedById  String?
   providerId  String?       @unique
   // Calls the phone assistant took (ops/call-summary.ts)
-  assistantCallId String?   @unique // Telnyx's call_control_id, claimed when the assistant starts
+  assistantCallId String? // Telnyx's CallSidLegacy: the call_control_id the assistant knows the call by
   conversationId String?    @unique // Telnyx's conversation
   summary        String?
   needsFollowUp  Boolean    @default(false)
@@ -1222,6 +1222,7 @@ model CallLog {
   createdAt   DateTime      @default(now())
 
   @@index([businessId, clientId, startedAt])
+  @@index([assistantCallId])
 }
 
 model VisitAssignee {

@@ -42,28 +42,18 @@ export function parseInsight(body: unknown): Insight | null {
   return { conversationId, summary: summary || plain, needsFollowUp, dropped, callLogId: str(m.call_log_id, 40), callId: str(m.call_control_id, 200), target: str(m.telnyx_end_user_target, 60) };
 }
 
-/** The assistant call with this Telnyx call id: claimed at its start, or logged under it (when it is the TeXML CallSid). Never a guess. */
+/**
+ * The assistant call Telnyx knows by this id: one of the two it gave us when we logged the call (CallSidLegacy, CallSid).
+ * Never by the caller's number: with no match the call is left alone, and its summary gets a line of its own.
+ */
 export async function callById(tx: Db, businessId: string, callId: string) {
   return callId ? tx.callLog.findFirst({ where: { businessId, status: "assistant", OR: [{ assistantCallId: callId }, { providerId: callId }] } }) : null;
 }
 
-const START_WINDOW_MS = 30_000;
-/**
- * What the conversation carries so its insight finds the call. /voice/after logs a call seconds before the assistant starts,
- * so that row is claimed here with Telnyx's call id: by exact id, else the one unclaimed call just logged from this number.
- * Two that could be it, or none: left unlinked. Everything later goes by the claim (or this row id), never by the number.
- */
-export async function callMetadata(businessId: string, from: string, callId: string): Promise<Record<string, string>> {
-  const known = await callById(db, businessId, callId);
-  if (known) {
-    if (!known.assistantCallId) await db.callLog.updateMany({ where: { id: known.id, assistantCallId: null }, data: { assistantCallId: callId } });
-    return { call_log_id: known.id };
-  }
-  if (!from || !callId) return {};
-  const rows = await db.callLog.findMany({ where: { businessId, from, status: "assistant", assistantCallId: null, conversationId: null, createdAt: { gt: new Date(Date.now() - START_WINDOW_MS) } }, take: 2, select: { id: true } });
-  if (rows.length !== 1) return {};
-  const { count } = await db.callLog.updateMany({ where: { id: rows[0].id, assistantCallId: null }, data: { assistantCallId: callId } });
-  return count ? { call_log_id: rows[0].id } : {};
+/** What the conversation carries so its insight finds the call. */
+export async function callMetadata(businessId: string, callId: string): Promise<Record<string, string>> {
+  const row = await callById(db, businessId, callId);
+  return row ? { call_log_id: row.id } : {};
 }
 
 /** The call ended partway through a booking: text a link to finish it. Once per number per day; not if they did book, or said STOP. */

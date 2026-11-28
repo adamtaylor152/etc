@@ -56,7 +56,7 @@ export async function recordCall(form: URLSearchParams, status: string) {
   const client = from ? await clientByPhone(bid, from) : null, durationSec = Number(form.get("DialCallDuration")) || null;
   const at = Date.parse(form.get("CallInitiatedAt") ?? ""); // when it started, not when this callback came (after the ring)
   const startedAt = Number.isFinite(at) ? new Date(at) : new Date(Date.now() - (durationSec ?? 0) * 1000);
-  const data = { businessId: bid, clientId: client?.id, providerId: sid, direction: "IN" as const, from, to: smsFrom(), status, durationSec, startedAt };
+  const data = { businessId: bid, clientId: client?.id, providerId: sid, assistantCallId: form.get("CallSidLegacy"), direction: "IN" as const, from, to: smsFrom(), status, durationSec, startedAt };
   // Two deliveries at once both miss the read; the loser's unique-key conflict (P2002) means the row is there: read it.
   return (await db.callLog.findUnique({ where: { providerId: sid } }))
     ?? db.callLog.create({ data }).catch(async (e) => {

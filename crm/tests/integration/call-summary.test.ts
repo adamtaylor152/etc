@@ -32,7 +32,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 describe("call summaries", () => {
   it("lands on the call it came from, once, and tells the owner when something is left to do", async () => {
     const from = number(), conv = `conv-${from.slice(1)}`;
-    const call = (await recordCall(new URLSearchParams({ CallSid: `s-${conv}`, From: from }), "assistant"))!;
+    const call = (await recordCall(new URLSearchParams({ CallSid: `s-${conv}`, CallSidLegacy: `cc-${conv}`, From: from }), "assistant"))!;
     const start = await (await post("start", { data: { payload: { telnyx_end_user_target: from, call_control_id: `cc-${conv}` } } })).json();
     expect(start.conversation.metadata).toEqual({ call_log_id: call.id });
 
@@ -73,25 +73,30 @@ describe("call summaries", () => {
     expect(await db.callLog.findMany({ where: { conversationId: conv } })).toMatchObject([{ from, summary: "Which one?" }]);
   });
 
-  it("a call that was never logged leaves an earlier one from the same number alone", async () => {
-    const bid = await businessId(), from = number(), conv = `conv-${from.slice(1)}`;
-    const earlier = await db.callLog.create({ data: { businessId: bid, direction: "IN", from, to: "x", status: "assistant", createdAt: new Date(Date.now() - 60_000) } });
+  it("a call that was never logged leaves an earlier one from the same number alone, however recent: start, identify, summary", async () => {
+    const bid = await businessId(), from = number(), conv = `conv-${from.slice(1)}`, own = number();
+    await db.client.create({ data: { businessId: bid, firstName: "Own", lastName: "Phone", email: `${conv}@example.com`, phone: own, source: "PHONE" } });
+    const earlier = (await recordCall(new URLSearchParams({ CallSid: `s-${conv}`, CallSidLegacy: `earlier-${conv}`, From: from }), "assistant"))!; // just now
     const { conversation } = await (await post("start", { data: { payload: { telnyx_end_user_target: from, call_control_id: `cc-${conv}` } } })).json();
     expect(conversation.metadata).toEqual({});
-    await post("insights", insight(conv, { telnyx_end_user_target: from }, { summary: "The later call." }));
-    expect(await db.callLog.findUniqueOrThrow({ where: { id: earlier.id } })).toMatchObject({ summary: null, conversationId: null, assistantCallId: null });
+    expect(await tools.identify(bid, from, { phone: own }, `cc-${conv}`)).toHaveProperty("account");
+    await post("insights", insight(conv, { telnyx_end_user_target: from, call_control_id: `cc-${conv}` }, { summary: "The later call." }));
+    expect(await db.callLog.findUniqueOrThrow({ where: { id: earlier.id } })).toMatchObject({ clientId: null, summary: null, conversationId: null });
     expect(await db.callLog.findMany({ where: { conversationId: conv } })).toMatchObject([{ from, summary: "The later call." }]);
   });
 
-  it("claims a call once, and a repeated start gives the same answer", async () => {
-    const from = number(), call = (await recordCall(new URLSearchParams({ CallSid: `s-${from}`, From: from }), "assistant"))!;
-    const start = async (id: string) => (await (await post("start", { data: { payload: { telnyx_end_user_target: from, call_control_id: id } } })).json()).conversation.metadata;
-    expect(await start(`a-${from}`)).toEqual({ call_log_id: call.id });
-    expect(await start(`a-${from}`)).toEqual({ call_log_id: call.id });
-    expect(await start(`b-${from}`)).toEqual({}); // a second, unlogged call right after doesn't take it
-    // Our metadata didn't make it (a slow start): Telnyx's own call id still finds the call.
-    await post("insights", insight(`conv-${from.slice(1)}`, { telnyx_end_user_target: from, call_control_id: `a-${from}` }, { summary: "By id." }));
-    expect(await db.callLog.findMany({ where: { from } })).toMatchObject([{ id: call.id, summary: "By id." }]);
+  it("goes by either id Telnyx gave for the call, through start, identify and the summary", async () => {
+    const bid = await businessId();
+    for (const idOf of ["CallSid", "CallSidLegacy"]) {
+      const from = number(), conv = `conv-${from.slice(1)}`, own = number(), ids = { CallSid: `s-${conv}`, CallSidLegacy: `l-${conv}` } as Record<string, string>;
+      const c = await db.client.create({ data: { businessId: bid, firstName: "Own", lastName: "Phone", email: `${conv}@example.com`, phone: own, source: "PHONE" } });
+      const call = (await recordCall(new URLSearchParams({ ...ids, From: from }), "assistant"))!;
+      for (let i = 0; i < 2; i++) expect((await (await post("start", { data: { payload: { telnyx_end_user_target: from, call_control_id: ids[idOf] } } })).json()).conversation.metadata).toEqual({ call_log_id: call.id });
+      await tools.identify(bid, from, { phone: own }, ids[idOf]);
+      // Our metadata didn't make it (a slow start): Telnyx's own call id still finds the call.
+      await post("insights", insight(conv, { telnyx_end_user_target: from, call_control_id: ids[idOf] }, { summary: "By id." }));
+      expect(await db.callLog.findMany({ where: { from } })).toMatchObject([{ id: call.id, summary: "By id.", clientId: c.id }]);
+    }
   });
 
   it("stuck transcripts take turns with the rest", async () => {

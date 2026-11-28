@@ -107,9 +107,9 @@ as "Assistant call" on the client's timeline.
   lower `VOICE_RING_SECONDS`. If your voicemail takes the call, Telnyx counts it as answered, so the AI never gets it.
 - **Tool calls.** Use the assistant's "Test" tab to call each tool once.
 - **Summary.** A few minutes after a call the assistant took, the client's timeline shows its summary; open it for the
-  transcript. The CRM ties Telnyx's call id to the call it logged
-  as the assistant starts, and matches only on that. A call it can't tie gets its own line with the summary, instead of a
-  guess: if every call shows twice, `/assistant/start` isn't getting `call_control_id`.
+  transcript. The CRM matches the assistant's `call_control_id` to
+  the `CallSid` or `CallSidLegacy` it logged, never to the caller's number. If every call shows twice (once with the summary),
+  Telnyx's ids don't match: compare them in the logs before going live, since finish-your-booking texts need the match too.
 - **Texts** (before turning on "Assistant answers texts"). Telnyx's docs don't say whether tools run, or whether
   `{{telnyx_end_user_target}}` is filled in, in a conversation the CRM starts. Turn it on, text from a phone that's on a
   client, and ask "what do I owe?". If it can't tell who you are, turn it back off.
