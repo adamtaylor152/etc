@@ -10,7 +10,7 @@ import { clientName, inOrder, like, nameHas, textHas, words } from "@/server/que
 import { prettyPhone } from "@/components/phone";
 
 export const metadata = { title: "Clients" };
-const ctl = "min-h-10 rounded-lg border border-line bg-white px-3 text-base outline-none hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-sm";
+const ctl = "min-h-10 rounded-lg border border-line bg-white px-3 text-base hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-sm";
 type Status = "lead" | "active" | "archived";
 
 export default async function Clients({ searchParams }: PageProps<"/clients">) {

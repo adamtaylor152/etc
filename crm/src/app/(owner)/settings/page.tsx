@@ -9,7 +9,7 @@ import { ConfirmButton } from "@/components/confirm-button";
 import { Flash } from "@/components/flash";
 import { InlineField, Saved, SwitchRow, inlineCls, inlineRow, numCls } from "@/components/settings/fields";
 import { SectionNav } from "@/components/settings/section-nav";
-import { Badge, Button, Card, Empty, Field, Input, PageHeader, btn, inputCls } from "@/components/ui";
+import { Badge, Button, Card, Empty, Field, Input, PageHeader, btn, inputCls, FormActions } from "@/components/ui";
 import { clockTime, dateOnly } from "@/server/dates";
 import { business, businessId, db } from "@/server/db";
 import { automationGroups, parseSettings, SETTING_DAYS, SETTING_LABELS, settingDescription, type ToggleKey } from "@/server/settings";
@@ -136,7 +136,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                   <Field label="Latitude"><Input name="depotLat" defaultValue={biz.depotLat ?? ""} inputMode="decimal" className="tabular-nums" /></Field>
                   <Field label="Longitude"><Input name="depotLng" defaultValue={biz.depotLng ?? ""} inputMode="decimal" className="tabular-nums" /></Field>
                 </div>
-                <div className="pt-1 sm:col-span-2"><Button>Save business</Button></div>
+                <FormActions className="sm:col-span-2"><Button>Save business</Button></FormActions>
               </form>
             </Card>
           </Group>
@@ -173,7 +173,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                   </div>
                   <p className="text-xs text-ink-soft">Clear a name to remove that window. Times already booked keep their own start and end.</p>
                 </div>
-                <Button>Save reminders &amp; windows</Button>
+                <FormActions><Button>Save reminders &amp; windows</Button></FormActions>
               </form>
             </Card>
             <Card>
@@ -200,7 +200,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                     </div>
                   ))}
                 </div>
-                <div className="border-t border-line-soft pt-4"><Button>Save automations</Button></div>
+                <FormActions><Button>Save automations</Button></FormActions>
               </form>
             </Card>
           </Group>
@@ -214,7 +214,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                   {templates.map((t) => (
                     <li key={t.id} className="flex flex-wrap items-center gap-2 py-2.5">
                       <form action={quoteTemplateRename} className="flex min-w-0 flex-1 basis-64 gap-2"><input type="hidden" name="id" value={t.id} /><Input name="name" defaultValue={t.name} required maxLength={80} aria-label="Template name" /><Button variant="secondary">Rename</Button></form>
-                      <form action={quoteTemplateDelete}><input type="hidden" name="id" value={t.id} /><ConfirmButton message={`Delete the template "${t.name}"? Quotes already made from it are not affected.`} className={btn("danger")} aria-label={`Delete the template ${t.name}`}>Delete</ConfirmButton></form>
+                      <form action={quoteTemplateDelete}><input type="hidden" name="id" value={t.id} /><ConfirmButton message={`Delete the template “${t.name}”? Quotes already made from it are not affected.`} className={btn("danger")} aria-label={`Delete the template ${t.name}`}>Delete</ConfirmButton></form>
                     </li>
                   ))}
                 </ul>
@@ -246,7 +246,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                     <div className="flex min-h-10 flex-wrap items-center gap-2 text-sm"><Badge tone={cards ? "green" : "gray"}>{cards ? "On" : "Off"}</Badge>{!cards && <span className="text-xs text-ink-soft">Card payments aren&apos;t set up. Ask whoever runs your hosting to turn them on.</span>}{cards && <Link href="/settings/tap" className="text-xs font-semibold underline">Tap to Pay in person</Link>}</div>
                   </div>
                 </div>
-                <div className="pt-1"><Button>Save GST &amp; payments</Button></div>
+                <FormActions><Button>Save GST &amp; payments</Button></FormActions>
               </form>
             </Card>
           </Group>

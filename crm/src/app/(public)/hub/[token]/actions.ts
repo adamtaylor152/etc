@@ -113,10 +113,10 @@ export async function hubVisitExtra(f: FormData) {
   try {
     if ("removeId" in p.data) {
       const e = await removeVisitExtra(client, p.data.removeId);
-      done = { title: `${client.firstName} removed an extra: ${e.name}`, body: `${clientName(client)} took "${e.name}" off an upcoming visit from their client page.`, visitId: e.visitId, flash: `${e.name} removed` };
+      done = { title: `${client.firstName} removed an extra: ${e.name}`, body: `${clientName(client)} took “${e.name}” off an upcoming visit from their client page.`, visitId: e.visitId, flash: `${e.name} removed` };
     } else {
       const e = await addVisitExtra(client, p.data.visitId, p.data.serviceId);
-      done = { title: `${client.firstName} added an extra: ${e.name}`, body: `${clientName(client)} added "${e.name}" (${money(e.cents)}) to an upcoming visit from their client page. It's billed when the visit is done.`, visitId: e.visit.id, flash: `${e.name} added` };
+      done = { title: `${client.firstName} added an extra: ${e.name}`, body: `${clientName(client)} added “${e.name}” (${money(e.cents)}) to an upcoming visit from their client page. It's billed when the visit is done.`, visitId: e.visit.id, flash: `${e.name} added` };
     }
   } catch (e) {
     if (e instanceof TransitionError) redirect(back(token, e.message));

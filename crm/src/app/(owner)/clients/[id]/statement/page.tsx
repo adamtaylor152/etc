@@ -44,7 +44,7 @@ export default async function Statement({ params, searchParams }: PageProps<"/cl
           <form className={`flex items-center gap-1.5 rounded-full border py-0.5 pl-3.5 pr-0.5 ${range === "from" ? "border-blue/30 bg-blue/8" : "border-line bg-white"}`}>
             <input type="hidden" name="range" value="from" />
             <label htmlFor="st-from" className={`text-[13px] font-medium ${range === "from" ? "font-semibold text-blue-deep" : "text-ink-soft"}`}>From</label>
-            <input id="st-from" type="date" name="from" defaultValue={r.from ?? ""} className="min-h-8 bg-transparent px-1 text-base tabular-nums outline-none sm:text-[13px]" />
+            <input id="st-from" type="date" name="from" defaultValue={r.from ?? ""} className="min-h-8 bg-transparent rounded-full px-2 text-base tabular-nums sm:text-[13px]" />
             <button className="inline-flex min-h-8 items-center rounded-full border border-line bg-white px-3 text-[13px] font-semibold hover:bg-tint">Show</button>
           </form>
         </div>

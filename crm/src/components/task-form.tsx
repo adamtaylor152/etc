@@ -7,15 +7,13 @@ import type { Person } from "@/server/schedule";
 import { ClientSelect } from "./client-select";
 import { ConfirmButton } from "./confirm-button";
 import { Flash } from "./flash";
-import { btn, Button, Card, Field, Input, inputCls, Textarea } from "./ui";
+import { btn, Button, Card, chip, Field, FormActions, Input, inputCls, PeopleChips, Textarea } from "./ui";
 
 export type TaskDefaults = {
   id?: string; kind: "TASK" | "EVENT"; title: string; instructions: string; clientId: string; jobId: string; date: string; startTime: string; endTime: string;
   allDay: boolean; repeat: string; assigneeIds: string[]; series: boolean;
 };
 
-// A choice chip: a real radio or checkbox inside a pill that fills in when it is the chosen one.
-const chip = "inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-line bg-white px-3.5 text-sm font-semibold text-ink-soft hover:border-ink-faint/60 hover:text-navy has-checked:border-blue/30 has-checked:bg-blue/8 has-checked:text-blue-deep has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-blue";
 const legend = "mb-1.5 block text-sm font-semibold";
 
 export function TaskForm({ d, client, team, back, error, windows }: { windows?: Win[]; d: TaskDefaults; client?: { id: string; name: string } | null; team: Person[]; back: string; error?: string }) {
@@ -57,12 +55,7 @@ export function TaskForm({ d, client, team, back, error, windows }: { windows?: 
           </div>
 
           <div className="border-t border-line-soft pt-4">
-            <span className={legend}>Assign to</span>
-            {team.length ? (
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Assign to">
-                {team.map((p) => <label key={p.id} className={chip}><input type="checkbox" name="userId" value={p.id} defaultChecked={d.assigneeIds.includes(p.id)} className="size-4" /><span className="size-2.5 rounded-full" style={{ background: p.color }} aria-hidden />{p.name}</label>)}
-              </div>
-            ) : <p className="text-sm text-ink-soft">Nobody on the team yet.</p>}
+            {team.length ? <PeopleChips people={team} checked={d.assigneeIds} legend="Assign to" /> : <p className="text-sm text-ink-soft">Nobody on the team yet.</p>}
           </div>
 
           {d.id && d.series && (
@@ -74,7 +67,7 @@ export function TaskForm({ d, client, team, back, error, windows }: { windows?: 
               </div>
             </div>
           )}
-          <div className="border-t border-line-soft pt-4"><Button>{d.id ? "Save changes" : "Create"}</Button></div>
+          <FormActions cancel={back}><Button>{d.id ? "Save changes" : "Create"}</Button></FormActions>
         </form>
       </Card>
       {d.id && (

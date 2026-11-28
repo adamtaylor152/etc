@@ -7,7 +7,7 @@ import { ConfirmButton } from "@/components/confirm-button";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
 import { Saved, SwitchRow } from "@/components/settings/fields";
-import { Badge, btn, Button, Card, Empty, Field, Input, inputCls } from "@/components/ui";
+import { Badge, btn, Button, Card, Empty, Field, Input, inputCls, FormActions } from "@/components/ui";
 import { mapsKey } from "@/server/clients";
 import { businessId, db } from "@/server/db";
 import { personName } from "@/server/schedule";
@@ -67,7 +67,7 @@ export default async function Team({ searchParams }: PageProps<"/settings/team">
       <div className="sm:col-span-2 lg:col-span-3">{point("Route starts at", "start", u?.startAddress, u?.startLat)}</div>
       <div className="sm:col-span-2 lg:col-span-3">{point("Route ends at", "end", u?.endAddress, u?.endLat)}</div>
       {u && <div className="sm:col-span-2 lg:col-span-6"><SwitchRow name="active" defaultChecked={u.active} label="Active" description="Can sign in and be assigned work." /></div>}
-      <div className="sm:col-span-2 lg:col-span-6"><Button>{u ? `Save ${personName(u)}` : "Add to the team"}</Button></div>
+      <FormActions className="sm:col-span-2 lg:col-span-6"><Button>{u ? `Save ${personName(u)}` : "Add to the team"}</Button></FormActions>
     </form>
   );
   return (
@@ -100,8 +100,8 @@ export default async function Team({ searchParams }: PageProps<"/settings/team">
                     {DAYS.map((d, i) => (
                       <div key={d} className="grid grid-cols-[4rem_1fr_1fr] items-center gap-2 rounded-lg bg-tint p-2 xl:grid-cols-1">
                         <label className="flex min-h-10 items-center gap-2 text-sm font-semibold xl:min-h-8"><input type="checkbox" name={`on${i}`} defaultChecked={!!h[String(i)]} className="size-5 xl:size-4" /><span aria-hidden>{d}</span><span className="sr-only">{DAY_NAMES[i]}</span></label>
-                        <input type="time" name={`s${i}`} defaultValue={h[String(i)]?.[0] ?? "08:00"} aria-label={`${DAY_NAMES[i]} start`} className="min-h-10 w-full min-w-0 rounded-lg border border-line bg-white px-2 text-base tabular-nums outline-none hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 max-sm:[&::-webkit-calendar-picker-indicator]:hidden sm:text-sm xl:min-h-9 xl:px-1.5" />
-                        <input type="time" name={`e${i}`} defaultValue={h[String(i)]?.[1] ?? "17:00"} aria-label={`${DAY_NAMES[i]} end`} className="min-h-10 w-full min-w-0 rounded-lg border border-line bg-white px-2 text-base tabular-nums outline-none hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 max-sm:[&::-webkit-calendar-picker-indicator]:hidden sm:text-sm xl:min-h-9 xl:px-1.5" />
+                        <input type="time" name={`s${i}`} defaultValue={h[String(i)]?.[0] ?? "08:00"} aria-label={`${DAY_NAMES[i]} start`} className="min-h-10 w-full min-w-0 rounded-lg border border-line bg-white px-2 text-base tabular-nums hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 max-sm:[&::-webkit-calendar-picker-indicator]:hidden sm:text-sm xl:min-h-9 xl:px-1.5" />
+                        <input type="time" name={`e${i}`} defaultValue={h[String(i)]?.[1] ?? "17:00"} aria-label={`${DAY_NAMES[i]} end`} className="min-h-10 w-full min-w-0 rounded-lg border border-line bg-white px-2 text-base tabular-nums hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 max-sm:[&::-webkit-calendar-picker-indicator]:hidden sm:text-sm xl:min-h-9 xl:px-1.5" />
                       </div>
                     ))}
                   </div>
@@ -112,7 +112,7 @@ export default async function Team({ searchParams }: PageProps<"/settings/team">
               <div className="mt-5 border-t border-line-soft pt-4">
                 <label className="block">
                   <span className="mb-1 block text-sm font-semibold">Calendar feed</span>
-                  <input readOnly value={feed} aria-describedby={`feed-${u.id}`} className="min-h-10 w-full select-all rounded-lg border border-line bg-tint px-3 py-2 font-mono text-base outline-none focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-[13px]" />
+                  <input readOnly value={feed} aria-describedby={`feed-${u.id}`} className="min-h-10 w-full select-all rounded-lg border border-line bg-tint px-3 py-2 font-mono text-base focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-[13px]" />
                 </label>
                 <p id={`feed-${u.id}`} className="mt-1 max-w-[70ch] text-xs text-ink-soft">Click the link to select it, then copy. Add it to Google, Apple or Outlook as a subscribed calendar; anyone with this link can see {personName(u)}&apos;s schedule. Reset it if the link got out or they leave.</p>
                 <form action={calendarReset} className="mt-3">

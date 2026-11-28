@@ -50,7 +50,7 @@ export function GlobalSearch() {
       {!sheet && <button type="button" onClick={() => { setSheet(true); setOpen(true); }} aria-label="Search" className="grid size-11 place-items-center rounded-full hover:bg-tint sm:size-9 lg:hidden"><Search className="size-5 text-navy" aria-hidden /></button>}
       {/* Below `lg` this row is the sheet: it covers the top bar edge to edge while open. From `lg` it is the field in the bar. */}
       <div className={`items-center gap-1 lg:flex ${sheet ? "flex max-lg:absolute max-lg:inset-0 max-lg:z-30 max-lg:bg-white max-lg:px-2 max-lg:sm:px-6" : "hidden"}`}>
-        <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-tint px-3 focus-within:border-blue focus-within:bg-white lg:h-10">
+        <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-tint px-3 focus-within:border-blue focus-within:bg-white focus-within:ring-2 focus-within:ring-blue lg:h-10">
           <Search className="size-4 shrink-0 text-ink-soft" aria-hidden />
           <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
             onKeyDown={(e) => {
@@ -60,7 +60,7 @@ export function GlobalSearch() {
               if (e.key === "Escape") { close(); input.current?.blur(); }
             }}
             enterKeyHint="search" placeholder="Search clients, addresses, phone, #numbers" aria-label="Search" role="combobox" aria-expanded={open && shown.length > 0} aria-controls="search-results"
-            className="min-w-0 flex-1 bg-transparent text-base outline-none focus-visible:outline-none lg:text-sm" />
+            className="min-w-0 flex-1 bg-transparent text-base outline-none lg:text-sm" />
           <kbd className="hidden rounded border border-line bg-white px-1.5 text-[10px] font-semibold text-ink-soft lg:block">⌘K</kbd>
         </label>
         <button type="button" onClick={close} aria-label="Close search" className="grid size-11 shrink-0 place-items-center rounded-full text-ink-soft hover:bg-tint hover:text-navy lg:hidden"><X className="size-5" aria-hidden /></button>

@@ -4,7 +4,7 @@ import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
 import { ReorderList } from "@/components/reorder-list";
 import { Saved } from "@/components/settings/fields";
-import { Button, Card, Empty, Field, Input } from "@/components/ui";
+import { Button, Card, Empty, Field, Input, FormActions } from "@/components/ui";
 import { business, businessId, db } from "@/server/db";
 import { env } from "@/server/env";
 import { parseSettings } from "@/server/settings";
@@ -33,7 +33,7 @@ export default async function RouteSettings({ searchParams }: PageProps<"/settin
         <Card title="Estimated times">
           <form action={saveRouteSettings} className="space-y-3">
             <Field label="Minutes at a stop" hint="Added to the driving time for ETAs, route totals and splitting a route between people. About 12 for a snow stop."><Input name="serviceMinutes" type="number" min={1} max={240} defaultValue={settings.serviceMinutes} className="max-w-28 tabular-nums" /></Field>
-            <Button>Save stop time</Button>
+            <FormActions><Button>Save stop time</Button></FormActions>
           </form>
           <p className="mt-3 text-xs text-ink-soft">Drive times: {env.routingUrl ? "worked out along real roads." : "straight-line estimates at 30 km/h. Real road times aren't set up yet; ask whoever runs your hosting to turn them on."} Each person&apos;s start and end points are on Settings › Team.</p>
         </Card>

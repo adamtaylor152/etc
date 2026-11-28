@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Download } from "lucide-react";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
-import { Button, Card, Notice, figure } from "@/components/ui";
+import { Button, Card, Notice, figure, FormActions } from "@/components/ui";
 import { requireOwner } from "@/server/auth";
 import { CLIENT_COLUMNS, MAX_IMPORT_ROWS } from "@/server/ops/client-import";
 import { clientImport } from "../../client-actions";
@@ -46,10 +46,7 @@ export default async function ImportClients({ searchParams }: PageProps<"/client
               <input id="import-file" type="file" name="file" accept=".csv,text/csv" required
                 className="mt-2 block w-full rounded-lg border border-dashed border-line bg-tint/40 p-3 text-sm text-ink-soft file:mr-3 file:min-h-10 file:cursor-pointer file:rounded-lg file:border file:border-solid file:border-line file:bg-white file:px-4 file:text-sm file:font-semibold file:text-navy file:shadow-sm hover:border-ink-faint/60 hover:file:bg-tint" />
             </section>
-            <div className="flex items-center justify-end gap-4 border-t border-line-soft pt-4">
-              <Link href="/clients" className="inline-flex min-h-10 items-center rounded-lg px-1 text-sm font-semibold text-ink-soft hover:text-navy">Cancel</Link>
-              <Button>Import clients</Button>
-            </div>
+            <FormActions cancel="/clients"><Button>Import clients</Button></FormActions>
           </form>
         </Card>
       </div>

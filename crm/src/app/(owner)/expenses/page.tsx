@@ -6,7 +6,7 @@ import { Amount } from "@/components/billing/money";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Flash } from "@/components/flash";
 import { FilePicker } from "@/components/file-picker";
-import { Button, Card, Field, PageHeader, btn, inputCls } from "@/components/ui";
+import { Button, Card, Field, PageHeader, btn, inputCls, FormActions } from "@/components/ui";
 import { expenseAdd, expenseDelete, expenseUpdate } from "../costing-actions";
 import { dateOnly, prettyDate, todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
@@ -50,10 +50,8 @@ export default async function Expenses({ searchParams }: PageProps<"/expenses">)
             <div title="The GST part of what you paid, if any"><Field label="GST in it ($)"><input name="gst" type="number" step="0.01" min="0" inputMode="decimal" placeholder="0.00" className={`${inputCls} text-right tabular-nums`} /></Field></div>
             <div className="col-span-2 lg:col-span-1"><Field label="Date"><input name="date" type="date" defaultValue={todayLocal()} className={inputCls} /></Field></div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <FilePicker name="receipt" accept="image/*,application/pdf" label="Attach receipt" hint="Optional. A photo or PDF." />
-            <Button>Add expense</Button>
-          </div>
+          <div className="mt-3"><FilePicker name="receipt" accept="image/*,application/pdf" label="Attach receipt" hint="Optional. A photo or PDF." /></div>
+          <FormActions className="mt-4"><Button>Add expense</Button></FormActions>
         </form>
       </Card>
 
@@ -100,10 +98,10 @@ export default async function Expenses({ searchParams }: PageProps<"/expenses">)
                         <Field label="GST in it ($)"><input name="gst" type="number" step="0.01" min="0" inputMode="decimal" defaultValue={r.gstCents ? (r.gstCents / 100).toFixed(2) : ""} placeholder="0.00" className={`${inputCls} text-right tabular-nums`} /></Field>
                         <div className="col-span-2 lg:col-span-1"><Field label="Date"><input name="date" type="date" required defaultValue={dateOnly(r.date) ?? ""} className={inputCls} /></Field></div>
                       </div>
-                      <div className="mt-3 flex justify-end"><Button variant="secondary">Save changes</Button></div>
+                      <FormActions className="mt-3"><Button variant="secondary">Save changes</Button></FormActions>
                     </form>
                   </details>
-                  <form action={expenseDelete}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={`/expenses?month=${month}`} /><ConfirmButton message={`Delete "${r.description}"?`} aria-label={`Delete expense: ${r.description}`} className="inline-flex size-8 items-center justify-center rounded-md text-ink-soft hover:bg-red-50 hover:text-red-700"><Trash2 className="size-4" strokeWidth={1.75} aria-hidden /></ConfirmButton></form>
+                  <form action={expenseDelete}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={`/expenses?month=${month}`} /><ConfirmButton message={`Delete “${r.description}”?`} aria-label={`Delete expense: ${r.description}`} className="inline-flex size-8 items-center justify-center rounded-md text-ink-soft hover:bg-red-50 hover:text-red-700"><Trash2 className="size-4" strokeWidth={1.75} aria-hidden /></ConfirmButton></form>
                 </div>
               </li>
             ))}

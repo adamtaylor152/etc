@@ -4,7 +4,7 @@ import { requireOwner } from "@/server/auth";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
 import { Saved, SwitchRow, primaryWhenOpen, rowToggle } from "@/components/settings/fields";
-import { Badge, Button, Card, Empty, Field, Input, Textarea, btn, inputCls } from "@/components/ui";
+import { Badge, Button, Card, Empty, Field, Input, Textarea, btn, inputCls, FormActions } from "@/components/ui";
 import type { Service } from "@/generated/prisma/client";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
@@ -40,10 +40,9 @@ function ServiceForm({ sv, checklists }: { sv?: Service; checklists: { id: strin
         <SwitchRow name="taxExempt" defaultChecked={sv?.taxExempt} label="Tax exempt" />
         <SwitchRow name="active" defaultChecked={sv?.active ?? true} label="Active" />
       </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:col-span-2 lg:col-span-4">
+      <FormActions className="sm:col-span-2 lg:col-span-4" note={sv && SNOW_KEYS.includes(sv.key) && "Online snow bookings are priced from this service’s unit price."}>
         {sv ? <Button variant="secondary" className={primaryWhenOpen}>Save service</Button> : <Button>Add service</Button>}
-        {sv && SNOW_KEYS.includes(sv.key) && <p className="text-xs text-ink-soft">Online snow bookings are priced from this service&apos;s unit price.</p>}
-      </div>
+      </FormActions>
     </form>
   );
 }

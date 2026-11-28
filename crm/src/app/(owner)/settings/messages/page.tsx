@@ -6,7 +6,7 @@ import { Flash } from "@/components/flash";
 import { ChevronDown } from "lucide-react";
 import { BrandFields } from "@/components/settings/brand-fields";
 import { Saved, rowToggle } from "@/components/settings/fields";
-import { Badge, Button, Card, Notice, Textarea } from "@/components/ui";
+import { Badge, Button, Card, Notice, Textarea, FormActions } from "@/components/ui";
 import { business, db } from "@/server/db";
 import { samples } from "@/server/email/samples";
 import { templates } from "@/server/email/templates";
@@ -61,11 +61,11 @@ export default async function MessageSettings({ searchParams }: PageProps<"/sett
             <form action={saveBrand} className="space-y-4">
               <BrandFields logoUrl={settings.logoId ? `/api/media/${settings.logoId}/logo` : null} color={settings.brandColor ?? "#1d6fd8"} businessName={biz.name} />
               <p className="max-w-[70ch] text-xs text-ink-soft">Used on emails, the pages clients open from them (quotes, invoices, booking, their own page) and PDF invoices, quotes and statements. No logo means the “etc.” wordmark.</p>
-              <div className="flex flex-wrap gap-2">
+              <FormActions>
                 <Button>Save logo &amp; colour</Button>
                 {settings.logoId && <Button variant="secondary" name="reset" value="logo">Remove logo</Button>}
                 {settings.brandColor && <Button variant="secondary" name="reset" value="color">Back to etc. blue</Button>}
-              </div>
+              </FormActions>
             </form>
           </Card>
 
@@ -81,7 +81,7 @@ export default async function MessageSettings({ searchParams }: PageProps<"/sett
                   </div>
                 ))}
                 <p className="text-xs text-ink-soft">Clear a line to remove it. Clear them all to get the standard four back.</p>
-                <div className="pt-1"><Button>Save replies</Button></div>
+                <FormActions><Button>Save replies</Button></FormActions>
               </form>
             </div>
           </Card>

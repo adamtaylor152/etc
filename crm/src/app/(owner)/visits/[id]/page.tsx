@@ -14,7 +14,7 @@ import { Gallery } from "@/components/gallery";
 import { GeoFields } from "@/components/geo-fields";
 import { PhotoUploader } from "@/components/photo-uploader";
 import { VisitBadge } from "@/components/status";
-import { Button, ButtonLink, Card, Dl, Field, Input, Notice, btn, inputCls } from "@/components/ui";
+import { Button, ButtonLink, Card, Dl, Field, Input, Notice, btn, inputCls, PeopleChips } from "@/components/ui";
 import { Check, ChevronLeft, ChevronRight, Navigation, Phone, TriangleAlert, User } from "lucide-react";
 import { ConfirmButton } from "@/components/confirm-button";
 import { canTransition } from "@/server/status/visit";
@@ -294,10 +294,10 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
 
         <Card title="Who's on it">
           {people.length ? (
-            <form action={assignPeople} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <form action={assignPeople} className="flex flex-wrap items-center gap-x-4 gap-y-3">
               <input type="hidden" name="kind" value="visit" /><input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={`/visits/${v.id}`} />
-              {people.map((p) => <label key={p.id} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="userId" value={p.id} defaultChecked={v.assignees.some((a) => a.userId === p.id)} className="size-5" /><span className="size-2.5 rounded-full" style={{ background: p.color }} aria-hidden />{p.name}</label>)}
-              <Button variant="secondary" className="ml-auto">Save</Button>
+              <PeopleChips people={people} checked={v.assignees.map((a) => a.userId)} label="Who's on it" />
+              <Button variant="secondary">Save</Button>
             </form>
           ) : <p className="text-sm text-ink-soft">Nobody on the team yet.</p>}
         </Card>

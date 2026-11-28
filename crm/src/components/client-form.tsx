@@ -1,12 +1,11 @@
 "use client";
 // New/Edit client, laid out like Jobber's: primary contact, phones (label + receives texts), emails, lead source,
 // tags, the owner's custom fields, communication preferences, additional contacts, and (new clients) a property address.
-import Link from "next/link";
 import { useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { AddressField } from "./address-field";
 import { CustomFieldInputs, type FieldInput } from "./custom-field-inputs";
-import { Button, Card, Field, Notice, inputCls } from "./ui";
+import { Button, Card, Field, Notice, inputCls, FormActions } from "./ui";
 
 type Phone = { number: string; label: string; sms: boolean };
 type Email = { address: string; label: string };
@@ -165,11 +164,10 @@ export function ClientForm({ action, id, initial = emptyClient, isNew, mapsKey, 
           </Card>
         </div>
       </div>
-      <div className="sticky bottom-[4.5rem] z-10 mt-5 flex flex-wrap items-center justify-end gap-2 rounded-xl border border-line bg-white/95 p-2.5 shadow-lift backdrop-blur sm:bottom-3">
-        <Link href={id ? `/clients/${id}` : "/clients"} className={`mr-auto inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-ink-soft hover:text-navy ${isNew ? "max-sm:hidden" : ""}`}>Cancel</Link>
+      <FormActions sticky className={`mt-5 ${isNew ? "max-sm:[&>a]:hidden" : ""}`} cancel={id ? `/clients/${id}` : "/clients"}>
+        <Button name="next" value="view" className="max-sm:px-3">Save client</Button>
         {isNew && <Button variant="secondary" name="next" value="another" className="max-sm:flex-1 max-sm:px-2.5">Save and create another</Button>}
-        <Button name="next" value="view" className={isNew ? "max-sm:px-3" : ""}>Save client</Button>
-      </div>
+      </FormActions>
     </form>
   );
 }

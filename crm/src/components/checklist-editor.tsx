@@ -2,7 +2,7 @@
 // Checklist template editor: items with type, required, show-to-client; reorder; posts items as JSON.
 import { useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
-import { Button, inputCls } from "@/components/ui";
+import { Button, inputCls, FormActions } from "@/components/ui";
 
 type Item = { id: string; label: string; type: string; required: boolean; showClient: boolean };
 const TYPES = { CHECKBOX: "Checkbox", YESNO: "Yes / No", TEXT: "Text", NUMBER: "Number", PHOTO: "Photo" };
@@ -51,7 +51,7 @@ export function ChecklistEditor({ action, t, services }: { action: (f: FormData)
           <div className="mt-1 grid gap-x-5 sm:grid-cols-2 lg:grid-cols-3">{services.map((s) => <label key={s.id} className="flex min-h-10 items-center gap-2"><input type="checkbox" name="serviceId" value={s.id} defaultChecked={t?.serviceIds.includes(s.id)} className="size-5 shrink-0" />{s.name}</label>)}</div>
         </details>
       )}
-      <div><Button>{t ? "Save checklist" : "Add checklist"}</Button></div>
+      <FormActions><Button>{t ? "Save checklist" : "Add checklist"}</Button></FormActions>
     </form>
   );
 }

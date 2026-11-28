@@ -20,7 +20,7 @@ import { Gallery } from "@/components/gallery";
 import { Menu } from "@/components/menu";
 import { NotesCard } from "@/components/notes-card";
 import { InvoiceBadge, JobBadge, QUOTE, RequestBadge, VisitBadge } from "@/components/status";
-import { Badge, Button, ButtonLink, Card, Dl, Empty, Field, Input, Notice, Stat, Tabs, btn } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, Dl, Empty, Field, Input, Notice, Stat, Tabs, btn, figure } from "@/components/ui";
 import { activityFeed } from "@/server/activity";
 import { invoiceView } from "@/server/billing/invoice";
 import { ledger } from "@/server/billing/ledger";
@@ -177,7 +177,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
           <Stat label="Balance owing" value={cad(books.balanceCents)} tone={owing ? "warn" : undefined}
             sub={<span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">{owing ? <Link href={`/clients/${id}/collect`} className={link}>Collect payment</Link> : <span>Nothing owing</span>}<Link href={`/clients/${id}/statement`} className={link}>Statement</Link></span>} />
         </div>
-        <Stat label="Lifetime value" value={cad(lifetime)} sub={`${c.payments.length} payment${c.payments.length === 1 ? "" : "s"} received`} />
+        <Stat label="Lifetime value" value={cad(lifetime)} sub={`${figure(c.payments.length)} payment${c.payments.length === 1 ? "" : "s"} received`} />
         <Stat label="Account credit" value={cad(credit)} tone={credit > 0 ? "good" : undefined} sub={credit > 0 ? "Comes off the next invoice" : "None waiting"} />
       </div>
 
@@ -261,7 +261,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
               ["Phone", phones.length ? <>{phones.map((p) => <span key={p.number} className={point}><a href={`tel:${p.number}`} className={`${link} tabular-nums`}>{prettyPhone(p.number)}</a> <span className={pointLabel}>{p.label}{p.sms ? " · texts" : ""}</span></span>)}</> : <span className="font-normal text-ink-faint">None</span>],
               ["Email", emails.length ? <>{emails.map((m) => <span key={m.address} className={`${point} break-all`}><a href={`mailto:${m.address}`} className={link}>{m.address}</a> <span className={`${pointLabel} break-normal`}>{m.label}</span></span>)}</> : <span className="font-normal text-ink-faint">None</span>],
               ["Lead source", <span key="s" className="inline-block font-normal first-letter:uppercase">{c.leadSource ?? c.source.replaceAll("_", " ").toLowerCase()}</span>],
-              ["Referrals", <span key="r" className="font-normal">{referredBy ? <>Referred by <Link className={link} href={`/clients/${referredBy.id}`}>{clientName(referredBy)}</Link>. </> : ""}{referredCount ? `Referred ${referredCount}. ` : ""}{c.referralCode ? <span className="text-ink-soft">Code {c.referralCode}</span> : <span className="text-ink-soft">Share code made on first hub visit</span>}</span>],
+              ["Referrals", <span key="r" className="font-normal">{referredBy ? <>Referred by <Link className={link} href={`/clients/${referredBy.id}`}>{clientName(referredBy)}</Link>. </> : ""}{referredCount ? `Referred ${figure(referredCount)}. ` : ""}{c.referralCode ? <span className="text-ink-soft">Code {c.referralCode}</span> : <span className="text-ink-soft">Share code made on first hub visit</span>}</span>],
               ["Payment", c.preferredPayment ? <span key="p" className="inline-block font-normal first-letter:uppercase">{c.preferredPayment === "ETRANSFER" ? "e-Transfer" : c.preferredPayment.toLowerCase()}</span> : null],
               ["Card on file", c.cardPaymentMethodId ? (
                 <span key="c" className="font-normal">
@@ -290,7 +290,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
 
           <div className="order-3 lg:order-none"><NotesCard notes={notes} target={{ clientId: id }} path={`/clients/${id}`} isClient /></div>
 
-          <Card title={<>Properties <span className="ml-1 font-sans text-xs font-medium text-ink-soft tabular-nums">{c.properties.length}</span></>} className="order-3 lg:order-none" actions={<Link href={`/clients/${id}/properties/new`} className={`inline-flex items-center gap-1 text-sm ${link}`}><Plus className="size-4" aria-hidden />Add</Link>}>
+          <Card title={<>Properties <span className="ml-1 font-sans text-xs font-medium text-ink-soft tabular-nums">{figure(c.properties.length)}</span></>} className="order-3 lg:order-none" actions={<Link href={`/clients/${id}/properties/new`} className={`inline-flex items-center gap-1 text-sm ${link}`}><Plus className="size-4" aria-hidden />Add</Link>}>
             {c.properties.length ? (
               <ul className="-my-1 divide-y divide-line-soft">
                 {c.properties.map((p) => (

@@ -94,7 +94,7 @@ export function Composer({ convoKey, disabled, optedOut = false, quick = [], rcs
           {replies.map((r, i) => (
             <input key={i} value={r} maxLength={25} placeholder={["Yes", "No thanks", "Call me", "Tomorrow"][i]} aria-label={`Reply button ${i + 1}`}
               onChange={(e) => setReplies(replies.map((x, j) => (j === i ? e.target.value : x)))}
-              className="h-9 w-28 rounded-lg border border-line bg-white px-2.5 text-sm outline-none focus:border-blue focus:ring-2 focus:ring-blue/20" />
+              className="h-9 w-28 rounded-lg border border-line bg-white px-2.5 text-sm focus:border-blue focus:ring-2 focus:ring-blue/20" />
           ))}
           {replies.length < 4 && <button type="button" onClick={() => setReplies([...replies, ""])} className="min-h-9 rounded-lg px-2 text-sm font-medium text-blue hover:bg-blue/8">Add another</button>}
           <button type="button" onClick={() => setReplies(null)} className="grid size-9 place-items-center rounded-lg text-ink-soft hover:bg-tint hover:text-navy" aria-label="Remove reply buttons"><X className="size-4" aria-hidden /></button>
@@ -124,7 +124,7 @@ export function Composer({ convoKey, disabled, optedOut = false, quick = [], rcs
         <textarea ref={area} value={body} onChange={(e) => setBody(e.target.value)} rows={1} maxLength={1000} placeholder="Text message" aria-label="Message"
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
           onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); add(e.clipboardData.files); } }}
-          className="min-h-11 min-w-0 flex-1 resize-none rounded-lg border border-line bg-white px-3.5 py-2.5 text-base leading-snug outline-none hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-[15px]" />
+          className="min-h-11 min-w-0 flex-1 resize-none rounded-lg border border-line bg-white px-3.5 py-2.5 text-base leading-snug hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-[15px]" />
         <button type="button" onClick={send} disabled={busy || (!body.trim() && !files.length)} title={!body.trim() && !files.length ? "Type a message or add a photo first" : undefined}
           className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-blue bg-blue px-4 text-sm font-semibold text-white shadow-sm hover:border-blue-deep hover:bg-blue-deep disabled:opacity-50 disabled:shadow-none"><Send className="size-4" aria-hidden />{busy ? "Sending…" : "Send"}</button>
       </div>

@@ -1,10 +1,9 @@
 // Collect payment (Jobber's modal as a page): method, date, reference, and an amount per open invoice.
 import { requireOwner } from "@/server/auth";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
-import { Button, ButtonLink, Card, Empty, Field, Input, inputCls } from "@/components/ui";
+import { Button, ButtonLink, Card, Empty, Field, Input, inputCls, FormActions } from "@/components/ui";
 import { dateOnly, prettyDate, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
@@ -63,11 +62,9 @@ export default async function Collect({ params, searchParams }: PageProps<"/clie
             ) : <Empty action={<ButtonLink href={`/invoices/new?client=${id}`}>New invoice</ButtonLink>}>No open invoices for {c.firstName}. Create an invoice first.</Empty>}
           </section>
           <Field label="Note (optional)"><Input name="note" /></Field>
-          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-3 border-t border-line-soft pt-4">
-            <p className="mr-auto max-w-[52ch] text-xs text-ink-soft">A receipt email goes out for each payment. Paid-in-full invoices close automatically.</p>
-            <Link href={`/clients/${id}`} className="inline-flex min-h-10 items-center rounded-lg px-1 text-sm font-semibold text-ink-soft hover:text-navy">Cancel</Link>
+          <FormActions cancel={`/clients/${id}`} note="A receipt email goes out for each payment. Paid-in-full invoices close automatically.">
             <Button disabled={!open.length} title={open.length ? undefined : "There are no open invoices to pay"}>Save payment</Button>
-          </div>
+          </FormActions>
         </Card>
       </form>
     </>
