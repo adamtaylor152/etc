@@ -32,7 +32,7 @@ function WorkCard({ title, icon, color, href, lead, rows }: { title: string; ico
         <span className="block text-sm font-medium">{lead.label}{n(lead.count)}</span>
         <span className="mt-1 block font-display text-[1.7rem] font-semibold leading-none tabular-nums">{figure(lead.value)}</span>
       </Link>
-      <ul className="mt-auto divide-y divide-line-soft border-t border-line-soft text-sm">
+      <ul className="mt-auto divide-y divide-line-soft border-t border-line-soft text-sm xl:text-[13px] 2xl:text-sm">
         {rows.map((r) => (
           <li key={r.label}>
             <Link href={r.href} className="flex min-h-10 items-center justify-between gap-2 px-4 py-1.5 xl:px-3 2xl:px-4 hover:bg-tint max-sm:min-h-11">
