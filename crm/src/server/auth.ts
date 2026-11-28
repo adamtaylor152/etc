@@ -15,7 +15,8 @@ const DAY = 24 * 60 * 60 * 1000;
 const SESSION_DAYS = 30;
 const cookieName = () => (env.secure ? "__Host-etc_session" : "etc_session");
 
-export async function createSession(userId: string, businessId: string) {
+/** A new session row; returns the raw value. The web keeps it in a cookie, the Tap to Pay app as a bearer token. */
+export async function newSession(userId: string, businessId: string) {
   const raw = newRawToken();
   const h = await headers();
   await db.session.create({
@@ -25,13 +26,19 @@ export async function createSession(userId: string, businessId: string) {
     },
   });
   await db.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
+  return raw;
+}
+
+export async function createSession(userId: string, businessId: string) {
+  const raw = await newSession(userId, businessId);
   (await cookies()).set(cookieName(), raw, {
     httpOnly: true, secure: env.secure, sameSite: "lax", path: "/", maxAge: SESSION_DAYS * 24 * 60 * 60,
   });
 }
 
 export const currentUser = cache(async () => {
-  const raw = (await cookies()).get(cookieName())?.value;
+  // The cookie, or the Tap to Pay app's "Authorization: Bearer <session>" (a header no other site can make a browser send).
+  const raw = (await cookies()).get(cookieName())?.value ?? (await headers()).get("authorization")?.match(/^Bearer (\S+)$/)?.[1];
   if (!raw) return null;
   const s = await db.session.findUnique({ where: { id: sha256(raw) }, include: { user: true } });
   if (!s || s.expiresAt < new Date() || !s.user.active) return null;

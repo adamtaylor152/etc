@@ -143,6 +143,34 @@ export async function chargeSavedCard(a: { attemptId: string; invoiceId: string;
   }
 }
 
+// ---------- Tap to Pay (Stripe Terminal, in person) ----------
+// The phone app (../tap) is the reader. Every payment goes to one Terminal Location, made once in the Stripe dashboard.
+export const terminalLocation = () => process.env.STRIPE_TERMINAL_LOCATION || null;
+export const tapEnabled = () => stripeEnabled() && !!terminalLocation();
+
+/** A short-lived secret the app's Terminal SDK connects with, scoped to our one location. */
+export async function terminalConnectionToken() {
+  return (await stripe().terminal.connectionTokens.create({ location: terminalLocation() ?? undefined })).secret;
+}
+
+/**
+ * A PaymentIntent the app collects in person: a tapped credit card or Interac debit card, captured once approved.
+ * `idempotencyKey` (ops/tap.ts tapIntentKey) makes every ask for the same invoice and balance get the same intent back.
+ */
+export async function tapIntent(inv: { id: string; businessId: string; number: number; balanceCents: number }, idempotencyKey: string) {
+  return stripe().paymentIntents.create({
+    amount: inv.balanceCents, currency: "cad", allowed_payment_method_types: ["card_present", "interac_present"], capture_method: "automatic",
+    description: `etc. invoice #${inv.number} (Tap to Pay)`, statement_descriptor_suffix: "ETC CREW",
+    metadata: { invoiceId: inv.id, businessId: inv.businessId, tap: "1" },
+  }, { idempotencyKey });
+}
+
+/** Cancel a Tap to Pay intent that can't be used any more (the amount owing changed). Throws if Stripe refuses. */
+export const tapCancel = (id: string) => stripe().paymentIntents.cancel(id);
+
+/** A Tap to Pay PaymentIntent with its charge, for the fee and whether it was Interac. */
+export const tapPi = (id: string) => stripe().paymentIntents.retrieve(id, { expand: ["latest_charge.balance_transaction"] });
+
 export const retrievePi = async (id: string) => piResult(await stripe().paymentIntents.retrieve(id));
 /** Drop a PaymentIntent that is waiting for the cardholder (they pay from the invoice page instead). Best effort. */
 export async function cancelPi(id: string) {

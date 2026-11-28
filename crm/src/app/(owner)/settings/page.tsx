@@ -260,7 +260,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                   </Field>
                   <div>
                     <span className="mb-1 block text-sm font-semibold">Card payments</span>
-                    <div className="flex min-h-10 flex-wrap items-center gap-2 text-sm"><Badge tone={cards ? "green" : "gray"}>{cards ? "On" : "Off"}</Badge>{!cards && <span className="text-xs text-ink-soft">Card payments aren&apos;t set up. Ask whoever runs your hosting to turn them on.</span>}</div>
+                    <div className="flex min-h-10 flex-wrap items-center gap-2 text-sm"><Badge tone={cards ? "green" : "gray"}>{cards ? "On" : "Off"}</Badge>{!cards && <span className="text-xs text-ink-soft">Card payments aren&apos;t set up. Ask whoever runs your hosting to turn them on.</span>}{cards && <Link href="/settings/tap" className="text-xs font-semibold underline">Tap to Pay in person</Link>}</div>
                   </div>
                 </div>
                 <div className="pt-1"><Button>Save GST &amp; payments</Button></div>

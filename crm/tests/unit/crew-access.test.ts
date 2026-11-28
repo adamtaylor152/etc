@@ -168,6 +168,8 @@ const ROUTES: Record<string, "owner" | "crew" | "public" | "owner-or-signed"> = 
   "stripe/webhook": "public", "telnyx/webhook": "public", // the provider's signature
   "telnyx/voice": "public", "telnyx/voice/after": "public", "telnyx/assistant/[tool]": "public", "telnyx/assistant/start": "public", // Telnyx's signature (phone assistant)
   "public/bookings": "public", "public/site": "public", "public/slots": "public", "public/uploads/[token]": "public", // the public site, by design
+  "tap/intent": "owner", "tap/invoices": "owner", "tap/settle": "owner", "tap/token": "owner", // the Tap to Pay app's bearer session
+  "tap/pair": "public", // trades a one-time owner link for the app's session
 };
 /** What a public route checks instead of a session. A route listed without one is open to anyone, on purpose. */
 const PUBLIC_CHECK: Record<string, RegExp> = {
@@ -175,6 +177,7 @@ const PUBLIC_CHECK: Record<string, RegExp> = {
   interac: /\binboundAuthorized\(req\)/, "interac/email": /\binboundAuthorized\(req\)/,
   "stripe/webhook": /constructEvent|webhooks\./, "telnyx/webhook": /\bverify\w*\(/, "public/uploads/[token]": /\bpeekToken\(/,
   "telnyx/voice": /\btelnyxForm\(req\)/, "telnyx/voice/after": /\btelnyxForm\(req\)/, "telnyx/assistant/[tool]": /\bverifyTelnyx\(/, "telnyx/assistant/start": /\bverifyTelnyx\(/,
+  "tap/pair": /\bconsumeToken\(/,
 };
 
 describe("API routes", () => {

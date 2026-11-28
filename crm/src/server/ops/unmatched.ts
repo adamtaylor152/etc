@@ -25,6 +25,14 @@ export async function remainingCents(id: string) {
 }
 
 export async function applyUnmatched(user: Actor, id: string, allocations: Allocation[]) {
+  try { await applyOnce(user, id, allocations); } catch (e) {
+    const code = (e as { code?: string; meta?: { code?: string } }).code;
+    if (code === "P2034" || /40P01|deadlock/i.test(String(e))) throw new TransitionError("Someone changed one of these invoices at the same moment. Try again.");
+    throw e;
+  }
+}
+
+async function applyOnce(user: Actor, id: string, allocations: Allocation[]) {
   await db.$transaction(async (tx) => {
     // Lock the row so two owners can't apply the same money at once.
     await tx.$queryRaw`SELECT id FROM "UnmatchedPayment" WHERE id = ${id} FOR UPDATE`;
@@ -38,6 +46,7 @@ export async function applyUnmatched(user: Actor, id: string, allocations: Alloc
     } catch (e) {
       throw new TransitionError((e as Error).message);
     }
+    rows.sort((a, b) => (a.invoiceId < b.invoiceId ? -1 : a.invoiceId > b.invoiceId ? 1 : 0)); // invoice rows in id order: two applications can't deadlock
     for (const r of rows) {
       await recordPayment(user, {
         invoiceId: r.invoiceId, method: u.method, amountCents: r.amountCents, unmatchedPaymentId: u.id, receivedAt: u.receivedAt,
