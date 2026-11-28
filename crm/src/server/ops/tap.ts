@@ -38,23 +38,27 @@ export async function startTap(businessId: string, invoiceId: string): Promise<T
     const inv = await tx.invoice.findFirst({ where: { id: invoiceId, businessId } });
     if (!inv) return { ok: false as const, status: 404, error: "Invoice not found" };
     const balanceCents = inv.totalCents - inv.amountPaidCents;
+    // Only an open invoice that owes something may be charged: a void (or paid) one gets no new tap and no reused one.
+    const payable = ["DRAFT", "AWAITING_PAYMENT"].includes(inv.status) && balanceCents > 0;
+    const nothing = { ok: false as const, status: 409, error: inv.status === "VOID" ? `Invoice #${inv.number} is void.` : `Invoice #${inv.number} has nothing owing.` };
     let id = inv.tapPaymentIntentId;
     // An intent already recorded as a payment is finished with, whatever is owed now.
     if (id && (await tx.payment.findFirst({ where: { stripePaymentIntentId: id }, select: { id: true } }))) id = null;
-    if (!id && (!["DRAFT", "AWAITING_PAYMENT"].includes(inv.status) || balanceCents <= 0)) return { ok: false as const, status: 409, error: `Invoice #${inv.number} has nothing owing.` };
+    if (!id && !payable) return nothing;
     for (let tries = 0; tries < 2; tries++) {
       if (!id) {
         id = (await tapIntent({ id: inv.id, businessId, number: inv.number, balanceCents }, tapIntentKey(inv, inv.tapPaymentIntentId))).id;
         await tx.invoice.update({ where: { id: inv.id }, data: { tapPaymentIntentId: id } });
       }
       const pi = await tapPi(id);
+      // Went through: always recorded, even if the invoice was voided since (settleTap then asks the owners to refund it).
       if (pi.status === "succeeded") return { settle: pi.id, number: inv.number, amountCents: pi.amount_received };
       if (pi.status === "processing") return { ok: false as const, status: 409, error: "The last tap for this invoice is still going through. Wait a moment, then try again." };
-      if (REUSABLE.includes(pi.status) && pi.amount === balanceCents && balanceCents > 0) return { ok: true as const, id: pi.id, clientSecret: pi.client_secret!, amountCents: pi.amount };
-      if (REUSABLE.includes(pi.status)) await tapCancel(pi.id); // the amount owing changed: this one can't be used
+      if (REUSABLE.includes(pi.status) && payable && pi.amount === balanceCents) return { ok: true as const, id: pi.id, clientSecret: pi.client_secret!, amountCents: pi.amount };
+      if (REUSABLE.includes(pi.status)) await tapCancel(pi.id); // voided, paid, or the amount changed: this one can't be used
       inv.tapPaymentIntentId = pi.id; // the next one replaces it (and gets its own idempotency key)
       id = null;
-      if (balanceCents <= 0) return { ok: false as const, status: 409, error: `Invoice #${inv.number} has nothing owing.` };
+      if (!payable) return nothing;
     }
     return { ok: false as const, status: 409, error: "That payment couldn't be started. Try again." };
   }, { maxWait: 10_000, timeout: 30_000 });
