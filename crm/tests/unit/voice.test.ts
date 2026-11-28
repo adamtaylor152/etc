@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterDial, callStatus, greeting, nextSnowDay, ringFirst, sameAddress } from "@/server/ops/voice";
+import { afterDial, callStatus, greeting, ringFirst, snowOutlook, sameAddress } from "@/server/ops/voice";
 
 describe("phone assistant call flow", () => {
   it("rings the cell first, or goes straight to the assistant without one", () => {
@@ -22,17 +22,23 @@ describe("phone assistant call flow", () => {
     expect(sameAddress("123", "123 Main St")).toBe(false);
   });
   it("greets known callers by name with the snow heads-up, and asks new ones if they're a client", () => {
-    const known = greeting({ firstName: "AJ", snowDay: "2026-11-29", today: "2026-11-28", city: "Calgary" });
+    const known = greeting({ firstName: "AJ", snow: { first: "2026-11-29", big: null }, today: "2026-11-28", city: "Calgary" });
     expect(known).toMatch(/^Hi AJ, thanks for calling back\. Just a heads up, there's snow in the forecast for Calgary tomorrow\. We're on the line/);
     expect(known).toContain("book a new service, reschedule a job, make a payment, or something else?");
     expect(known).toContain('just say "office"');
-    const fresh = greeting({ firstName: null, snowDay: null, today: "2026-11-28", city: "Calgary" });
+    const fresh = greeting({ firstName: null, snow: null, today: "2026-11-28", city: "Calgary" });
     expect(fresh).toContain("Are you a new or an existing client?");
     expect(fresh).not.toContain("snow");
   });
-  it("finds the next snow day in the next three days", () => {
-    const days = [{ day: "2026-11-27", cm: 5 }, { day: "2026-11-28", cm: 0.2 }, { day: "2026-11-30", cm: 3 }, { day: "2026-12-05", cm: 9 }];
-    expect(nextSnowDay(days, "2026-11-28")).toBe("2026-11-30");
-    expect(nextSnowDay(days, "2026-12-01")).toBeNull(); // Dec 5 is too far out
+  it("says the first snowy day this week, plus a later big storm", () => {
+    // 2026-11-28 is a Saturday.
+    const days = [{ day: "2026-11-27", cm: 5 }, { day: "2026-11-28", cm: 0.2 }, { day: "2026-11-30", cm: 3 }, { day: "2026-12-02", cm: 4 }, { day: "2026-12-04", cm: 15 }, { day: "2026-12-06", cm: 30 }];
+    expect(snowOutlook(days, "2026-11-28")).toEqual({ first: "2026-11-30", big: "2026-12-04" }); // Dec 6 is past the week
+    expect(snowOutlook(days.slice(0, 4), "2026-11-28")).toEqual({ first: "2026-11-30", big: null });
+    expect(snowOutlook([{ day: "2026-12-05", cm: 20 }], "2026-11-28")).toBeNull(); // 7 days out: next week
+    expect(snowOutlook([{ day: "2026-12-04", cm: 20 }], "2026-11-28")).toEqual({ first: "2026-12-04", big: null }); // the big one is the first one
+    const line = greeting({ firstName: "AJ", snow: { first: "2026-11-29", big: "2026-12-04" }, today: "2026-11-28", city: "Calgary" });
+    expect(line).toContain("there's snow in the forecast for Calgary tomorrow, and it looks like a big storm on Friday. We're");
+    expect(greeting({ firstName: "AJ", snow: { first: "2026-12-01", big: null }, today: "2026-11-28", city: "Calgary" })).toContain("for Calgary on Tuesday. We're");
   });
 });

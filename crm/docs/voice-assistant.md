@@ -19,8 +19,9 @@ What callers hear:
   > a payment, or something else? You can also ask things like when we'll arrive, pricing, or general questions. So, how
   > can I help? If you'd prefer to speak to the office, just say "office".
 
-  The snow sentence appears only when the forecast shows at least 0.5 cm in the next 3 days, the same rule as the
-  dashboard's snow banner.
+  The snow sentence names only the first day in the next 7 with at least 0.5 cm forecast. If a later day that week
+  shows 10 cm or more, it adds ", and it looks like a big storm on Friday". Both thresholds are at the top of the
+  greeting code in `src/server/ops/voice.ts`.
 - **Unknown number:** "Hi, thanks for calling etc. … Are you a new or an existing client? …"
   - **Existing client:** the assistant asks for the phone number or address on their account (`identify`), then
     carries on as for a known number.

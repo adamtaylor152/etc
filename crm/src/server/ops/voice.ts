@@ -64,14 +64,29 @@ const addressesOf = async (clientId: string) =>
   (await db.property.findMany({ where: { clientId }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }], select: { id: true, formatted: true } }));
 
 // ---------- the greeting (call start) ----------
-/** First day in the next 3 with snow in the forecast (the dashboard banner's rule), or null. Pure, unit-tested. */
-export function nextSnowDay(days: { day: string; cm: number }[], today: string) {
-  return days.find((d) => d.day >= today && d.day <= addDays(today, 3) && d.cm >= 0.5)?.day ?? null;
+// ponytail: 10 cm is "a big storm"; tune if callers hear it too often (snowByDay's 1 mm water ≈ 1 cm is rough).
+export const SNOW_DAYS = 7, SOME_CM = 0.5, BIG_CM = 10;
+type Outlook = { first: string; big: string | null } | null;
+
+/** The first snowy day in the next week, and a later big-storm day if one is coming. Pure, unit-tested. */
+export function snowOutlook(days: { day: string; cm: number }[], today: string): Outlook {
+  const week = days.filter((d) => d.day >= today && d.day <= addDays(today, SNOW_DAYS - 1));
+  const first = week.find((d) => d.cm >= SOME_CM);
+  if (!first) return null;
+  return { first: first.day, big: week.find((d) => d.day > first.day && d.cm >= BIG_CM)?.day ?? null };
 }
 
+/** "today", "tomorrow", "on Saturday": a day in the coming week, said out loud. Pure. */
+const spokenDay = (date: string, today: string) =>
+  date === today ? "today" : date === addDays(today, 1) ? "tomorrow" : `on ${new Date(`${date}T12:00:00Z`).toLocaleDateString("en-CA", { weekday: "long", timeZone: "UTC" })}`;
+
+/** "tomorrow, and it looks like a big storm on Saturday" (or just "tomorrow"). Pure, unit-tested. */
+export const snowWhen = (o: NonNullable<Outlook>, today: string) =>
+  `${spokenDay(o.first, today)}${o.big ? `, and it looks like a big storm ${spokenDay(o.big, today)}` : ""}`;
+
 /** What the assistant says first. Pure, unit-tested. */
-export function greeting(o: { firstName: string | null; snowDay: string | null; today: string; city: string }) {
-  const snow = o.snowDay ? ` Just a heads up, there's snow in the forecast for ${o.city} ${dayWord(o.snowDay, o.today)}.` : "";
+export function greeting(o: { firstName: string | null; snow: Outlook; today: string; city: string }) {
+  const snow = o.snow ? ` Just a heads up, there's snow in the forecast for ${o.city} ${snowWhen(o.snow, o.today)}.` : "";
   const wait = " We're on the line with other callers, but I can help you while you wait.";
   const office = ` If you'd prefer to speak to the office, just say "office".`;
   if (!o.firstName) return `Hi, thanks for calling etc.${snow}${wait} Are you a new or an existing client?${office}`;
@@ -87,14 +102,14 @@ export async function callStart(businessId: string, caller: string | null) {
   const today = todayLocal();
   const [client, periods] = await Promise.all([caller ? clientByPhone(businessId, caller) : null, quickForecast(800)]);
   const props = client ? await addressesOf(client.id) : [];
-  const snowDay = periods ? nextSnowDay(snowByDay(periods), today) : null;
+  const snow = periods ? snowOutlook(snowByDay(periods), today) : null;
   const city = (props[0] && (await db.property.findUnique({ where: { id: props[0].id }, select: { city: true } }))?.city) || "Calgary";
   return {
-    greeting: greeting({ firstName: client?.firstName.trim() || null, snowDay, today, city }),
+    greeting: greeting({ firstName: client?.firstName.trim() || null, snow, today, city }),
     caller_status: client ? "existing client" : "unknown number",
     first_name: client?.firstName.trim() ?? "",
     addresses: props.map((p) => street(p.formatted)).join("; "),
-    next_snow: snowDay ? dayWord(snowDay, today) : "none in the next few days",
+    next_snow: snow ? snowWhen(snow, today) : "none in the next week",
   };
 }
 
