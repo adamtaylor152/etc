@@ -1,5 +1,6 @@
 // Settings index: every business-wide setting in named sections (jump list on the left), plus the way in to the
 // settings that have a page of their own (price book, team, checklists, route, messages & branding).
+import { prettyPhone } from "@/components/phone";
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -124,7 +125,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
               <form action={saveBusiness} className="grid gap-3 sm:grid-cols-2">
                 <Field label="Name"><Input name="name" defaultValue={biz.name} required /></Field>
                 <Field label="Legal name" hint="On invoices and the card payments account (an adult)"><Input name="legalName" defaultValue={biz.legalName ?? ""} /></Field>
-                <Field label="Phone"><Input name="phone" defaultValue={biz.phone ?? ""} /></Field>
+                <Field label="Phone"><Input name="phone" type="tel" defaultValue={prettyPhone(biz.phone)} placeholder="(403) 555-0101" /></Field>
                 <Field label="Help email"><Input name="helpEmail" type="email" defaultValue={biz.helpEmail ?? ""} /></Field>
                 <Field label="Website"><Input name="website" defaultValue={biz.website ?? ""} /></Field>
                 <Field label="e-Transfer email" hint="Turn on Autodeposit at your bank"><Input name="etransferEmail" type="email" defaultValue={biz.etransferEmail ?? ""} /></Field>
@@ -147,7 +148,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                 <div className="space-y-2">
                   <H3>Visit reminders</H3>
                   <div className={inlineRow}>
-                    Remind clients <input name="reminderDaysBefore" type="number" min={1} max={7} defaultValue={settings.reminderDaysBefore} aria-label="Days before" className={`${inlineCls} w-16`} /> day(s) before, at
+                    Remind clients <input name="reminderDaysBefore" type="number" min={1} max={7} defaultValue={settings.reminderDaysBefore} aria-label="Days before" className={`${inlineCls} w-16`} /> days before, at
                     <select name="reminderHour" defaultValue={settings.reminderHour} aria-label="Hour" className={inlineCls}>
                       {Array.from({ length: 16 }, (_, i) => i + 6).map((h) => <option key={h} value={h}>{clockTime(h)}</option>)}
                     </select>
@@ -180,7 +181,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                 <div className="min-w-0">
                   <H3>Service area</H3>
                   <p className="mt-1 text-sm">{area.length ? area.map((a) => a.community.name).join(", ") : "No communities yet."}</p>
-                  <p className="mt-2 max-w-[70ch] text-xs text-ink-soft">Routes visit communities in this order. Addresses outside it still work; they land under &quot;No community&quot; until pinned.</p>
+                  <p className="mt-2 max-w-[70ch] text-xs text-ink-soft">Routes visit communities in this order. Addresses outside it still work; they land under “No community” until pinned.</p>
                 </div>
                 <Link href="/settings/route" className={btn("secondary")}>Change the order &amp; stop times</Link>
               </div>
@@ -213,7 +214,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                   {templates.map((t) => (
                     <li key={t.id} className="flex flex-wrap items-center gap-2 py-2.5">
                       <form action={quoteTemplateRename} className="flex min-w-0 flex-1 basis-64 gap-2"><input type="hidden" name="id" value={t.id} /><Input name="name" defaultValue={t.name} required maxLength={80} aria-label="Template name" /><Button variant="secondary">Rename</Button></form>
-                      <form action={quoteTemplateDelete}><input type="hidden" name="id" value={t.id} /><ConfirmButton message={`Delete the template "${t.name}"? Quotes already made from it are not affected.`} className={btn("danger")} aria-label={`Delete the template ${t.name}`}>Delete</ConfirmButton></form>
+                      <form action={quoteTemplateDelete}><input type="hidden" name="id" value={t.id} /><ConfirmButton message={`Delete the template “${t.name}”? Quotes already made from it are not affected.`} className={btn("danger")} aria-label={`Delete the template ${t.name}`}>Delete</ConfirmButton></form>
                     </li>
                   ))}
                 </ul>

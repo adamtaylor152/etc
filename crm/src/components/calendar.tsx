@@ -171,8 +171,8 @@ export function ScheduleCalendar({ items, unscheduled, team, initialDate }: { it
           />}
           {inList.length > LIST_CAP && (
             <p className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-sm tabular-nums text-ink-soft">
-              {capped ? `Showing the first ${LIST_CAP} of ${listCount}` : `Showing all ${listCount}`}
-              <button type="button" onClick={() => setShowAll(!showAll)} aria-expanded={showAll} className={btn("secondary", small)}>{capped ? `Show all ${listCount}` : `Show the first ${LIST_CAP}`}</button>
+              {capped ? `Showing the first ${LIST_CAP} of ${figure(listCount)}` : `Showing all ${figure(listCount)}`}
+              <button type="button" onClick={() => setShowAll(!showAll)} aria-expanded={showAll} className={btn("secondary", small)}>{capped ? `Show all ${figure(listCount)}` : `Show the first ${LIST_CAP}`}</button>
             </p>
           )}
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line-soft pt-3 text-xs text-ink-soft">

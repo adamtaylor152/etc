@@ -85,7 +85,7 @@ export default async function Expenses({ searchParams }: PageProps<"/expenses">)
                     {r.gstCents > 0 && <span className="block text-xs tabular-nums text-ink-soft">GST {cad(r.gstCents)}</span>}
                   </div>
                 </div>
-                <div className="mt-1 flex flex-wrap items-start gap-x-3 sm:pl-27">
+                <div className="mt-1 flex flex-wrap items-start gap-x-3 max-sm:mt-4 sm:pl-27">{/* phone: clear of the links' 44px boxes above */}
                   <details className="min-w-0 flex-1 open:basis-full">
                     <summary className="inline-flex min-h-8 items-center text-xs font-semibold text-blue hover:text-blue-deep">Edit</summary>
                     <form action={expenseUpdate} className="mt-2 rounded-lg bg-tint p-3">
@@ -101,7 +101,7 @@ export default async function Expenses({ searchParams }: PageProps<"/expenses">)
                       <FormActions className="mt-3"><Button variant="secondary">Save changes</Button></FormActions>
                     </form>
                   </details>
-                  <form action={expenseDelete}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={`/expenses?month=${month}`} /><ConfirmButton message={`Delete "${r.description}"?`} aria-label={`Delete expense: ${r.description}`} className="inline-flex size-8 items-center justify-center rounded-md text-ink-soft hover:bg-red-50 hover:text-red-700"><Trash2 className="size-4" strokeWidth={1.75} aria-hidden /></ConfirmButton></form>
+                  <form action={expenseDelete}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={`/expenses?month=${month}`} /><ConfirmButton message={`Delete “${r.description}”?`} aria-label={`Delete expense: ${r.description}`} className="inline-flex size-8 items-center justify-center rounded-md text-ink-soft hover:bg-red-50 hover:text-red-700"><Trash2 className="size-4" strokeWidth={1.75} aria-hidden /></ConfirmButton></form>
                 </div>
               </li>
             ))}

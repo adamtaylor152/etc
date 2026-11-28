@@ -6,7 +6,7 @@ import { TriangleAlert } from "lucide-react";
 import { Amount } from "@/components/billing/money";
 import { StepDot, Steps } from "@/components/billing/steps";
 import { Flash } from "@/components/flash";
-import { Button, ButtonLink, Card, Empty, Notice, PageHeader } from "@/components/ui";
+import { Button, ButtonLink, Card, Empty, Notice, PageHeader, figure } from "@/components/ui";
 import { declineWords } from "@/server/billing/decline-words";
 import { dateOnly, prettyDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
@@ -39,7 +39,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
   const unbilled = charges.reduce((a, c) => a + c.totalCents, 0);
   const draftCents = drafts.reduce((a, d) => a + d.totalCents, 0);
   const waiting = byClient.size > 0 || fixedDone.length > 0;
-  const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-CA")} ${n === 1 ? one : many}`;
   // The run goes in order: while work is still unbilled, making drafts is the next step; after that, sending is.
   const step1 = waiting ? "now" : "done", step2 = drafts.length ? (waiting ? "later" : "now") : "later";
   // Long lists show the first rows; the rest sit in a closed <details>, still in the page, so "Create drafts for
@@ -47,14 +47,14 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
   const CAP = 15;
   const rest = (n: number, label: string, children: ReactNode) => (
     <details className="group/more mt-3 border-t border-line-soft pt-1">
-      <summary className="inline-flex min-h-9 max-sm:min-h-11 items-center text-sm font-semibold text-blue hover:text-blue-deep"><span className="group-open/more:hidden">Show all {n} {label}</span><span className="hidden group-open/more:inline">Show fewer</span></summary>
+      <summary className="inline-flex min-h-9 max-sm:min-h-11 items-center text-sm font-semibold text-blue hover:text-blue-deep"><span className="group-open/more:hidden">Show all {figure(n)} {label}</span><span className="hidden group-open/more:inline">Show fewer</span></summary>
       {children}
     </details>
   );
   const troubleRow = (i: (typeof trouble)[number]) => {
     const stopped = i.autoPayState !== "RETRYING" && i.autoPayState !== "NEEDS_ACTION";
     return (
-      <li key={i.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 last:pb-0">
+      <li key={i.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
         <div className="min-w-0 flex-1 basis-64">
           <Link href={`/invoices/${i.id}`} className="font-semibold text-navy hover:text-blue-deep"><span className="tabular-nums">#{i.number}</span> {clientName(i.client)}</Link>
           <p className="max-w-[70ch] text-sm text-amber-950">
@@ -110,8 +110,8 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
   return (
     <>
       <Flash error={sp.error} />
-      {sp.made && <Notice tone="good">{String(sp.made) === "1" ? "1 draft invoice created." : `${String(sp.made)} draft invoices created.`} Review below, then send.</Notice>}
-      {sp.sent && <Notice tone="good">{String(sp.sent) === "1" ? "1 invoice sent." : `${String(sp.sent)} invoices sent.`}</Notice>}
+      {sp.made && <Notice tone="good">{String(sp.made) === "1" ? "1 draft invoice created." : `${Number(sp.made).toLocaleString("en-CA")} draft invoices created.`} Review below, then send.</Notice>}
+      {sp.sent && <Notice tone="good">{String(sp.sent) === "1" ? "1 invoice sent." : `${Number(sp.sent).toLocaleString("en-CA")} invoices sent.`}</Notice>}
       <PageHeader title="Billing run" sub="Turn finished work into invoices: see what is unbilled, review the drafts, then send them."
         actions={<ButtonLink href="/invoices">All invoices</ButtonLink>} />
       <Steps steps={[
@@ -122,12 +122,12 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
 
       {trouble.length > 0 && (
         <section aria-labelledby="autopay-trouble" className="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-4 sm:p-5">
-          <h2 id="autopay-trouble" className="flex items-center gap-2 font-display text-[0.95rem] font-semibold text-amber-950"><TriangleAlert className="size-4 text-amber-700" strokeWidth={1.75} aria-hidden />Failed auto-payments ({trouble.length})</h2>
-          <ul className="mt-2 divide-y divide-amber-200">{trouble.slice(0, 4).map(troubleRow)}</ul>
+          <h2 id="autopay-trouble" className="flex items-center gap-2 font-display text-[0.95rem] font-semibold text-amber-950"><TriangleAlert className="size-4 text-amber-700" strokeWidth={1.75} aria-hidden />Failed auto-payments ({figure(trouble.length)})</h2>
+          <ul className={`mt-2 divide-y divide-amber-200 ${trouble.length > 4 ? "" : "-mb-3"}`}>{trouble.slice(0, 4).map(troubleRow)}</ul>
           {trouble.length > 4 && (
             <details className="border-t border-amber-200 pt-1">
-              <summary className="inline-flex min-h-9 max-sm:min-h-11 items-center text-sm font-semibold text-amber-950">Show {trouble.length - 4} more</summary>
-              <ul className="divide-y divide-amber-200">{trouble.slice(4).map(troubleRow)}</ul>
+              <summary className="inline-flex min-h-9 max-sm:min-h-11 items-center text-sm font-semibold text-amber-950">Show {figure(trouble.length - 4)} more</summary>
+              <ul className="-mb-3 divide-y divide-amber-200">{trouble.slice(4).map(troubleRow)}</ul>
             </details>
           )}
         </section>
@@ -163,7 +163,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
           {drafts.length ? (
             <form id="send-drafts" action={sendDrafts}>
               <input type="hidden" name="back" value="/billing" />
-              <p className="border-b border-line pb-2 text-xs text-ink-soft">{drafts.length > CAP ? `All ${drafts.length} drafts are ticked, including the ones not shown.` : "Every draft is ticked."} Untick any you want to hold back; open a draft to edit it first.</p>
+              <p className="border-b border-line pb-2 text-xs text-ink-soft">{drafts.length > CAP ? `All ${drafts.length.toLocaleString("en-CA")} drafts are ticked, including the ones not shown.` : "Every draft is ticked."} Untick any you want to hold back; open a draft to edit it first.</p>
               <ul className="divide-y divide-line-soft">{drafts.slice(0, CAP).map(draftRow)}</ul>
               {drafts.length > CAP && rest(drafts.length, "drafts", <ul className="divide-y divide-line-soft">{drafts.slice(CAP).map(draftRow)}</ul>)}
               <div id="send" className="sticky bottom-16 -mx-4 -mb-4 mt-1 flex scroll-mt-20 flex-wrap items-center justify-between gap-3 rounded-b-xl border-t border-line bg-white px-4 py-3 sm:bottom-0 sm:-mx-5 sm:-mb-5 sm:px-5">

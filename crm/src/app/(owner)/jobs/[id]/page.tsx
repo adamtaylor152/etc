@@ -10,7 +10,7 @@ import { Gallery } from "@/components/gallery";
 import { PhotoUploader } from "@/components/photo-uploader";
 import { JobBadge, VisitBadge } from "@/components/status";
 import { RecordPanel } from "@/components/record-panel";
-import { Badge, Button, ButtonLink, Card, Dl, Empty, Field, Input, btn, inputCls, PeopleChips } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, Dl, Empty, Field, Input, btn, figure, inputCls, PeopleChips } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Copy, Lock, Pencil, Trash2 } from "lucide-react";
@@ -124,7 +124,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         {/* Left: the work, and what it has earned. */}
         <div className="min-w-0 space-y-5">
-          <Card title="Visits" actions={job.visits.length > 0 && <span className="text-xs font-medium tabular-nums text-ink-soft">{job.visits.length} visit{job.visits.length === 1 ? "" : "s"}</span>}>
+          <Card title="Visits" actions={job.visits.length > 0 && <span className="text-xs font-medium tabular-nums text-ink-soft">{figure(job.visits.length)} visit{job.visits.length === 1 ? "" : "s"}</span>}>
             {!closed && (
               <form action={visitAdd} className="mb-3 rounded-lg bg-tint p-3">
                 <input type="hidden" name="jobId" value={job.id} /><input type="hidden" name="back" value={here} />

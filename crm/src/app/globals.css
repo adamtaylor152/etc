@@ -64,16 +64,16 @@ table, .tabular-nums, [data-money], time { font-variant-numeric: tabular-nums; }
 @layer base {
   /* (A date or time box also has focus when its picker button does, which :focus-visible alone misses.) */
   :where(a, button, input, select, textarea, summary, [tabindex], [role="menuitem"]):focus-visible,
-  :where(input:where([type="date"], [type="time"], [type="month"], [type="datetime-local"])):focus {
+  :where(input:where([type="date"], [type="time"], [type="month"], [type="datetime-local"])):focus-within {
     outline: 2px solid var(--focus, var(--color-blue));
     outline-offset: 2px;
     border-radius: var(--radius-md);
   }
-  :where(input, select, textarea):focus { outline-offset: 0; }
+  :where(input, select, textarea):focus-within { outline-offset: 0; }
   /* Lists, menus and strips that scroll or clip cut off what hangs outside them, so a padded row or tab there rings inside. */
   :where(.overflow-hidden, .overflow-x-auto, .overflow-y-auto) :where(a, button, summary):where([class*="px-"], [class*="pr-"]):not(.bg-blue, .bg-navy, .bg-night):focus-visible { outline-offset: -2px; }
   /* A chip or button that rings itself when the control inside it has focus: one ring, not two. */
-  :where([class*="has-focus-visible:outline"], [class*="has-[:focus-visible]:outline"]) :where(input, select):focus { outline: none; }
+  :where([class*="has-focus-visible:outline"], [class*="has-[:focus-visible]:outline"]) :where(input, select):focus-within { outline: none; }
   :where(.bg-night, .bg-navy, [data-night]):not(a, button, summary) { --focus: var(--color-sky); }
   :where(.bg-white, .bg-frost):not(a, button, summary, input, select, textarea) { --focus: var(--color-blue); }
 }

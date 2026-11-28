@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Download } from "lucide-react";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
-import { Button, Card, Notice, FormActions } from "@/components/ui";
+import { Button, Card, Notice, figure, FormActions } from "@/components/ui";
 import { requireOwner } from "@/server/auth";
 import { CLIENT_COLUMNS, MAX_IMPORT_ROWS } from "@/server/ops/client-import";
 import { clientImport } from "../../client-actions";
@@ -23,7 +23,7 @@ export default async function ImportClients({ searchParams }: PageProps<"/client
         <Flash error={sp.error} />
         {created != null && (
           <Notice tone="good">
-            Added {created} client{created === 1 ? "" : "s"}.{skipped ? ` Skipped ${skipped} already in your list.` : ""} <Link href="/clients" className="font-semibold underline underline-offset-2">View clients</Link>
+            Added {figure(created)} client{created === 1 ? "" : "s"}.{skipped ? ` Skipped ${figure(skipped)} already in your list.` : ""} <Link href="/clients" className="font-semibold underline underline-offset-2">View clients</Link>
           </Notice>
         )}
         {typeof sp.problems === "string" && (
@@ -36,7 +36,7 @@ export default async function ImportClients({ searchParams }: PageProps<"/client
           <form action={clientImport} className="space-y-5">
             <section>
               <h2 className={heading}>1. Get your file ready</h2>
-              <p className="mt-1 max-w-[70ch] text-sm text-ink-soft">Save your list as a CSV. The first row is column names. A single &quot;Name&quot; column works too; other columns are ignored. Up to {MAX_IMPORT_ROWS} rows.</p>
+              <p className="mt-1 max-w-[70ch] text-sm text-ink-soft">Save your list as a CSV. The first row is column names. A single “Name” column works too; other columns are ignored. Up to {figure(MAX_IMPORT_ROWS)} rows.</p>
               <p className="mb-1.5 mt-3 text-xs font-medium text-ink-soft">Columns we read</p>
               <ul className="flex flex-wrap gap-1.5">{CLIENT_COLUMNS.map((col) => <li key={col} className="rounded-md border border-line bg-tint px-2 py-0.5 text-xs font-medium">{col}</li>)}</ul>
               <a href="/api/export/clients" className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-md text-sm font-semibold text-blue hover:text-blue-deep"><Download className="size-4" aria-hidden />Download your current list as a template</a>

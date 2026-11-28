@@ -124,7 +124,7 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
                 <form action={stormPush}>{hidden}<Button variant="secondary" className="w-full">Still snowing: add push #{ev.pushCount + 1}</Button></form>
                 <form action={stormFinish}>{hidden}
                   <Button variant={open > 0 ? "secondary" : "primary"} className="w-full" disabled={open > 0} title={open > 0 ? "Finish or skip the remaining visits first" : undefined}><Check className="size-4" aria-hidden />Finish storm</Button>
-                  {open > 0 && <p className="mt-1.5 text-xs tabular-nums text-ink-soft">Finish or skip the {open} remaining visit{open === 1 ? "" : "s"} first.</p>}
+                  {open > 0 && <p className="mt-1.5 text-xs tabular-nums text-ink-soft">Finish or skip the {figure(open)} remaining visit{open === 1 ? "" : "s"} first.</p>}
                 </form>
               </div>
             </Card>
@@ -137,7 +137,7 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
           {groups.map((g) => {
             const left = g.visits.filter((v) => ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(v.state)).length;
             return (
-              <Card key={g.code ?? "none"} title={g.name} actions={<span className="text-xs font-medium tabular-nums text-ink-soft">{left ? `${left.toLocaleString("en-CA")} of ${g.visits.length.toLocaleString("en-CA")} to do` : `${g.visits.length} stop${g.visits.length === 1 ? "" : "s"}, none left`}</span>}>
+              <Card key={g.code ?? "none"} title={g.name} actions={<span className="text-xs font-medium tabular-nums text-ink-soft">{left ? `${left.toLocaleString("en-CA")} of ${g.visits.length.toLocaleString("en-CA")} to do` : `${g.visits.length.toLocaleString("en-CA")} stop${g.visits.length === 1 ? "" : "s"}, none left`}</span>}>
                 <ul className="-my-1 divide-y divide-line-soft">
                   {g.visits.map((v) => (
                     <li key={v.id}>

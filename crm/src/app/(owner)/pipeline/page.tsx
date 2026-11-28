@@ -1,7 +1,7 @@
 // Sales pipeline: every open request and quote as a card in the column its status puts it in. Cards move by doing the
 // normal thing (send the quote, the client approves, ...), so there is nothing to drag and nothing to keep in sync.
 import Link from "next/link";
-import { ButtonLink, Empty, PageHeader } from "@/components/ui";
+import { ButtonLink, Empty, PageHeader, figure } from "@/components/ui";
 import { requireOwner } from "@/server/auth";
 import { db } from "@/server/db";
 import { cad } from "@/server/money";
@@ -57,7 +57,7 @@ export default async function Pipeline() {
         <Empty action={<ButtonLink href="/quotes/new" variant="primary">New quote</ButtonLink>}>Nothing in the pipeline yet. New requests and quotes show up here as soon as they exist.</Empty>
       ) : (
         <>
-          <p className="mb-3 text-sm text-ink-soft"><span className="font-semibold text-navy tabular-nums">{open.length}</span> open{sum(open) > 0 && <> worth <span className="font-semibold text-navy tabular-nums">{cad(sum(open))}</span> in quotes</>}<span className="lg:hidden"> · swipe sideways for more stages</span></p>
+          <p className="mb-3 text-sm text-ink-soft"><span className="font-semibold text-navy tabular-nums">{figure(open.length)}</span> open{sum(open) > 0 && <> worth <span className="font-semibold text-navy tabular-nums">{cad(sum(open))}</span> in quotes</>}<span className="lg:hidden"> · swipe sideways for more stages</span></p>
           <div className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:mx-0 lg:snap-none lg:px-0">
             {STAGES.map(([k, label]) => {
               const cards = cols.get(k)!;
@@ -79,12 +79,12 @@ export default async function Pipeline() {
                 </li>
               );
               return (
-                <section key={k} aria-label={`${label}: ${cards.length}`} className={`flex w-[17.5rem] max-w-[82vw] shrink-0 snap-start flex-col rounded-xl border ${closed ? "border-dashed border-line bg-transparent" : "border-line-soft bg-line-soft/70"}`}>
+                <section key={k} aria-label={`${label}: ${figure(cards.length)}`} className={`flex w-[17.5rem] max-w-[82vw] shrink-0 snap-start flex-col rounded-xl border ${closed ? "border-dashed border-line bg-transparent" : "border-line-soft bg-line-soft/70"}`}>
                   <header className="px-3 pb-1 pt-3">
                     <h2 className="flex items-center gap-2 font-display text-[0.95rem] font-semibold">
                       <span className={`size-2 shrink-0 rounded-full ${DOT[k]}`} aria-hidden />
                       <span className={`truncate ${closed ? "text-ink-soft" : ""}`}>{label}</span>
-                      <span className="rounded-full bg-white px-2 py-0.5 font-sans text-xs font-medium text-ink-soft tabular-nums">{cards.length}</span>
+                      <span className="rounded-full bg-white px-2 py-0.5 font-sans text-xs font-medium text-ink-soft tabular-nums">{figure(cards.length)}</span>
                     </h2>
                     <p className="mt-0.5 pl-4 text-xs text-ink-soft tabular-nums">{sum(cards) > 0 ? <><span className={`font-semibold ${closed ? "" : "text-navy"}`}>{cad(sum(cards))}</span> in quotes</> : cards.length ? "No quote totals yet" : " "}</p>
                   </header>
@@ -95,7 +95,7 @@ export default async function Pipeline() {
                   {cards.length > CAP && (
                     <details className="group px-2 pb-2">
                       <summary className="flex min-h-11 list-none items-center justify-center rounded-lg text-sm font-semibold text-blue hover:bg-white/70 hover:text-blue-deep">
-                        <span className="tabular-nums group-open:hidden">Show all {cards.length}</span><span className="hidden group-open:inline">Show fewer</span>
+                        <span className="tabular-nums group-open:hidden">Show all {figure(cards.length)}</span><span className="hidden group-open:inline">Show fewer</span>
                       </summary>
                       <ul className="mt-2 space-y-2">{cards.slice(CAP).map(card)}</ul>
                     </details>

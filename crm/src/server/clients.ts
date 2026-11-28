@@ -44,7 +44,7 @@ export function cleanContactPoints(input: Pick<ClientInput, "phones" | "emails">
   const phones = input.phones.filter((p) => p.number).map((p) => ({ ...p, number: toE164(p.number) ?? p.number }))
     .filter((p) => !seenP.has(p.number) && seenP.add(p.number));
   const emails = input.emails.filter((e) => e.address);
-  for (const e of emails) if (!z.email().safeParse(e.address).success) throw new TransitionError(`"${e.address}" isn't an email address`);
+  for (const e of emails) if (!z.email().safeParse(e.address).success) throw new TransitionError(`“${e.address}” isn't an email address`);
   return { phones, emails: emails.filter((e) => !seenE.has(e.address) && seenE.add(e.address)) };
 }
 

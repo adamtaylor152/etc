@@ -85,7 +85,7 @@ export default async function Reports({ searchParams }: PageProps<"/reports">) {
   for (const p of payments) { const c = commOf.get(p.invoice.propertyId ?? "") ?? "No community"; byCommunity.set(c, (byCommunity.get(c) ?? 0) + p.amountCents - p.refundedCents); }
 
   const top = (m: Map<string, number>, n = CAP) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n);
-  const cut = (total: number, what: string, lead = "Top") => total > CAP && `${lead} ${CAP} of ${total} ${what}`;
+  const cut = (total: number, what: string, lead = "Top") => total > CAP && `${lead} ${CAP} of ${total.toLocaleString("en-CA")} ${what}`;
   const sent = quotes.reduce((a, q) => a + q._count, 0);
   const won = quotes.filter((q) => q.status === "APPROVED" || q.status === "CONVERTED").reduce((a, q) => a + q._count, 0);
   const storms = (season?.events.filter((e) => e.status !== "CANCELLED") ?? []).sort((a, b) => b.number - a.number);
@@ -104,8 +104,8 @@ export default async function Reports({ searchParams }: PageProps<"/reports">) {
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Money in" value={cad(total)} sub="payments received, after refunds" />
         <Stat label="Visits done" value={visitsDone.toLocaleString("en-CA")} sub="completed in the period" />
-        <Stat label="Quotes approved" value={sent ? `${Math.round((100 * won) / sent)}%` : "–"} sub={sent ? `${won} of ${sent} sent` : "no quotes sent in the period"} />
-        <Stat label="Storms this season" value={String(storms.length)} sub={season?.name ?? "no season running"} />
+        <Stat label="Quotes approved" value={sent ? `${Math.round((100 * won) / sent)}%` : "–"} sub={sent ? `${won.toLocaleString("en-CA")} of ${sent.toLocaleString("en-CA")} sent` : "no quotes sent in the period"} />
+        <Stat label="Storms this season" value={storms.length} sub={season?.name ?? "no season running"} />
       </div>
 
       <Card title="Detailed reports" className="no-print mb-5" actions={<Link href="/reports/accountant" className="inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-blue hover:text-blue-deep max-sm:min-h-11">Accountant export<ChevronRight className="size-4" strokeWidth={1.75} aria-hidden /></Link>}>

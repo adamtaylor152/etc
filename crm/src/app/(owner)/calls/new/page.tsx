@@ -29,7 +29,7 @@ export default async function NewCall({ searchParams }: PageProps<"/calls/new">)
             <Field label="Client">
               <ClientSelect initial={client && { id: client.id, name: clientName(client) }} />
             </Field>
-            <Field label="Phone number (if not a client)"><Input name="number" type="tel" autoComplete="off" placeholder="403-555-0101" /></Field>
+            <Field label="Phone number (if not a client)"><Input name="number" type="tel" autoComplete="off" placeholder="(403) 555-0101" /></Field>
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Direction"><select name="direction" className={inputCls}><option value="IN">They called</option><option value="OUT">We called</option></select></Field>
               <Field label="Outcome"><select name="status" className={inputCls}><option value="answered">Talked</option><option value="voicemail">Voicemail</option><option value="missed">Missed</option><option value="no_answer">No answer</option></select></Field>

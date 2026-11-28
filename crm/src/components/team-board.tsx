@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Check, CheckCheck, TriangleAlert } from "lucide-react";
 import { teamMove } from "@/app/(owner)/schedule-actions";
 import { moveStatus } from "./move-status";
+import { figure } from "./ui";
 
 export type BoardCard = { key: string; kind: "visit" | "task" | "event"; id: string; title: string; sub: string; time: string; userIds: string[]; date: string; done: boolean; warnings: string[]; confirmed: boolean; href: string; movable: boolean };
 export type Lane = { id: string | null; name: string; color: string; offByDate: Record<string, string | null> };
@@ -68,7 +69,7 @@ export function TeamBoard({ lanes, dates, cards, today }: { lanes: Lane[]; dates
                   {/* Whose lane this is stays in view: beside the grid in the week view, under the top bar down a long day. */}
                   <div className={week ? "" : "sticky top-[4.25rem]"}>
                     <span className="flex items-center gap-2 font-semibold"><span className="size-2.5 shrink-0 rounded-full" style={{ background: l.color }} aria-hidden /><span className="truncate">{l.name}</span></span>
-                    <span className="mt-0.5 block pl-[1.125rem] text-xs tabular-nums text-ink-soft">{mine.length} {mine.length === 1 ? "item" : "items"}</span>
+                    <span className="mt-0.5 block pl-[1.125rem] text-xs tabular-nums text-ink-soft">{figure(mine.length)} {mine.length === 1 ? "item" : "items"}</span>
                   </div>
                 </div>
                 {dates.map((d) => {
@@ -87,7 +88,7 @@ export function TeamBoard({ lanes, dates, cards, today }: { lanes: Lane[]; dates
                       {here.length > cap && (
                         <details className="group">
                           <summary className="flex min-h-8 max-sm:min-h-11 list-none items-center rounded-md px-2 text-xs font-semibold text-blue hover:bg-tint hover:text-blue-deep">
-                            <span className="tabular-nums group-open:hidden">+{here.length - cap} more</span><span className="hidden group-open:inline">Show fewer</span>
+                            <span className="tabular-nums group-open:hidden">+{figure(here.length - cap)} more</span><span className="hidden group-open:inline">Show fewer</span>
                           </summary>
                           <div className="mt-1.5 space-y-1.5">{here.slice(cap).map(card)}</div>
                         </details>

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Banknote, Check, ChevronRight, ClipboardList, FileText, Hammer, Inbox, MessageSquare, Receipt } from "lucide-react";
 import { SnowBanner } from "@/components/snow-banner";
-import { Card, Empty } from "@/components/ui";
+import { Card, Empty, figure } from "@/components/ui";
 import { addDays, dateOnly, localDayStart, prettyDate, todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
@@ -19,25 +19,25 @@ type TileRow = { label: string; count?: number; value: React.ReactNode; href: st
 
 /** One workflow tile: the figure that matters most on top, the rest as aligned rows. Tiles in a row share a height. */
 function WorkCard({ title, icon, color, href, lead, rows }: { title: string; icon: React.ReactNode; color: string; href: string; lead: TileRow; rows: TileRow[] }) {
-  const n = (c?: number) => (c == null ? null : <span className="ml-1 tabular-nums text-ink-soft">({c})</span>);
+  const n = (c?: number) => (c == null ? null : <span className="ml-1 tabular-nums text-ink-soft">({figure(c)})</span>);
   return (
     <section className="flex h-full flex-col rounded-xl border border-line bg-white shadow-card">
       <h2 className="font-display text-[0.95rem] font-semibold">
-        <Link href={href} className="flex min-h-12 items-center gap-2.5 rounded-t-xl px-4 pt-1 hover:text-blue-deep">
+        <Link href={href} className="flex min-h-12 items-center gap-2.5 rounded-t-xl px-4 pt-1 xl:px-3 2xl:px-4 hover:text-blue-deep">
           <span className={`grid size-7 shrink-0 place-items-center rounded-lg ${color}`} aria-hidden>{icon}</span>{title}
           <ChevronRight className="ml-auto size-4 text-ink-faint" strokeWidth={1.75} aria-hidden />
         </Link>
       </h2>
-      <Link href={lead.href} className="block px-4 pb-3.5 pt-1.5 hover:bg-tint">
+      <Link href={lead.href} className="block px-4 pb-3.5 pt-1.5 xl:px-3 2xl:px-4 hover:bg-tint">
         <span className="block text-sm font-medium">{lead.label}{n(lead.count)}</span>
-        <span className="mt-1 block font-display text-[1.7rem] font-semibold leading-none tabular-nums">{lead.value}</span>
+        <span className="mt-1 block font-display text-[1.7rem] font-semibold leading-none tabular-nums">{figure(lead.value)}</span>
       </Link>
-      <ul className="mt-auto divide-y divide-line-soft border-t border-line-soft text-sm">
+      <ul className="mt-auto divide-y divide-line-soft border-t border-line-soft text-sm xl:text-[13px] 2xl:text-sm">
         {rows.map((r) => (
           <li key={r.label}>
-            <Link href={r.href} className="flex min-h-10 items-center justify-between gap-3 px-4 py-1.5 hover:bg-tint max-sm:min-h-11">
-              <span className="min-w-0 truncate text-ink-soft">{r.label}{n(r.count)}</span>
-              <span className="shrink-0 text-right font-semibold tabular-nums">{r.value}</span>
+            <Link href={r.href} className="flex min-h-10 items-center justify-between gap-2 px-4 py-1.5 xl:px-3 2xl:px-4 hover:bg-tint max-sm:min-h-11">
+              <span className="min-w-0 text-ink-soft">{r.label}{n(r.count)}</span>
+              <span className="shrink-0 text-right font-semibold tabular-nums">{figure(r.value)}</span>
             </Link>
           </li>
         ))}
@@ -111,7 +111,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     { n: cnt(quotes, (q) => q.status === "APPROVED"), label: ["approved quote to turn into a job", "approved quotes to turn into jobs"], href: "/quotes?status=APPROVED", icon: FileText },
     { n: cnt(quotes, (q) => q.status === "CHANGES_REQUESTED"), label: ["quote with changes requested", "quotes with changes requested"], href: "/quotes?status=CHANGES_REQUESTED", icon: FileText },
     { n: jcount("LATE"), label: ["late visit", "late visits"], href: "/jobs?status=LATE", icon: Hammer, tone: "red" },
-    { n: jcount("UNSCHEDULED") + jcount("ACTION_REQUIRED"), label: ["job with nothing scheduled", "jobs with nothing scheduled"], href: "/jobs?status=UNSCHEDULED", icon: Hammer },
+    { n: jcount("UNSCHEDULED"), label: ["unscheduled job", "unscheduled jobs"], href: "/jobs?status=UNSCHEDULED", icon: Hammer },
+    { n: jcount("ACTION_REQUIRED"), label: ["job with action required", "jobs with action required"], href: "/jobs?status=ACTION_REQUIRED", icon: Hammer },
     { n: jcount("REQUIRES_INVOICING"), label: ["job to invoice", "jobs to invoice"], href: "/billing", icon: Receipt },
     { n: cnt(invoices, isPastDue), label: ["past-due invoice", "past-due invoices"], href: "/invoices?tab=PAST_DUE", icon: Receipt, tone: "red" },
     { n: cnt(invoices, autoPayInTrouble), label: ["failed auto-payment", "failed auto-payments"], href: "/billing", icon: Receipt, tone: "red" },
@@ -170,7 +171,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                       <span className="size-2.5 shrink-0 rounded-full ring-1 ring-white/40" style={{ background: p.color ?? "#94a3b8" }} aria-hidden />
                       <span className="w-24 truncate font-medium">{p.name}</span>
                       <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/15" aria-hidden><span className="block h-full rounded-full bg-sky" style={{ width: `${(p.done / p.total) * 100}%` }} /></span>
-                      <span className="w-20 text-right tabular-nums text-white/80">{p.done} of {p.total}</span>
+                      <span className="w-24 shrink-0 whitespace-nowrap text-right tabular-nums text-white/80">{figure(p.done)} of {figure(p.total)}</span>
                     </li>
                   ))}
                 </ul>
@@ -190,7 +191,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             {todo.map((t) => (
               <li key={t.label}>
                 <Link href={t.href} className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5 text-sm hover:bg-tint">
-                  <span className={`w-9 shrink-0 text-right font-display text-lg font-semibold leading-none tabular-nums ${t.tone === "red" ? "text-red-700" : ""}`}>{t.n}</span>
+                  <span className={`w-13 shrink-0 text-right font-display text-lg font-semibold leading-none tabular-nums ${t.tone === "red" ? "text-red-700" : ""}`}>{figure(t.n)}</span>
                   <t.icon className="size-4 shrink-0 text-ink-faint" strokeWidth={1.75} aria-hidden />
                   <span className="min-w-0 flex-1 leading-snug">{t.label}</span>
                   <ChevronRight className="size-4 shrink-0 text-ink-faint" strokeWidth={1.75} aria-hidden />
@@ -220,7 +221,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           rows={[
             { label: "Active", value: jobs.filter((j) => j.status !== "ARCHIVED").length, href: "/jobs" },
             { label: "Late", value: jcount("LATE"), href: "/jobs?status=LATE" },
-            { label: "Action required", value: jcount("ACTION_REQUIRED") + jcount("UNSCHEDULED"), href: "/jobs?status=ACTION_REQUIRED" },
+            { label: "Unscheduled", value: jcount("UNSCHEDULED"), href: "/jobs?status=UNSCHEDULED" },
+            { label: "Action required", value: jcount("ACTION_REQUIRED"), href: "/jobs?status=ACTION_REQUIRED" },
           ]} />
         <WorkCard title="Invoices" href="/invoices" color="bg-blue/10 text-blue-deep" icon={<Receipt className="size-4" strokeWidth={1.75} />}
           lead={{ label: "Awaiting payment", count: owing.length, value: cad(owingCents), href: "/invoices" }}
@@ -243,7 +245,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               {groups.map((g) => (
                 <details key={g.label} open={g.label !== "Completed"} className="border-t border-line-soft">
                   <summary className="flex min-h-11 items-center gap-1.5 text-xs font-medium text-ink-soft hover:text-navy">
-                    {g.color && <span className="size-2 rounded-full" style={{ background: g.color }} aria-hidden />}{g.label}<span className="tabular-nums">({g.list.length})</span>
+                    {g.color && <span className="size-2 rounded-full" style={{ background: g.color }} aria-hidden />}{g.label}<span className="tabular-nums">({figure(g.list.length)})</span>
                   </summary>
                   <ul className="divide-y divide-line-soft">{g.list.slice(0, CAP).map(apptRow)}</ul>
                   {g.list.length > CAP ? (
@@ -263,7 +265,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             <div className="pb-3">
               <dt className="text-xs font-medium text-ink-soft">Receivables</dt>
               <dd className="mt-1 font-display text-[1.7rem] font-semibold leading-none tabular-nums">{cad(owingCents)}</dd>
-              <dd className="mt-1.5 text-xs text-ink-soft">from {owingBy.size} client{owingBy.size === 1 ? "" : "s"}</dd>
+              <dd className="mt-1.5 text-xs text-ink-soft">from {figure(owingBy.size)} client{owingBy.size === 1 ? "" : "s"}</dd>
               {topOwing.length > 0 && (
                 <dd className="mt-2">
                   <ul>
@@ -279,7 +281,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                 </dd>
               )}
             </div>
-            <div className="flex items-baseline justify-between gap-3 py-3"><dt className="text-ink-soft">Visits in the next 7 days</dt><dd className="font-display text-lg font-semibold tabular-nums">{weekVisits}</dd></div>
+            <div className="flex items-baseline justify-between gap-3 py-3"><dt className="text-ink-soft">Visits in the next 7 days</dt><dd className="font-display text-lg font-semibold tabular-nums">{figure(weekVisits)}</dd></div>
             <div className="flex items-baseline justify-between gap-3 pt-3"><dt className="text-ink-soft">Collected this month</dt><dd className="font-display text-lg font-semibold tabular-nums">{cad((paidThisMonth._sum.amountCents ?? 0) - (paidThisMonth._sum.refundedCents ?? 0))}</dd></div>
           </dl>
         </Card>
