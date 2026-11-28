@@ -2,10 +2,13 @@
 // (and wiped at clock-out), the owners' crew map, and pushes reaching app phones through Expo (fetch is faked).
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { businessId, db } from "@/server/db";
-import { clockIn, clockOut } from "@/server/ops/costing";
+import { POST as verify } from "@/app/api/app/verify/route";
+import { clockIn, clockOut, deleteTime, stopEntry } from "@/server/ops/costing";
 import { crewOnMap, recordLocation } from "@/server/ops/location";
 import { expoTokenOk, sendPush } from "@/server/push";
 import { appCodeRaw, consumeToken, mintAppCode } from "@/server/tokens";
+
+vi.mock("@/server/auth", () => ({ newSession: async () => "session" }));
 
 const t = Math.random().toString(36).slice(2, 10);
 let bid: string, crew: { id: string; businessId: string; email: string };
@@ -31,6 +34,23 @@ describe("app sign-in code", () => {
     expect(ok.ok && ok.token.userId).toBe(crew.id);
     expect((await consumeToken(db, appCodeRaw(crew.id, code), ["APP_CODE"])).ok).toBe(false); // used
   });
+  it("only the newest code works, and an address has a daily limit", async () => {
+    const first = await mintAppCode(db, bid, crew.id);
+    let second = await mintAppCode(db, bid, crew.id);
+    while (second === first) second = await mintAppCode(db, bid, crew.id);
+    expect((await consumeToken(db, appCodeRaw(crew.id, first), ["APP_CODE"])).ok).toBe(false);
+    expect((await consumeToken(db, appCodeRaw(crew.id, second), ["APP_CODE"])).ok).toBe(true);
+
+    const email = `app-limit-${t}@example.test`;
+    const ask = (i: number) => verify(new Request("http://x/api/app/verify", { method: "POST", headers: { "x-forwarded-for": `10.9.${i}.${Math.floor(Math.random() * 250)}` }, body: JSON.stringify({ email, code: "000000" }) }));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const start = Date.now(), seen: number[] = [];
+      for (let i = 0; i < 24; i++) { vi.setSystemTime(start + i * 5 * 60_000); seen.push((await ask(i)).status); } // slow enough for the 15-minute limit
+      expect(seen.slice(0, 20).every((s) => s === 401)).toBe(true);
+      expect(seen.slice(20)).toEqual([429, 429, 429, 429]);
+    } finally { vi.useRealTimers(); }
+  }, 30_000);
 });
 
 describe("live location", () => {
@@ -48,6 +68,16 @@ describe("live location", () => {
     await clockOut(crew);
     expect((await crewOnMap(bid)).some((c) => c.id === crew.id)).toBe(false);
     expect(await db.user.findUniqueOrThrow({ where: { id: crew.id } })).toMatchObject({ lastLat: null, lastLng: null, lastLocAt: null });
+
+    // the owner ends or deletes the entry instead: wiped too
+    const owner = await db.user.findFirstOrThrow({ where: { businessId: bid, role: "OWNER", active: true } });
+    for (const end of [stopEntry, deleteTime]) {
+      await clockIn(crew);
+      await recordLocation(crew.id, { lat: 51.05, lng: -114.07 });
+      expect((await db.user.findUniqueOrThrow({ where: { id: crew.id } })).lastLat).not.toBeNull();
+      await end(owner, (await db.timeEntry.findFirstOrThrow({ where: { userId: crew.id, endedAt: null } })).id);
+      expect((await db.user.findUniqueOrThrow({ where: { id: crew.id } })).lastLat).toBeNull();
+    }
   }, 30_000);
 });
 

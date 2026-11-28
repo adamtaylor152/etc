@@ -27,6 +27,16 @@ describe("ledger", () => {
     const r = ledger([{ id: "a", number: 1, status: "AWAITING_PAYMENT", totalCents: 3500, issuedOn: d("2026-11-01"), createdAt: d("2026-11-01") }], [], d("2026-12-01"));
     expect(r).toMatchObject({ rows: [], openingCents: 3500, balanceCents: 3500 });
   });
+  it("runs in Calgary days: an evening payment comes before the next day's invoice", () => {
+    const day = (s: string) => new Date(`${s}T00:00:00Z`); // how @db.Date reads
+    const inv = (id: string, number: number, on: string) => ({ id, number, status: "PAID", totalCents: 1000, issuedOn: day(on), createdAt: day(on) });
+    const pay = (id: string, invoiceId: string, at: string) => ({ id, invoiceId, amountCents: 1000, refundedCents: 0, receivedAt: new Date(at), method: "CASH" });
+    const invoices = [inv("a", 1, "2026-12-01"), inv("b", 2, "2026-12-02")];
+    const payments = [pay("pa", "a", "2026-12-02T03:00:00Z"), pay("pb", "b", "2026-12-02T17:00:00Z")]; // 8 p.m. on the 1st; 10 a.m. on the 2nd
+    expect(ledger(invoices, payments).rows.map((r) => [r.id, r.balanceCents])).toEqual([["a", 1000], ["pa", 0], ["b", 1000], ["pb", 0]]);
+    expect(ledger(invoices, payments, new Date("2026-12-02T07:00:00Z")).rows.map((r) => r.id)).toEqual(["b", "pb"]); // from the 2nd, Calgary midnight
+    expect(ledger(invoices, payments, { afterId: "pa" })).toMatchObject({ openingCents: 0, rows: [{ id: "b" }, { id: "pb" }] }); // same day as a zero still shows
+  });
 });
 
 describe("activity merge", () => {

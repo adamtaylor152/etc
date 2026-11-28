@@ -21,7 +21,8 @@ export async function loadStatement(businessId: string, clientId: string, r: Sta
   if (!client) return null;
   const biz = await db.business.findUniqueOrThrow({ where: { id: businessId } });
   let since: Date | undefined;
-  if (r.range === "zero") { const lastZero = [...ledger(client.invoices, client.payments).rows].reverse().find((x) => x.balanceCents === 0); since = lastZero ? new Date(lastZero.date.getTime() + 1) : undefined; }
+  const zero = r.range === "zero" ? [...ledger(client.invoices, client.payments).rows].reverse().find((x) => x.balanceCents === 0) : undefined;
+  if (zero) since = zero.date; // the day to show
   if (r.range === "from" && r.from) since = localDayStart(r.from);
-  return { client, biz, since, st: ledger(client.invoices, client.payments, since) };
+  return { client, biz, since, st: ledger(client.invoices, client.payments, zero ? { afterId: zero.id } : since) };
 }

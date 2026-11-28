@@ -50,7 +50,10 @@ export default async function RequestPage({ params, searchParams }: PageProps<"/
         sub={<>From <Link className={link} href={`/clients/${r.clientId}`}>{clientName(r.client)}</Link> · <span className="tabular-nums">{prettyDateTime(r.createdAt)}</span></>}
         actions={<>
           {job ? <ButtonLink href={`/jobs/${job.id}`} variant={archived ? "secondary" : "primary"}>View job</ButtonLink>
-            : quote ? <ButtonLink href={`/quotes/${quote.id}`} variant={archived ? "secondary" : "primary"}>View quote</ButtonLink>
+            : quote ? <>
+              {open && <ButtonLink href={`/jobs/new?request=${r.id}`}>Convert to job</ButtonLink>}
+              <ButtonLink href={`/quotes/${quote.id}`} variant={archived ? "secondary" : "primary"}>View quote</ButtonLink>
+            </>
             : <>
               <ButtonLink href={`/jobs/new?request=${r.id}`}>Convert to job</ButtonLink>
               <ButtonLink href={`/quotes/new?request=${r.id}`} variant={open ? "primary" : "secondary"}>Convert to quote</ButtonLink>

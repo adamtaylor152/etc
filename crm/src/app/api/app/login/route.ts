@@ -10,7 +10,8 @@ export async function POST(req: Request) {
   if (!b.success) return Response.json({ error: "Enter your email" }, { status: 400 });
   const email = b.data.email.trim().toLowerCase();
   // The IP limit first: once it trips, this caller stops using up the allowance of the address they typed.
-  if (!(await limited(`app-login-ip:${clientIp(req) ?? "?"}`, 20, 900_000)) && !(await limited(`app-login-email:${email}`, 5, 900_000))) {
+  if (!(await limited(`app-login-ip:${clientIp(req) ?? "?"}`, 20, 900_000)) && !(await limited(`app-login-email:${email}`, 5, 900_000))
+    && !(await limited(`app-login-day:${email}`, 20, 86_400_000))) { // a day's worth: nobody can fill an owner's inbox or the day's email allowance
     const bid = await businessId();
     const user = await db.user.findFirst({ where: { businessId: bid, email, active: true } });
     if (user) {
