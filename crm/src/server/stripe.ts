@@ -153,13 +153,16 @@ export async function terminalConnectionToken() {
   return (await stripe().terminal.connectionTokens.create({ location: terminalLocation() ?? undefined })).secret;
 }
 
-/** A PaymentIntent the app collects in person: a tapped credit card or Interac debit card, captured once approved. */
-export async function tapIntent(inv: { id: string; businessId: string; number: number; balanceCents: number }) {
+/**
+ * A PaymentIntent the app collects in person: a tapped credit card or Interac debit card, captured once approved.
+ * `idempotencyKey` (ops/tap.ts tapIntentKey) makes every ask for the same invoice and balance get the same intent back.
+ */
+export async function tapIntent(inv: { id: string; businessId: string; number: number; balanceCents: number }, idempotencyKey: string) {
   return stripe().paymentIntents.create({
     amount: inv.balanceCents, currency: "cad", allowed_payment_method_types: ["card_present", "interac_present"], capture_method: "automatic",
     description: `etc. invoice #${inv.number} (Tap to Pay)`, statement_descriptor_suffix: "ETC CREW",
     metadata: { invoiceId: inv.id, businessId: inv.businessId, tap: "1" },
-  });
+  }, { idempotencyKey });
 }
 
 /** A Tap to Pay PaymentIntent with its charge, for the fee and whether it was Interac. */
