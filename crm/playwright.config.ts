@@ -16,7 +16,8 @@ export default defineConfig({
   timeout: 30_000,
   expect: { timeout: 10_000 },
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : [["list"]],
-  use: { baseURL, trace: "retain-on-failure", ...devices["Desktop Chrome"] },
+  // The business's zone: the calendar draws times in the browser's zone, and CI runners are on UTC.
+  use: { baseURL, trace: "retain-on-failure", ...devices["Desktop Chrome"], timezoneId: "America/Edmonton" },
   webServer: {
     command: `pnpm exec next start -p ${PORT} -H 127.0.0.1`,
     url: `${baseURL}/login`,
