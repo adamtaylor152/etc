@@ -7,7 +7,7 @@ import { QuoteApprove } from "@/components/quote-approve";
 import { cad } from "@/server/money";
 import { signedMediaPath } from "@/server/media";
 import { Badge, Card, inputCls, Notice } from "@/components/ui";
-import { dateOnly, prettyDate, todayLocal } from "@/server/dates";
+import { dateLabel, dateOnly, prettyDate, todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { clientName } from "@/server/queries";
@@ -55,7 +55,7 @@ export default async function PublicQuote({ params, searchParams }: PageProps<"/
           <>
             <Done title={<>Approved{q.approvedByName && !q.approvedByName.startsWith("Approved by") ? ` by ${q.approvedByName}` : ""}. Thank you.</>}>
               {deposit?.status === "PAID" ? <p>Deposit received. Thank you.</p> : sp.approved ? <p>Silas will be in touch to book a time.</p> : null}
-              {sig && <p className="mt-3 flex items-center gap-3"><img src={signedMediaPath(sig.attachmentId, "sm", 30)} alt="Your signature" className="h-14 w-36 rounded-lg border border-emerald-200 bg-white object-contain" /><span className="text-sm tabular-nums">Signed {sig.signedAt.toLocaleDateString("en-CA", { timeZone: "America/Edmonton" })}</span></p>}
+              {sig && <p className="mt-3 flex items-center gap-3"><img src={signedMediaPath(sig.attachmentId, "sm", 30)} alt="Your signature" className="h-14 w-36 rounded-lg border border-emerald-200 bg-white object-contain" /><span className="text-sm tabular-nums">Signed {dateLabel(todayLocal(sig.signedAt))}</span></p>}
             </Done>
             {deposit && depositToken && (
               <Card title="Pay your deposit">

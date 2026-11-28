@@ -15,15 +15,16 @@ const label = "mb-1 block text-sm font-semibold";
 
 export function RepeatFields({ freq: freq0 = "WEEKLY", interval = 1, byDay = [], monthDay, nth, startsOn, endsOn, count }: RepeatValue) {
   const [freq, setFreq] = useState(freq0 === "BIWEEKLY" ? "WEEKLY" : freq0);
+  const [every, setEvery] = useState(freq0 === "BIWEEKLY" ? 2 : interval);
   const [monthMode, setMonthMode] = useState(freq0 === "MONTHLY" && byDay.length && !monthDay ? "NTH" : "DAY");
   const [endMode, setEndMode] = useState(count ? "AFTER" : endsOn ? "ON" : "NEVER");
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-2">
-        {freq !== "AS_NEEDED" && <label className="block"><span className={label}>Every</span><input name="interval" type="number" min={1} max={52} inputMode="numeric" defaultValue={freq0 === "BIWEEKLY" ? 2 : interval} className={`${small} w-20 tabular-nums`} aria-label="Every how many" /></label>}
+        {freq !== "AS_NEEDED" && <label className="block"><span className={label}>Every</span><input name="interval" type="number" min={1} max={52} inputMode="numeric" defaultValue={every} onChange={(e) => setEvery(Number(e.target.value))} className={`${small} w-20 tabular-nums`} aria-label="Every how many" /></label>}
         <label className="block"><span className={label}>Repeats</span>
           <select name="freq" value={freq} onChange={(e) => setFreq(e.target.value)} className={small}>
-            <option value="WEEKLY">week(s)</option><option value="MONTHLY">month(s)</option><option value="AS_NEEDED">As needed (no automatic visits)</option>
+            <option value="WEEKLY">{every === 1 ? "week" : "weeks"}</option><option value="MONTHLY">{every === 1 ? "month" : "months"}</option><option value="AS_NEEDED">As needed (no automatic visits)</option>
           </select>
         </label>
       </div>
