@@ -48,6 +48,11 @@ describe("phone assistant call flow", () => {
     expect(line).toContain("there's snow in the forecast for Calgary tomorrow, and it looks like a big storm on Friday. We're");
     expect(greeting({ firstName: "AJ", snow: { first: "2026-12-01", big: null }, today: "2026-11-28", city: "Calgary" })).toContain("for Calgary on Tuesday. We're");
   });
+  it("leads with the storm being worked instead of the forecast", () => {
+    const g = greeting({ firstName: "AJ", snow: { first: "2026-11-29", big: null }, storm: "We're out clearing snow right now.", today: "2026-11-28", city: "Calgary" });
+    expect(g).toMatch(/^Hi AJ\. We're out clearing snow right now\. We're on the line/);
+    expect(g).not.toContain("forecast");
+  });
   it("finds a big storm after the booked day, this week only", () => {
     const days = [{ day: "2026-11-29", cm: 2 }, { day: "2026-12-01", cm: 14 }, { day: "2026-12-03", cm: 25 }, { day: "2026-12-06", cm: 40 }];
     expect(bigStormAfter(days, "2026-11-28", "2026-11-29")).toEqual({ day: "2026-12-01", cm: 14 });

@@ -51,6 +51,8 @@ export const SettingsSchema = z.object({
   missedCallText: z.boolean().default(false),       // text back a caller nobody answered, and make a call-back task
   missedCallFromHour: z.coerce.number().int().min(0).max(23).default(8),  // text-backs only go out from this hour...
   missedCallToHour: z.coerce.number().int().min(1).max(24).default(20),   // ...until this one (Calgary time)
+  droppedBookingText: z.boolean().default(true),    // text a booking link to a caller whose booking with the phone assistant was cut off
+  textAssistant: z.boolean().default(false),        // the phone assistant answers texts too
   skipNotice: z.boolean().default(false),           // tell the client when their visit was skipped for a reason they can fix
   skipNoticeReasons: z.array(z.enum(["BLOCKED_BY_CAR", "NO_ACCESS", "WEATHER"])).default(["BLOCKED_BY_CAR", "NO_ACCESS"]),
   autoPay: z.boolean().default(false),              // clients may save a card and opt in to automatic charges; needs Stripe keys
@@ -91,6 +93,8 @@ export const SETTING_LABELS: Record<ToggleKey, [string, string]> = {
   assignmentAlerts: ["Assignment alerts to the team", "Emails the person you assign or move work for (and texts them, if their team record has a phone): what, where, when and a link to their route. Never prices."],
   reviewFollowUp: ["Review request reminder", "One reminder a few days later if they haven’t rated (days and who gets asked: Marketing)."],
   missedCallText: ["Missed-call text-back", "Texts a caller nobody answered (“Sorry we missed you”), once per number per day, and adds a call-back task. Hours: Marketing. Needs Telnyx keys."],
+  droppedBookingText: ["Finish-your-booking text", "Texts a booking link to a caller whose booking with the phone assistant was cut off, once per number per day. Needs Telnyx keys."],
+  textAssistant: ["Assistant answers texts", "The phone assistant answers client texts with the same tools, signed “etc. assistant”. It stays out for 4 hours after someone on the team replies. You still get every text. Needs Telnyx keys."],
   skipNotice: ["“We couldn’t do your visit” notice", "Tells the client, by text and email, when a visit is skipped for a reason they can fix (car in the way, couldn’t get in). Reasons: Marketing."],
   lateFee: ["Late fee", "Adds one late fee to an invoice that is still unpaid well past its due date. Once per invoice; never on deposits, refunded invoices, or while a saved card is still being tried. You get a notice each time."],
   smsUpdates: ["Text updates", "Texts “on the way”, “all done” (with photos link) and storm days to clients who said yes to texts. Needs Telnyx keys."],
@@ -103,6 +107,7 @@ const AUTOMATION_GROUPS: { title: string; keys: ToggleKey[] }[] = [
   { title: "Quotes", keys: ["quoteFollowUp", "quoteFollowUp2"] },
   { title: "Invoices & payments", keys: ["autoSendVisitInvoices", "allowPartialPayments", "tipsEnabled", "autoPay", "lateFee"] },
   { title: "Reviews & marketing", keys: ["reviewRequests", "reviewFollowUp", "missedCallText"] },
+  { title: "Phone assistant", keys: ["droppedBookingText", "textAssistant"] },
   { title: "You and the team", keys: ["snowAlert", "dailyDigest", "assignmentAlerts"] },
 ];
 /** The groups to show. A switch that isn't in a group still shows, under "Other". */

@@ -19,6 +19,9 @@ import { clientName } from "../queries";
 import { getSettings } from "../settings";
 import { smsFrom, toE164 } from "../sms";
 import { windowHint } from "../windows";
+import { logActivity, nextNumber } from "../records";
+import { textStopped } from "./calls";
+import { stormStatus } from "./storm-status";
 import { clientByPhone } from "./texts";
 
 export const voiceEnabled = () => !!process.env.TELNYX_ASSISTANT_ID;
@@ -129,8 +132,8 @@ export const snowWhen = (o: NonNullable<Outlook>, today: string) =>
   `${spokenDay(o.first, today)}${o.big ? `, and it looks like a big storm ${spokenDay(o.big, today)}` : ""}`;
 
 /** What the assistant says first. Pure, unit-tested. */
-export function greeting(o: { firstName: string | null; snow: Outlook; today: string; city: string }) {
-  const snow = o.snow ? ` Just a heads up, there's snow in the forecast for ${o.city} ${snowWhen(o.snow, o.today)}.` : "";
+export function greeting(o: { firstName: string | null; snow: Outlook; storm?: string | null; today: string; city: string }) {
+  const snow = o.storm ? ` ${o.storm}` : o.snow ? ` Just a heads up, there's snow in the forecast for ${o.city} ${snowWhen(o.snow, o.today)}.` : "";
   const wait = " We're on the line with other callers, but I can help you while you wait.";
   const office = ` If you'd prefer to speak to the office, just say "office".`;
   if (!o.firstName) return `Hi, thanks for calling etc.${snow}${wait} Are you a new or an existing client?${office}`;
@@ -144,16 +147,19 @@ const quickForecast = (ms: number) => Promise.race([forecast(), new Promise<null
 /** Telnyx's dynamic variables at call start: {{greeting}} and what the instructions use. Values must be strings. */
 export async function callStart(businessId: string, caller: string | null) {
   const today = todayLocal();
-  const [client, periods] = await Promise.all([caller ? clientByPhone(businessId, caller) : null, quickForecast(800)]);
+  const [client, periods] = await Promise.all([caller ? clientByPhone(businessId, caller) : null, quickForecast(600)]);
   const props = client ? await addressesOf(client.id) : [];
+  // Same budget as the forecast: a slow answer is left out rather than holding up the greeting.
+  const storm = await Promise.race([stormStatus(businessId, client?.id ?? null).catch((e) => { console.error("storm status", e); return null; }), new Promise<null>((r) => setTimeout(() => r(null), 600))]);
   const snow = periods ? snowOutlook(snowByDay(periods), today) : null;
   const city = (props[0] && (await db.property.findUnique({ where: { id: props[0].id }, select: { city: true } }))?.city) || "Calgary";
   return {
-    greeting: greeting({ firstName: client?.firstName.trim() || null, snow, today, city }),
+    greeting: greeting({ firstName: client?.firstName.trim() || null, snow, storm, today, city }),
     caller_status: client ? "existing client" : "unknown number",
     first_name: client?.firstName.trim() ?? "",
     addresses: props.map((p) => street(p.formatted)).join("; "),
     next_snow: snow ? snowWhen(snow, today) : "none in the next week",
+    storm: storm ?? "no storm being worked right now",
   };
 }
 
@@ -291,6 +297,40 @@ export const tools: Record<string, Tool> = {
     const sent = await enqueueSms(db, { businessId: bid, template: "sms.hub_link", client: { id: c.id, phone: to, smsOptIn: true, smsOptOutAt: c.smsOptOutAt }, props: { clientId: c.id }, dedupeKey: `voice-link:${c.id}:${to}:${Math.floor(Date.now() / 600_000)}` });
     kickOutbox();
     return sent ? { ok: true, sent_to: ours ? "the number they're calling from" : "the mobile number on their account" } : { error: "Couldn't text that number." };
+  },
+
+  /** How the snow route is going right now, and roughly when we'll reach them. */
+  async storm_status(bid, caller, a) {
+    const c = await whoIs(bid, caller, a), said = await stormStatus(bid, c?.id ?? null);
+    return { status: said ?? "No storm is being worked right now.", note: "Say stops ahead only as given (\"up to\"). Times are rough, never a promise." };
+  },
+
+  /** Text a link to send photos, so an odd job can be quoted without a visit. Makes the quote request when there isn't one yet. */
+  async photo_link(bid, caller, a) {
+    const known = await whoIs(bid, caller, a), name = str(a.name, 100), what = str(a.what, 500);
+    if (!known && !name) return { error: "Ask for their name, then call photo_link again with it." };
+    if (await textStopped(bid, caller, known)) return { error: "They texted STOP, so we can't text them. They can email photos to " + env.helpEmail + "." };
+    if (await limited(`voice-photos:${caller}`, 3, HOUR)) return { error: "Too many links just now. Offer request_callback." };
+    // The quote they asked for on this call, if they just booked one.
+    const recent = known && await db.request.findFirst({ where: { businessId: bid, clientId: known.id, source: "PHONE", status: { in: ["NEW", "ASSESSMENT_SCHEDULED"] }, createdAt: { gt: new Date(Date.now() - 2 * HOUR) }, NOT: { services: { equals: ["Snow shovelling"] } } }, orderBy: { createdAt: "desc" } });
+    if (!recent && !what) return { error: "Ask what the job is, then call photo_link again with it as what." };
+    const said = str(a.address), matches = known && said ? (await addressesOf(known.id)).filter((p) => sameAddress(said, p.formatted)) : [];
+    const request = recent ?? await db.$transaction(async (tx) => {
+      const [first, ...rest] = name.split(" ");
+      const client = known ?? await tx.client.create({ data: { businessId: bid, firstName: first, lastName: rest.join(" "), email: "", phone: caller, source: "PHONE" } });
+      const r = await tx.request.create({
+        data: {
+          businessId: bid, number: await nextNumber(tx, bid, "REQUEST"), clientId: client.id, propertyId: matches.length === 1 ? matches[0].id : null, source: "PHONE",
+          title: what.slice(0, 140), services: ["Something else"], notes: [what, said && matches.length !== 1 ? `Address given: ${said}` : "", "(Asked for by phone or text with the assistant; photos on the way.)"].filter(Boolean).join("\n"),
+        },
+      });
+      await logActivity(tx, { businessId: bid, type: "request.created", entityType: "Request", entityId: r.id, actorType: "CLIENT", actorClientId: client.id, clientId: client.id });
+      for (const to of env.ownerEmails) await enqueue(tx, { businessId: bid, template: "owner.notice", to, priority: 2, props: { title: `Quote request #${r.number} from ${clientName(client)}`, body: `${what}. The assistant texted them a photo link.`, path: `/requests/${r.id}` } });
+      return r;
+    });
+    const sent = await enqueueSms(db, { businessId: bid, template: "sms.photo_link", client: { id: request.clientId, phone: caller, smsOptIn: true, smsOptOutAt: known?.smsOptOutAt }, props: { requestId: request.id }, dedupeKey: `photo-link:${request.id}:${caller}:${Math.floor(Date.now() / 600_000)}` });
+    kickOutbox();
+    return sent ? { ok: true, request_number: request.number, sent_to: "the number they're on now", say: "We'll price it from the photos; no visit needed." } : { error: "Couldn't text that number." };
   },
 
   /** Anything the assistant can't do: a task on today's list and a notice to the owner. */

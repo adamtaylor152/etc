@@ -69,6 +69,14 @@ export const smsTemplates = {
     const c = await db.client.findUniqueOrThrow({ where: { id: p.clientId } });
     return `Hi ${first(c.firstName)}, here's your etc. page for visits, invoices and card payments: ${env.appUrl}/hub/${await mintToken(db, ctx.businessId, "CLIENT_HUB", { clientId: c.id })} - etc.`;
   },
+  // Asked for with the assistant: photos for a quote.
+  "sms.photo_link": async (p: { requestId: string }, ctx: Ctx) => {
+    const r = await db.request.findUniqueOrThrow({ where: { id: p.requestId }, include: { client: true } });
+    return `Hi ${first(r.client.firstName)}, send us photos for your quote here: ${env.appUrl}/u/${await mintToken(db, ctx.businessId, "PHOTO_UPLOAD", { requestId: r.id, clientId: r.clientId })} - etc.`;
+  },
+  // A booking with the phone assistant that was cut off. clientId only when the number is on that client's account.
+  "sms.finish_booking": async (p: { clientId?: string }, ctx: Ctx) =>
+    `Looks like we got cut off! Finish your booking here: ${p.clientId ? `${env.appUrl}/hub/${await mintToken(db, ctx.businessId, "CLIENT_HUB", { clientId: p.clientId })}/order` : `${env.siteUrl}/book.html`} or reply here - etc. (Reply STOP to opt out)`,
   "sms.visit_reminder": async (p: { visitId: string }, ctx: Ctx) => {
     const v = await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, include: { job: { include: { client: true } }, property: true } });
     const raw = await mintToken(db, ctx.businessId, "VISIT_CONFIRM", { visitId: v.id, clientId: v.job.clientId });

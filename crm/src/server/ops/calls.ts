@@ -50,6 +50,12 @@ export function cdrToCall(r: Cdr, ours: string) {
 /** Did this number's latest STOP/START say STOP? Inbound text bodies, newest first. Pure, unit-tested. */
 export const textedStop = (inboundNewestFirst: string[]) => inboundNewestFirst.map(keyword).find((k) => k === "STOP" || k === "START") === "STOP";
 
+/** May this number not be texted? Its client opted out, or (client or not) its last STOP/START was STOP. */
+export async function textStopped(businessId: string, number: string, client: { smsOptOutAt: Date | null } | null | undefined) {
+  if (client?.smsOptOutAt) return true;
+  return textedStop((await db.textMessage.findMany({ where: { businessId, direction: "IN", from: number }, orderBy: { createdAt: "desc" }, take: 100, select: { body: true } })).map((t) => t.body));
+}
+
 /**
  * What a newly logged call earns: a call-back task, and a "sorry we missed you" text at `textAt` (inside the allowed
  * hours: a call missed at night is answered when the window opens). Only inbound calls nobody picked up, from a real

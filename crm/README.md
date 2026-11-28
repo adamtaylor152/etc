@@ -171,7 +171,7 @@ What texting does:
 
 ### Phone assistant (Telnyx AI)
 
-Unanswered calls go to an AI that books, reschedules, texts a pay link and leaves call-back tasks. Setup, tools and prompt: [docs/voice-assistant.md](docs/voice-assistant.md).
+Unanswered calls go to an AI that books, reschedules, gives storm progress, texts pay and photo links, and leaves call-back tasks (and can answer texts). Setup, tools and prompt: [docs/voice-assistant.md](docs/voice-assistant.md).
 
 ### Notifications (web push)
 

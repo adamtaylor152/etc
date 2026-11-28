@@ -210,7 +210,7 @@ async function sendText(m: EmailMessage) {
 // Quiet hours for texts: 9 p.m. to 8 a.m. Calgary time. Texts sent as the crew works go at once (a storm run can start
 // at 5 a.m. and "on my way" is no use at 8); everything automatic waits for 8 a.m.
 const TEXT_HOURS = { from: 8, to: 21 };
-const LIVE_TEXTS: ReadonlySet<string> = new Set<SmsTemplateName>(["sms.on_my_way", "sms.visit_done", "sms.visit_skipped", "sms.storm_heads_up", "sms.hub_link"]);
+const LIVE_TEXTS: ReadonlySet<string> = new Set<SmsTemplateName>(["sms.on_my_way", "sms.visit_done", "sms.visit_skipped", "sms.storm_heads_up", "sms.hub_link", "sms.photo_link"]);
 // Queued for a time their caller already chose by its own hours (Marketing; missed-call text-back hours): the first try keeps it.
 const SELF_TIMED: ReadonlySet<string> = new Set<SmsTemplateName>(["sms.campaign", "sms.missed_call"]);
 

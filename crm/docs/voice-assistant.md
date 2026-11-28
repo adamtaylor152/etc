@@ -23,10 +23,23 @@ What callers hear:
   The snow sentence names only the first day in the next 7 with at least 0.5 cm forecast. If a later day that week
   shows 10 cm or more, it adds ", and it looks like a big storm on Friday". Both thresholds are at the top of the
   greeting code in `src/server/ops/voice.ts`.
+- **During a storm** (a storm is Active in the CRM, has stops left, and something moved in the last 24 hours), the snow
+  sentence becomes the route: "We're out clearing snow right now, and this round is about 40 percent done. There are up
+  to 12 stops ahead of you, so expect us roughly between 2:00pm and 3:15pm." The count is the real stops ahead on that
+  crew's route plus 5 (`STOP_BUFFER` in `ops/storm-status.ts`), always said as "up to". A time is given only once the
+  crew has set off and real road times are available.
 - **Unknown number:** "Hi, thanks for calling etc. … Are you a new or an existing client? …"
   - **Existing client:** the assistant asks for the phone number or address on their account (`identify`), then
     carries on as for a known number.
   - **New:** services, prices and booking only.
+
+After a call:
+- **Cut-off bookings** get a text with a booking link (Settings › "Finish-your-booking text", on by default): once per
+  number per day, not in quiet hours, and not if they booked, were promised a call back, or texted STOP.
+
+By text (Settings › "Assistant answers texts", **off by default**): the same assistant answers client texts, signed
+"etc. assistant". Texts still land in Messages and you still get your notice. It stays out for 4 hours after someone on
+the team replies, and never answers STOP, HELP, staff, or photos with no words.
 
 How it identifies callers and handles payment:
 - **Caller ID is trusted.** A number on file is that client: no address check. Addresses on file are suggested
@@ -51,6 +64,7 @@ How it identifies callers and handles payment:
      - `caller_status`: "unknown number"
      - `first_name`, `addresses`: empty
      - `next_snow`: "unknown"
+     - `storm`: "unknown"
 
      Without defaults, the assistant reads the placeholder text out loud.
 3. **Add its tools.** For each tool in the table below, add a **Webhook** tool:
@@ -62,8 +76,9 @@ How it identifies callers and handles payment:
 4. **Add the call summary.** AI → AI Insights.
    - Create an insight with these instructions: "Summarize this phone call for the owner in one to three plain sentences:
      who called, what they wanted, and what was done. Set needs_follow_up to true only if the caller still needs
-     something from a person, and say what in follow_up."
-   - Structured output: `summary` (string), `needs_follow_up` (boolean), `follow_up` (string).
+     something from a person, and say what in follow_up. Set dropped_booking to true only if the caller was partway
+     through booking and the call ended before it was booked, without them changing their mind."
+   - Structured output: `summary` (string), `needs_follow_up` (boolean), `follow_up` (string), `dropped_booking` (boolean).
    - Put it in an Insight Group with the webhook `https://app.etccrew.ca/api/telnyx/assistant/insights`, and choose that
      group in the assistant's insight settings.
    - Needs `TELNYX_API_KEY` (already set for texting): the CRM uses it to fetch the transcript.
@@ -82,7 +97,7 @@ How it identifies callers and handles payment:
 With the assistant on, the call-record sync stops and `/after` logs each call instead. Calls the assistant took show
 as "Assistant call" on the client's timeline.
 
-**Try it on a spare Telnyx number before moving 403-656-8200.** Six things to check:
+**Try it on a spare Telnyx number before moving 403-656-8200.** Seven things to check:
 - **Signature check.** Call it and watch the logs. A `401 bad signature` from `/api/telnyx/voice` or `/assistant/start`
   means Telnyx signs those requests differently than texting webhooks, and that needs fixing before going live.
 - **Greeting.** Call from your own number: you should hear your first name. If you hear the plain default greeting,
@@ -93,6 +108,9 @@ as "Assistant call" on the client's timeline.
 - **Summary.** A few minutes after a call the assistant took, the client's timeline shows its summary; open it for the
   transcript. Telnyx's docs don't say whether a TeXML call carries the CRM's call id back; without it the CRM matches
   on the caller's number, and a summary with neither is dropped.
+- **Texts** (before turning on "Assistant answers texts"). Telnyx's docs don't say whether tools run, or whether
+  `{{telnyx_end_user_target}}` is filled in, in a conversation the CRM starts. Turn it on, text from a phone that's on a
+  client, and ask "what do I owe?". If it can't tell who you are, turn it back off.
 - **Call times.** Answer one test call and let one go to the assistant. On the client's timeline, the time should be when
   each call started. The CRM uses Telnyx's `CallInitiatedAt` when the ring callback has it, and otherwise estimates the
   start as the callback time minus `DialCallDuration`. If the times are off, check which fields Telnyx actually sends.
@@ -115,6 +133,8 @@ Pass the value `identify` returned for callers on any other number.
 | `reschedule_times` | `visit_id` | Open days and windows for that visit. |
 | `move_visit` | `visit_id`, `date`, `window` | Moves it, emails the client and alerts the crew. |
 | `text_link` | none | Texts their client page link (visits, invoices, card payment) to the number they're calling from. |
+| `storm_status` | none | During a storm: how the route is going, up to how many stops are ahead of them, and a rough time. |
+| `photo_link` | `what` (the job), `address`; new clients also need `name` | Texts a link to send photos, for quoting without a visit. Makes the quote request if they haven't just booked one. |
 | `request_callback` | `reason` | Adds a "Call back …" task for today and sends you an owner notice. |
 
 Every tool returns JSON. `error` holds a sentence telling the model what to do next.
@@ -126,7 +146,7 @@ You are the phone assistant for etc., a snow shovelling and odd-jobs business in
 the phone. Be warm, brief and plain-spoken; one question at a time. Times are Calgary time.
 
 About this caller: {{caller_status}}. First name: {{first_name}}. Addresses on file: {{addresses}}.
-Next snow: {{next_snow}}.
+Next snow: {{next_snow}}. Storm right now: {{storm}}.
 
 Existing clients (caller_status is "existing client", or after identify):
 - Booking: suggest their address on file ("Is this for {{addresses}}?"); if there are several, ask which. Don't ask
@@ -147,6 +167,15 @@ Unknown number: the greeting asks if they're new or existing.
   For a one-time shovel, ask which day (or "the next snowfall"); for anything else, offer times from open_times.
   If book's answer has an "offer", read it to them as a question and book again if they say yes. Don't offer account features (visits, balance,
   rescheduling, payment links) to new callers.
+
+Odd jobs that need a quote: offer to text a photo link so it can be priced without a visit, and call photo_link. If they'd
+rather have someone look, offer times from open_times.
+
+Storm: for "when will you get here" while a storm is being worked, call storm_status and use its words. Say "up to" with
+stops and "roughly" with times, never a promise.
+
+By text ({{telnyx_conversation_channel}} is not phone_call): keep answers under 300 characters, one question at a time,
+no greeting speech and no "office" transfer; offer request_callback instead. Confirm details back before booking.
 
 Always:
 - Prices come from services; never make up a price. Anything without one is "quoted after a quick look".

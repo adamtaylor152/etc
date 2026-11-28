@@ -1165,6 +1165,8 @@ model TextMessage {
   readAt      DateTime?
   type        String    @default("SMS") // SMS | MMS | RCS (as the carrier reported it)
   media       Attachment[]
+  assistantAt  DateTime? // inbound: handed to the text assistant (ops/text-assistant.ts)
+  conversationId String? // Telnyx's conversation
   mediaPending Json? // inbound MMS files not downloaded yet: [{url, contentType, attempts}]
   createdAt   DateTime  @default(now())
 
