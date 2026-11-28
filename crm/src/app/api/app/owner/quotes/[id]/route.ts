@@ -23,7 +23,7 @@ const Body = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("update"), title: z.string().trim().min(1).max(200), message: z.string().max(2000).default(""),
     discountCents: z.number().int().min(0).max(10_000_000).default(0), discount: DiscountIn.optional(), // discount wins when sent
-    lines: z.array(QuoteLine2).min(1).max(50), options: QuoteOptionsIn.optional(),
+    lines: z.array(QuoteLine2).min(1).max(40), options: QuoteOptionsIn.optional(),
   }),
   z.object({ action: z.literal("markApproved") }),
   z.object({ action: z.literal("convert"), date: z.iso.date().nullable(), billingType: z.enum(["PER_VISIT", "FIXED_PRICE"]) }),
