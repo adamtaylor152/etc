@@ -18,25 +18,32 @@ beforeAll(async () => {
   before = await db.business.findUniqueOrThrow({ where: { id: bid } });
 });
 afterAll(async () => {
-  const { name, legalName, phone, helpEmail, etransferEmail, website, googleReviewUrl, mailingAddress, depotAddress, depotLat, depotLng, settings, taxRegistered, taxNumber, taxRateBps, pricesIncludeTax, defaultPaymentTerms } = before;
-  await db.business.update({ where: { id: bid }, data: { name, legalName, phone, helpEmail, etransferEmail, website, googleReviewUrl, mailingAddress, depotAddress, depotLat, depotLng, settings: settings as Prisma.InputJsonValue, taxRegistered, taxNumber, taxRateBps, pricesIncludeTax, defaultPaymentTerms } });
+  const { name, legalName, phone, helpEmail, etransferEmail, website, googleReviewUrl, mailingAddress, depotAddress, depotLat, depotLng, settings } = before;
+  await db.business.update({ where: { id: bid }, data: { name, legalName, phone, helpEmail, etransferEmail, website, googleReviewUrl, mailingAddress, depotAddress, depotLat, depotLng, settings: settings as Prisma.InputJsonValue } });
 });
 
 describe("app admin: settings", () => {
   it("saves tax and terms, and adds then edits a snow season", async () => {
-    const owner = { businessId: bid };
-    await saveTax(owner, { taxRegistered: true, taxNumber: "123456789RT0001", taxRatePct: 5, pricesIncludeTax: false, terms: "NET_15" });
-    expect((await settingsView(bid)).tax).toEqual({ taxRegistered: true, taxNumber: "123456789RT0001", taxRatePct: 5, pricesIncludeTax: false, terms: "NET_15" });
-    await expect(saveTax(owner, { taxRegistered: true, taxNumber: null, taxRatePct: 40, pricesIncludeTax: false, terms: "NET_15" })).rejects.toThrow();
+    // Its own business: GST on the shared one would change the totals of tests running at the same time.
+    const t = tag();
+    const mine = (await db.business.create({ data: { slug: `tax-${t}`, name: `Tax ${t}` } })).id;
+    const owner = { businessId: mine };
+    const tax = { taxRegistered: true, taxNumber: "123456789RT0001", taxRatePct: 5, pricesIncludeTax: false, terms: "NET_15" as const };
+    await saveTax(owner, tax);
+    expect((await settingsView(mine)).tax).toEqual(tax);
+    await expect(saveTax(owner, { ...tax, taxRatePct: 40 })).rejects.toThrow();
 
-    const name = `Winter ${tag()}`;
-    await saveSeason(owner, { name, startsOn: "2031-11-01", endsOn: "2032-04-30", defaultTriggerCm: 5 });
-    const se = (await settingsView(bid)).seasons.find((x) => x.name === name)!;
-    expect(se).toMatchObject({ startsOn: "2031-11-01", endsOn: "2032-04-30", defaultTriggerCm: 5 });
-    await saveSeason(owner, { id: se.id, name, startsOn: "2031-11-01", endsOn: "2032-04-15", defaultTriggerCm: 3 });
-    expect((await settingsView(bid)).seasons.find((x) => x.id === se.id)).toMatchObject({ endsOn: "2032-04-15", defaultTriggerCm: 3 });
-    await expect(saveSeason(owner, { name, startsOn: "2032-04-01", endsOn: "2032-01-01", defaultTriggerCm: 3 })).rejects.toBeInstanceOf(TransitionError);
-    await db.season.delete({ where: { id: se.id } });
+    const season = { name: `Winter ${t}`, startsOn: "2031-11-01", endsOn: "2032-04-30", defaultTriggerCm: 5 };
+    await saveSeason(owner, season);
+    const [se] = (await settingsView(mine)).seasons;
+    expect(se).toMatchObject(season);
+    await saveSeason({ businessId: bid }, { ...season, id: se.id, defaultTriggerCm: 9 }); // another business's: untouched
+    expect((await settingsView(mine)).seasons).toEqual([se]);
+    await saveSeason(owner, { ...season, id: se.id, endsOn: "2032-04-15", defaultTriggerCm: 3 });
+    expect((await settingsView(mine)).seasons).toEqual([{ ...se, endsOn: "2032-04-15", defaultTriggerCm: 3 }]);
+    await expect(saveSeason(owner, { ...season, startsOn: "2032-04-01", endsOn: "2032-01-01" })).rejects.toBeInstanceOf(TransitionError);
+    await db.season.deleteMany({ where: { businessId: mine } });
+    await db.business.delete({ where: { id: mine } });
   });
 
   it("shows the business, every switch in a group, and what is set up", async () => {
