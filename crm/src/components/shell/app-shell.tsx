@@ -124,17 +124,20 @@ export function AppShell({ children, counts, email, signOut, pushKey }: { childr
   // Ask the service worker to keep a copy of each page opened here, to show with no signal (public/sw.js "message").
   useEffect(() => { navigator.serviceWorker?.controller?.postMessage({ saveCopy: location.pathname + location.search }); }, [path]);
   const open = drawer === path;
+  const menu = useRef<HTMLDialogElement>(null);
+  useEffect(() => { if (open && !menu.current?.open) menu.current?.showModal(); }, [open]);
   return (
     <div data-owner-shell className="min-h-screen lg:pl-60">
       <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-60 lg:block"><Sidebar counts={counts} /></aside>
       {open && (
-        <div className="no-print fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
-          <button type="button" className="absolute inset-0 bg-night/60 backdrop-blur-[2px]" aria-label="Close menu" onClick={() => setDrawer(null)} />
+        // The browser's modal: focus moves in, stays in, Escape closes, and close() hands focus back to the menu button.
+        <dialog ref={menu} aria-label="Menu" onClose={() => setDrawer(null)} onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}
+          className="no-print m-0 h-full max-h-none w-full max-w-none overflow-hidden bg-transparent p-0 backdrop:bg-night/60 backdrop:backdrop-blur-[2px]">
           <div className="relative h-full w-72 max-w-[85%] shadow-xl">
             <Sidebar counts={counts} onNavigate={() => setDrawer(null)} />
-            <button type="button" onClick={() => setDrawer(null)} className="absolute right-2 top-1.5 grid size-11 place-items-center rounded-full text-white/80 hover:bg-white/10" aria-label="Close menu"><X className="size-5" aria-hidden /></button>
+            <button type="button" onClick={(e) => e.currentTarget.closest("dialog")?.close()} className="absolute right-2 top-1.5 grid size-11 place-items-center rounded-full text-white/80 hover:bg-white/10" aria-label="Close menu"><X className="size-5" aria-hidden /></button>
           </div>
-        </div>
+        </dialog>
       )}
       {/* Icon buttons are 44px squares on phones (36px from tablet up), so the gaps between them close up to make room. */}
       <header className="no-print sticky top-0 z-20 flex h-14 items-center gap-1 border-b border-line bg-white/90 px-2 backdrop-blur-md sm:gap-3 sm:px-6">
