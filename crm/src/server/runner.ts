@@ -1,4 +1,5 @@
 // Route runner data: one person's stops for a day in route order, plus route splitting between people.
+import { activeFieldDefs, filledFields } from "./custom-fields";
 import { addDays, dateOnly, todayLocal, toDbDate } from "./dates";
 import { db } from "./db";
 import { clientName } from "./queries";
@@ -38,9 +39,10 @@ export async function runStops(businessId: string, date: string, userId: string 
   const extras = await db.visitExtra.findMany({ where: { visitId: { in: visits.map((v) => v.id) } }, orderBy: { createdAt: "asc" }, select: { visitId: true, name: true } });
   const usual = await usualByProperty(businessId, visits.map((v) => v.propertyId));
   const who = await db.visitAssignee.findMany({ where: { visitId: { in: visits.map((v) => v.id) } }, include: { user: { select: { name: true, email: true } } } });
-  return visits.map((v): RunStop => ({
+  const crew = await crewFieldsFor(businessId, visits.map((v) => ({ clientId: v.job.client.id, property: v.property })));
+  return visits.map((v, i): RunStop => ({
     visitId: v.id, client: clientName(v.job.client), phone: v.job.client.phone, address: v.property.formatted.replace(/, Calgary.*$/, ""),
-    lat: v.property.lat, lng: v.property.lng, access: v.property.accessNotes, gate: v.property.gateCode, pets: v.property.petNotes, hazards: v.property.hazards,
+    lat: v.property.lat, lng: v.property.lng, access: [v.property.accessNotes, ...crew[i]].filter(Boolean).join(" · ") || null, gate: v.property.gateCode, pets: v.property.petNotes, hazards: v.property.hazards,
     job: v.isReturn ? "Return visit" : v.job.kind === "SNOW_PLAN" ? "Snow" : v.job.title, snow: v.job.kind === "SNOW_PLAN" || !!v.snowEventId, iceMelt: !!v.job.iceMelt,
     state: v.state, time: v.startAt && !v.anytime ? v.startAt.toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" }) : null,
     people: who.filter((a) => a.visitId === v.id).map((a) => a.user.name || a.user.email.split("@")[0]), communityName: v.property.community?.name ?? null,
@@ -49,6 +51,18 @@ export async function runStops(businessId: string, date: string, userId: string 
     isReturn: v.isReturn, storm: !!v.snowEventId, usualMin: (!v.isReturn && usual.get(usualKey(v.propertyId, isSnowVisit(v)))) || null,
     more: !!v.job.checklistTemplateId || v.job.requireSignature,
   }));
+}
+
+/**
+ * "Name: value" for the custom fields the owner marked "Show to crew" (client's, then property's), per stop. Only
+ * those fields: the rest, and anything about money, never reach crew pages.
+ */
+export async function crewFieldsFor(businessId: string, stops: { clientId: string; property: { customFields: unknown } }[]) {
+  const defs = await activeFieldDefs(businessId, undefined, true);
+  if (!defs.length) return stops.map(() => []);
+  const clients = new Map((await db.client.findMany({ where: { businessId, id: { in: stops.map((s) => s.clientId) } }, select: { id: true, customFields: true } })).map((c) => [c.id, c.customFields]));
+  const line = (target: "CLIENT" | "PROPERTY", values: unknown) => filledFields(defs.filter((d) => d.appliesTo === target), values, true).map(([k, v]) => `${k}: ${v}`);
+  return stops.map((s) => [...line("CLIENT", clients.get(s.clientId)), ...line("PROPERTY", s.property.customFields)]);
 }
 
 /** One person's assigned work for a day as plain lines ("when · what · where"), for assignment alerts. Never prices. */
