@@ -1,6 +1,7 @@
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { STORM } from "@/components/status";
+import { Flash } from "@/components/flash";
 import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, figure } from "@/components/ui";
 import { ChevronRight } from "lucide-react";
 import { todayLocal, toDbDate } from "@/server/dates";
@@ -47,6 +48,7 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
   return (
     <>
       <PageHeader title="Snow" sub={season ? <span className="tabular-nums">{season.name} · default trigger {season.defaultTriggerCm} cm</span> : "No season covers today"} />
+      <Flash error={sp.error} />
       {toCheck > 0 && (
         <Link href="/snow/sizes" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-950 hover:border-amber-300 hover:bg-amber-100">
           <span><span className="tabular-nums">{figure(toCheck)}</span> driveway{toCheck === 1 ? "" : "s"} need{toCheck === 1 ? "s" : ""} a size check before the next storm</span><ChevronRight className="size-4 shrink-0" aria-hidden />
@@ -106,7 +108,6 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
         <div className="space-y-5 lg:col-start-3 lg:row-start-2">
           <Card title="Snow pricing">
             {sp.saved === "pricing" && <Notice tone="good">Saved.</Notice>}
-            {sp.error && <Notice tone="bad">{String(sp.error)}</Notice>}
             {/* The tier rows are built for a wide form; in this side column they stack and their boxes narrow to fit. */}
             <form action={saveSnowPricing} className="space-y-3 lg:[&_fieldset>div]:grid-cols-1! lg:[&_fieldset_input]:w-16!">
               <DepthTierFields tiers={settings.depthTiers} hint="What a new plan starts with; each plan keeps its own copy, changed on its plan card. Plans you already have are not touched, and online bookings stay at the flat price the client saw." />

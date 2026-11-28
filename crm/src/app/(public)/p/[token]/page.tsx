@@ -3,7 +3,8 @@ import { Cta, Done, Help, LinkProblem, PageTitle } from "@/components/public/kit
 import { Card } from "@/components/ui";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
-import { currentCharge, dollars, SIZES, type Pending } from "@/server/ops/drive-size";
+import { cad } from "@/server/money";
+import { currentCharge, SIZES, type Pending } from "@/server/ops/drive-size";
 import { peekToken } from "@/server/tokens";
 import { answer } from "./actions";
 
@@ -18,10 +19,10 @@ export default async function PriceChangePage({ params }: PageProps<"/p/[token]"
   const plan = job.kind === "SNOW_PLAN";
   const per = plan ? " per snowfall" : "";
   const help = <Help phone={env.phone} email={env.helpEmail} />;
-  if (job.closedAt) return <><Done tone="info" title="Cancelled">No charge. Thanks for letting us know, {job.client.firstName}.</Done>{help}</>;
+  if (job.closedAt) return <><Done page tone="info" title="Cancelled">No charge. Thanks for letting us know, {job.client.firstName}.</Done>{help}</>;
   if (!job.sizeHoldAt || !p) {
     const c = currentCharge(job.lineItems);
-    return <><Done title={<>You&apos;re all set: <span className="tabular-nums">{dollars(c.base + c.walk)}</span>{per}.</>}>We&apos;ll be there {plan ? "after every snowfall" : "soon"}.</Done>{help}</>;
+    return <><Done page title={<>You&apos;re all set: <span className="tabular-nums">{cad(c.base + c.walk)}</span>{per}.</>}>We&apos;ll be there {plan ? "after every snowfall" : "soon"}.</Done>{help}</>;
   }
   const was = currentCharge(job.lineItems);
   return (
@@ -31,8 +32,8 @@ export default async function PriceChangePage({ params }: PageProps<"/p/[token]"
       <div className="grid gap-5">
         <Card>
           <dl className="space-y-2">
-            <div className="flex items-baseline justify-between gap-4 text-ink-soft"><dt>You booked</dt><dd className="tabular-nums line-through">{dollars(was.base + was.walk)}{per}</dd></div>
-            <div className="flex items-baseline justify-between gap-4 border-t border-line pt-3"><dt className="font-semibold">New price</dt><dd className="text-right"><span className="font-display text-[1.75rem] font-semibold leading-none tabular-nums">{dollars(p.base + p.walk)}</span>{per && <span className="block text-sm text-ink-soft">{per.trim()}</span>}</dd></div>
+            <div className="flex items-baseline justify-between gap-4 text-ink-soft"><dt>You booked</dt><dd className="tabular-nums line-through">{cad(was.base + was.walk)}{per}</dd></div>
+            <div className="flex items-baseline justify-between gap-4 border-t border-line pt-3"><dt className="font-semibold">New price</dt><dd className="text-right"><span className="font-display text-[1.75rem] font-semibold leading-none tabular-nums">{cad(p.base + p.walk)}</span>{per && <span className="block text-sm text-ink-soft">{per.trim()}</span>}</dd></div>
           </dl>
           <p className="mt-3 text-sm text-ink-soft">Tax included. Pay after the job, as before.</p>
         </Card>

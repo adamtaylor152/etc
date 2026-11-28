@@ -53,7 +53,7 @@ export async function textStart(f: FormData) {
     if (c) redirect(back(c.id));
   }
   const n = toE164(String(f.get("number") ?? ""));
-  if (!n) redirect("/messages/new?error=" + encodeURIComponent("Pick a client or type a 10-digit number"));
+  if (!n) redirect("/messages/new?error=" + encodeURIComponent("Pick a client or type a 10-digit number."));
   const c = await clientByPhone(user.businessId, n);
   redirect(back(c?.id ?? `n${n.slice(1)}`));
 }

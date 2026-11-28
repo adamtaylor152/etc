@@ -4,7 +4,7 @@ import type { PaymentMethod } from "@/generated/prisma/client";
 import { splitOverpayment } from "../billing/adjustments";
 import { db } from "../db";
 import { kickOutbox } from "../email/outbox";
-import { money } from "../money";
+import { cad } from "../money";
 import { logActivity } from "../records";
 import { TransitionError } from "../status/visit";
 import { recordPayment } from "./invoices";
@@ -48,7 +48,7 @@ export async function recordPaymentKeepingExtra(user: Owner, input: { invoiceId:
     const inv = await tx.invoice.findFirstOrThrow({ where: { id: input.invoiceId, businessId: user.businessId } });
     const { appliedCents, creditCents } = splitOverpayment(inv.totalCents - inv.amountPaidCents, input.amountCents);
     if (appliedCents <= 0) throw new TransitionError("This invoice has nothing owing. Add the money as account credit on the client instead.");
-    if (creditCents > 0 && !input.keepExtra) throw new TransitionError(`That's ${money(creditCents)} more than this invoice owes. Tick “keep the extra as account credit” to record it anyway.`);
+    if (creditCents > 0 && !input.keepExtra) throw new TransitionError(`That's ${cad(creditCents)} more than this invoice owes. Tick “keep the extra as account credit” to record it anyway.`);
     const p = await recordPayment(user, { invoiceId: inv.id, method: input.method, amountCents: appliedCents, reference: input.reference, note: input.note }, tx);
     if (p && creditCents > 0) {
       const reason = `Credit from overpayment on invoice #${inv.number}`;

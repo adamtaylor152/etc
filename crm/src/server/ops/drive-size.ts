@@ -15,7 +15,7 @@ export const SIZES: Record<DriveSize, { label: string; short: string }> = {
   LARGE: { label: "Large (3 car, long or wide)", short: "Large" },
   OVERSIZED: { label: "Oversized (acreage, lane, commercial)", short: "Oversized" },
 };
-/** "$45" or "$45.50" (prices include tax). */
+/** "$45" or "$45.50" (prices include tax), for texts and emails; pages use `cad`. */
 export const dollars = (c: number) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
 export const sizeFromLabel = (s: unknown): DriveSize => (s === "Large" ? "LARGE" : s === "Oversized" ? "OVERSIZED" : "STANDARD");
 

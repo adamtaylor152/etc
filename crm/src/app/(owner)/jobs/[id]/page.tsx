@@ -96,7 +96,6 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
 
   return (
     <>
-      <Flash error={sp.error} />
       <DetailHeader
         back={{ href: "/jobs", label: "Jobs" }}
         kind={<span className="tabular-nums">{KIND} #{job.number}</span>}
@@ -121,6 +120,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
           </form>
         </>}
       />
+      <Flash error={sp.error} />
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         {/* Left: the work, and what it has earned. */}
         <div className="min-w-0 space-y-5">

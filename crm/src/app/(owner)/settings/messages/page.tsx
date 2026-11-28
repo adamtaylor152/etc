@@ -29,7 +29,7 @@ export default async function MessageSettings({ searchParams }: PageProps<"/sett
   const unknown = one(sp.unknown).split(",").filter(Boolean);
   const savedKey = one(sp.saved);
   const row = (key: string, m: { label: string; trigger: string }, editor: React.ReactNode) => (
-    <details key={key} id={key} open={savedKey === key} className="group scroll-mt-20 border-t border-line-soft first:border-t-0">
+    <details key={key} id={key} open={savedKey === key} className="group border-t border-line-soft first:border-t-0">
       <summary className="list-none flex min-h-14 cursor-pointer items-center gap-3 py-2.5 hover:bg-tint/60">
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="font-semibold">{m.label}</span>{saved.has(key) && <Badge tone="blue">Your wording</Badge>}</span>
@@ -69,8 +69,8 @@ export default async function MessageSettings({ searchParams }: PageProps<"/sett
             </form>
           </Card>
 
-          <Card title="Quick replies">
-            <div id="replies" className="scroll-mt-24">
+          <Card id="replies" title="Quick replies">
+            <div>
               <Saved when={savedKey === "replies"} />
               <form action={saveQuickReplies} className="space-y-2">
                 <p className="text-sm text-ink-soft">One-tap replies above the message box when you text a client.</p>

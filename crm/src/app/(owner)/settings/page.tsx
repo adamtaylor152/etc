@@ -51,7 +51,7 @@ const one = (v?: string | string[]) => (Array.isArray(v) ? v[0] : v) ?? "";
  */
 function Group({ id, title, sub, open, children }: { id: string; title: string; sub?: ReactNode; open?: boolean; children: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-h`} className="scroll-mt-20">
+    <section id={id} aria-labelledby={`${id}-h`}>
       <details data-settings-section open={open} className="group/sec open:max-lg:pb-4 lg:[&::details-content]:[content-visibility:visible]">
         <summary className="list-none flex min-h-14 items-center gap-3 rounded-xl border border-line bg-white px-4 py-3 shadow-card hover:border-ink-faint/60 lg:pointer-events-none lg:min-h-0 lg:cursor-default lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none">
           <span className="min-w-0 flex-1">
@@ -89,7 +89,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
     return (
       <SwitchRow key={k} name={k} defaultChecked={settings[k]} label={SETTING_LABELS[k][0]} description={describe(SETTING_LABELS[k][1])}>
         {days && <InlineField>{k === "lateFee" ? "Add it" : "Send"} <input name={days} type="number" min={1} max={60} defaultValue={settings[days]} className={numCls} /> {k === "lateFee" ? "days past due" : "days after the quote is sent"}</InlineField>}
-        {k === "lateFee" && <InlineField>Fee: $<input name="lateFeeDollars" type="number" min={0} max={1000} step="0.01" defaultValue={(settings.lateFeeCents / 100).toFixed(2)} aria-label="Flat late fee" className={`${inlineCls} w-24`} /> plus <input name="lateFeePercent" type="number" min={0} max={25} step="0.5" defaultValue={settings.lateFeeBps / 100} aria-label="Percent of balance" className={numCls} /> % of what is owing</InlineField>}
+        {k === "lateFee" && <InlineField>Fee: $<input name="lateFeeDollars" type="number" min={0} max={1000} step="0.01" defaultValue={(settings.lateFeeCents / 100).toFixed(2)} aria-label="Flat late fee" className={`${inlineCls} ml-1 w-24`} /> plus <input name="lateFeePercent" type="number" min={0} max={25} step="0.5" defaultValue={settings.lateFeeBps / 100} aria-label="Percent of balance" className={numCls} /> % of what is owing</InlineField>}
         {k === "autoPay" && (
           <>
             <InlineField>Wait <input name="autoPayGraceDays" type="number" min={0} max={14} defaultValue={settings.autoPayGraceDays} aria-label="Auto-pay: days between the invoice email and the charge" className={numCls} /> days between the invoice email and the charge</InlineField>

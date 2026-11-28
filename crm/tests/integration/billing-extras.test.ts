@@ -30,7 +30,7 @@ describe("overpayments and account credit", () => {
     const { owner, client, invoice } = await setup(tag());
     const inv = await invoice(50);
     const pay = { invoiceId: inv.id, method: "ETRANSFER" as const, amountCents: 7000 };
-    await expect(recordPaymentKeepingExtra(owner, { ...pay, keepExtra: false })).rejects.toThrow(/\$20 more than this invoice owes/);
+    await expect(recordPaymentKeepingExtra(owner, { ...pay, keepExtra: false })).rejects.toThrow(/\$20\.00 more than this invoice owes/);
     expect(await db.payment.count({ where: { invoiceId: inv.id } })).toBe(0);
 
     const { payment, creditCents } = await recordPaymentKeepingExtra(owner, { ...pay, keepExtra: true });

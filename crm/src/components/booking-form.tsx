@@ -6,8 +6,9 @@
 // Layout: one page of numbered steps (what, when, where/who, anything else), each its own card, then a short
 // "check and send" summary above the one button. Every field stays mounted, so the payload is the same as ever.
 import { useEffect, useState, type ReactNode } from "react";
-import { CircleCheck } from "lucide-react";
+import { CircleCheck, ImagePlus } from "lucide-react";
 import { AddressField } from "./address-field";
+import { FilePicker } from "./file-picker";
 import { shrink } from "./photo-uploader";
 import { cta } from "./public/kit";
 import { inputCls } from "./ui";
@@ -244,11 +245,11 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
       <Step n={at.more} of={steps} title="Anything else?">
         <div className="space-y-4">
           {quoted && (
-            <label className="block"><span className={labelCls}>Photos of the job <span className="font-normal text-ink-soft">(optional, up to 20)</span></span>
+            <div><span className={labelCls}>Photos of the job <span className="font-normal text-ink-soft">(optional, up to 20)</span></span>
               <span className="mb-2 block text-ink-soft">The whole area, close-ups of the tricky bits, and how we get there. We can often quote from photos alone.</span>
-              <input type="file" accept="image/*" multiple className={`${field} file:mr-3 file:rounded-md file:border-0 file:bg-tint file:px-3 file:py-1.5 file:font-semibold file:text-navy`} onChange={(e) => setPhotos([...(e.target.files ?? [])].slice(0, 20))} />
-              {photos.length > 0 && <span className="mt-1 block text-ink-soft">{photos.length} photo{photos.length === 1 ? "" : "s"} ready to send</span>}
-            </label>
+              <FilePicker label="Choose photos" aria-label="Photos of the job" icon={<ImagePlus className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />} accept="image/*" multiple onChange={(e) => setPhotos([...(e.target.files ?? [])].slice(0, 20))} />
+              {photos.length === 20 && <span className="mt-1 block text-ink-soft">We send the first 20.</span>}
+            </div>
           )}
           <label className="block"><span className={labelCls}>Notes for the crew <span className="font-normal text-ink-soft">(optional)</span></span><textarea name="notes" rows={3} maxLength={2000} defaultValue={hub?.prefill?.note} className={field} /></label>
           <fieldset>

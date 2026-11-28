@@ -6,14 +6,18 @@ import { clientName } from "./queries";
 import { personName } from "./schedule";
 import { invoicedByJob, planProfit } from "./ops/costing";
 
-export type Kind = "text" | "money" | "num";
+export type Kind = "text" | "money" | "num" | "hours"; // money is in cents, hours in minutes: the CSV writes plain dollars and decimal hours
 export type Table = { columns: [string, Kind][]; rows: (string | number | null)[][]; note?: string };
 export type Range = { from: string; to: string; person?: string; season?: string }; // person: one team member (timesheets only); season: a Season id (snow plan reports)
 
 /** ?from&to, or a preset (?range=month|last-month|year|12m). Defaults to this calendar year. Pure, unit-tested. */
 export function parseRange(sp: { from?: unknown; to?: unknown; range?: unknown }, today = todayLocal(), fallback = "year"): Range & { preset: string } {
   const ok = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
-  if (ok(sp.from) && ok(sp.to) && sp.from <= sp.to) return { from: sp.from, to: sp.to, preset: "custom" };
+  if (ok(sp.from) && ok(sp.to) && sp.from <= sp.to) {
+    // A preset's own dates are that preset, however they were asked for.
+    const preset = Object.keys(PRESETS).find((k) => { const p = parseRange({ range: k }, today); return p.from === sp.from && p.to === sp.to; });
+    return { from: sp.from, to: sp.to, preset: preset ?? "custom" };
+  }
   const [y, m] = today.split("-").map(Number);
   const first = (yy: number, mm: number) => `${yy}-${String(mm).padStart(2, "0")}-01`;
   const preset = typeof sp.range === "string" && sp.range in PRESETS ? sp.range : fallback;
@@ -80,8 +84,8 @@ async function seasonPlans(businessId: string, seasonId?: string) {
     }),
   }));
   const from = plans.reduce((a, p) => ({ timers: a.timers + p.labourFrom.timers, onSite: a.onSite + p.labourFrom.onSite, none: a.none + p.labourFrom.none }), { timers: 0, onSite: 0, none: 0 });
-  const note = `${season.name}. Revenue = invoiced (void and written-off invoices left out) + charges not invoiced yet. Labour = time entries × each person's hourly cost (${from.timers} visit${from.timers === 1 ? "" : "s"} had a timer); `
-    + `visits nobody timed use minutes on site, Arrived to Done, × the hourly cost of whoever completed them (${from.onSite}); ${from.none} had neither and count no labour. Expenses are the ones linked to the plan's job.`;
+  const note = `${season.name}. Revenue = invoiced (void and written-off invoices left out) + charges not invoiced yet. Labour = time entries × each person's hourly cost (${from.timers.toLocaleString("en-CA")} visit${from.timers === 1 ? "" : "s"} had a timer); `
+    + `visits nobody timed use minutes on site, Arrived to Done, × the hourly cost of whoever completed them (${from.onSite.toLocaleString("en-CA")}); ${from.none.toLocaleString("en-CA")} had neither and count no labour. Expenses are the ones linked to the plan's job.`;
   return { plans, note };
 }
 
@@ -222,9 +226,9 @@ export const REPORTS: Record<string, Report> = {
       const jobs = await db.job.findMany({ where: { id: { in: [...new Set(entries.map((e) => e.jobId).filter((x): x is string => !!x))] } }, select: { id: true, number: true, title: true } });
       const rows = entries.map((e) => {
         const j = jobs.find((x) => x.id === e.jobId), min = e.minutes ?? 0;
-        return [day(e.startedAt), personName(e.user), j ? `#${j.number} ${j.title}` : "General", e.note ?? "", Math.round((min / 60) * 100) / 100, Math.round((min / 60) * e.user.hourlyCostCents), e.approvedAt ? "Yes" : "No"];
+        return [day(e.startedAt), personName(e.user), j ? `#${j.number} ${j.title}` : "General", e.note ?? "", min, Math.round((min / 60) * e.user.hourlyCostCents), e.approvedAt ? "Yes" : "No"];
       });
-      return { columns: [["Date", "text"], ["Person", "text"], ["Job", "text"], ["Note", "text"], ["Hours", "num"], ["Cost", "money"], ["Approved", "text"]], rows };
+      return { columns: [["Date", "text"], ["Person", "text"], ["Job", "text"], ["Note", "text"], ["Hours", "hours"], ["Cost", "money"], ["Approved", "text"]], rows };
     },
   },
   payments: {
@@ -279,5 +283,9 @@ export const REPORTS: Record<string, Report> = {
   },
 };
 
+/** A cell as the CSV writes it: plain dollars, decimal hours, anything else as it is. Pure, unit-tested. */
+export const csvValue = (v: string | number | null, kind: Kind) =>
+  typeof v !== "number" ? v : kind === "money" ? (v / 100).toFixed(2) : kind === "hours" ? Math.round((v / 60) * 100) / 100 : v;
+
 /** Column sums for money and number columns (null where a sum makes no sense). */
-export const totals = (t: Table) => t.columns.map(([, kind], i) => (kind === "text" ? null : Math.round(t.rows.reduce((a, r) => a + (typeof r[i] === "number" ? (r[i] as number) : 0), 0) * 100) / 100)); // rounded: hours and bags are decimals
+export const totals = (t: Table) => t.columns.map(([, kind], i) => (kind === "text" ? null : Math.round(t.rows.reduce((a, r) => a + (typeof r[i] === "number" ? (r[i] as number) : 0), 0) * 100) / 100)); // rounded: bags are decimals

@@ -52,7 +52,6 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
     : { box: "border-line bg-white", text: "", icon: Clock, word: bylaw ? "On track" : "Clock not started" };
   return (
     <>
-      <Flash error={sp.error} />
       <DetailHeader
         back={{ href: "/snow", label: "Snow" }}
         kind="Storm"
@@ -65,6 +64,7 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
           <ButtonLink href={`/routes?storm=${id}`} variant={live && open > 0 ? "primary" : "secondary"}><Route className="size-4" aria-hidden />Open route</ButtonLink>
         </>}
       />
+      <Flash error={sp.error} />
       <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="To do" value={open} tone={open > 0 && bylaw?.level === "over" ? "bad" : open > 0 && bylaw?.level === "soon" ? "warn" : undefined} />
         <Stat label="Done" value={done} tone={done > 0 ? "good" : undefined} />

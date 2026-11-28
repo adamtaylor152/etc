@@ -1,4 +1,5 @@
 // Suggesting which invoice(s) an unmatched payment belongs to, and validating how it's split. Pure, unit-tested.
+import { cad } from "../money";
 
 export type OpenInvoice = { id: string; number: number; etransferRef: string; balanceCents: number; clientName: string; email: string; issuedOn: string | null };
 export type Suggestion = { invoice: OpenInvoice; score: number; reasons: string[] };
@@ -50,7 +51,7 @@ export function validateAllocations(remainingCents: number, allocations: Allocat
   if (!rows.length) throw new Error("Pick an invoice and an amount");
   if (new Set(rows.map((r) => r.invoiceId)).size !== rows.length) throw new Error("Each invoice can only appear once");
   const total = rows.reduce((a, r) => a + r.amountCents, 0);
-  if (total > remainingCents) throw new Error(`That's more than the payment (${(remainingCents / 100).toFixed(2)} left)`);
+  if (total > remainingCents) throw new Error(`That's more than the payment (${cad(remainingCents)} left)`);
   for (const r of rows) {
     const bal = balances.get(r.invoiceId);
     if (bal == null) throw new Error("That invoice isn't open any more");

@@ -80,7 +80,7 @@ export default async function Clients({ searchParams }: PageProps<"/clients">) {
   return (
     <ListPage
       title="Clients" base="/clients" params={params} at={at} newHref="/clients/new" newLabel="New client"
-      actions={<><ButtonLink href="/clients/import">Import</ButtonLink><a href="/api/export/clients" className={btn("secondary")}>Export</a></>} searchPlaceholder="Search name, phone, email, address, tag"
+      actions={<><ButtonLink href="/clients/import">Import</ButtonLink><a href="/api/export/clients" download className={btn("secondary")}>Export</a></>} searchPlaceholder="Search name, phone, email, address, tag"
       overview={(["active", "lead", "archived"] as const).map((s, n) => ({ label: s === "lead" ? "Leads" : s === "active" ? "Active" : "Archived", count: counts[n], dot: dot[s], active: status === s, href: listHref("/clients", params, { status: s }) }))}
       metrics={[
         { label: "New leads", value: newLeads, sub: "past 30 days", href: listHref("/clients", {}, { status: "lead" }) },

@@ -76,7 +76,7 @@ export default async function Team({ searchParams }: PageProps<"/settings/team">
       <Flash error={sp.error} />
       <Saved when={!!sp.saved} />
 
-      <div id="hours" className="scroll-mt-20 space-y-5">
+      <div id="hours" className="space-y-5">
         {users.map((u) => {
           const h = (u.workHours ?? {}) as Record<string, [string, string]>;
           const feed = `${env.appUrl}${feedPath(u)}.ics`;
@@ -126,8 +126,8 @@ export default async function Team({ searchParams }: PageProps<"/settings/team">
 
         <Card title="Add someone">{details()}</Card>
 
-        <Card title="Time off & closed days">
-          <div id="timeoff" className="scroll-mt-24">
+        <Card id="timeoff" title="Time off & closed days">
+          <div>
             {offs.length > 0 ? (
               <div className="-mx-4 overflow-x-auto sm:-mx-5">
                 <table className="w-full min-w-[30rem] text-sm">

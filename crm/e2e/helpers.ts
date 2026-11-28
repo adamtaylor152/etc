@@ -73,6 +73,17 @@ export async function expectPhoneFriendly(page: Page) {
   expect(r.small, `${page.url()} has controls under 44px tall`).toEqual([]);
 }
 
+/** The focused control's whole box is on screen: nothing stuck to an edge (top bar, save bar, phone bar) is over it. */
+export async function expectFocusInView(page: Page, label: string) {
+  await expect.poll(() => page.evaluate(() => {
+    const el = document.activeElement as HTMLElement, r = el.getBoundingClientRect();
+    if (el === document.body || r.width <= 2) return "nothing is focused";
+    const bars = [...document.querySelectorAll<HTMLElement>("body *")].filter((b) => /fixed|sticky/.test(getComputedStyle(b).position) && b.checkVisibility() && !b.contains(el));
+    const over = bars.find((b) => { const o = b.getBoundingClientRect(); return o.top < r.bottom && o.bottom > r.top && o.left < r.right && o.right > r.left; });
+    return over ? `under ${over.tagName.toLowerCase()} (${Math.round(r.top)} to ${Math.round(r.bottom)})` : r.top < 0 || r.bottom > innerHeight ? "off the screen" : "in view";
+  }), { message: label }).toBe("in view");
+}
+
 /** Signs the draw-to-sign pad with real mouse moves (the pad listens to pointer events). Redraws until the pad
  *  has a stroke (Undo turns on), since a stroke made before hydration is lost. */
 export async function drawSignature(page: Page) {

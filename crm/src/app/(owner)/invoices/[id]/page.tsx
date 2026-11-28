@@ -128,7 +128,6 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           );
   return (
     <>
-      <Flash error={sp.error} />
       <DetailHeader
         back={{ href: "/invoices", label: "Invoices" }}
         kind={inv.kind === "DEPOSIT" ? "Deposit invoice" : "Invoice"}
@@ -155,6 +154,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           <Menu items={more} />
         </>}
       />
+      <Flash error={sp.error} />
       {sp.refunded && <Notice tone="good">Refund recorded. A refund receipt is on its way to the client.</Notice>}
       {settle > 0 && (
         <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm font-medium text-amber-950">
@@ -201,8 +201,8 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           </Card>
 
           {canPay && (
-            <Card title="Record a payment" className="scroll-mt-20">
-              <form id="record-payment" action={paymentRecord} className="scroll-mt-24 space-y-3">
+            <Card id="record-payment" title="Record a payment">
+              <form action={paymentRecord} className="space-y-3">
                 <input type="hidden" name="invoiceId" value={inv.id} /><input type="hidden" name="back" value={here} />
                 <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[9rem_10rem_1fr_auto]">
                   <Field label="Amount ($)"><Input name="amount" type="number" step="0.01" min="0.01" inputMode="decimal" defaultValue={(balance / 100).toFixed(2)} required className="text-right tabular-nums" /></Field>

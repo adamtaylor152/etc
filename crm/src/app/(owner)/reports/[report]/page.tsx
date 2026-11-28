@@ -9,6 +9,7 @@ import { ButtonLink, Card, Empty, btn } from "@/components/ui";
 import { requireOwner } from "@/server/auth";
 import { todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
+import { hm } from "@/server/ops/costing";
 import { parseRange, PRESETS, reportSeason, REPORTS, totals, type Kind } from "@/server/reports";
 
 // Print: no app chrome, no card, the whole table (not a scroll box), header row repeated on each page. A wide table
@@ -50,7 +51,7 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
   const words = (v: string) => (v === "ETRANSFER" ? "e-Transfer" : v === "ONE_OFF" ? "One-off"
     : /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T12:00:00Z`).toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
     : /^([A-Z]{4,}|[A-Z]+(_[A-Z]+)+)$/.test(v) ? v[0] + v.slice(1).toLowerCase().replaceAll("_", " ") : v);
-  const show = (v: string | number | null, k: Kind) => (v == null ? "" : k === "money" ? cad(v as number) : k === "num" ? (v as number).toLocaleString("en-CA") : words(String(v)));
+  const show = (v: string | number | null, k: Kind) => (v == null ? "" : k === "money" ? cad(v as number) : k === "hours" ? hm(v as number) : k === "num" ? (v as number).toLocaleString("en-CA") : words(String(v)));
   const cell = (k: Kind) => (k === "text" ? "text-left" : "whitespace-nowrap text-right tabular-nums");
   // Dates, numbers and short labels keep to one line; anything longer may wrap, so a nine-column report fits a laptop.
   const short = (v: string | number | null) => typeof v === "string" && (v.length <= 16 || !/\s/.test(v));
