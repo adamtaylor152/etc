@@ -100,6 +100,25 @@ describe("Tap to Pay", () => {
     expect(creates).toBe(2);
   }, 30_000);
 
+  it("an invoice voided between tries gets no charge: its waiting intent is cancelled, but one that already went through is still recorded", async () => {
+    const { bid, inv } = await setup();
+    const a = (await startTap(bid, inv.id)) as { id: string };
+    await db.invoice.update({ where: { id: inv.id }, data: { status: "VOID" } });
+    expect(await startTap(bid, inv.id)).toMatchObject({ ok: false, status: 409, error: `Invoice #${inv.number} is void.` });
+    expect(pis.get(a.id)?.status).toBe("canceled");
+    expect(await startTap(bid, inv.id)).toMatchObject({ ok: false, status: 409 }); // and no new one after
+    expect(creates).toBe(1);
+
+    // Voided while a tap was going through, which then succeeded: recorded as "refund needed", never charged again.
+    const { bid: bid2, inv: inv2 } = await setup();
+    const b = (await startTap(bid2, inv2.id)) as { id: string };
+    pis.set(b.id, pi(b.id, inv2.id, bid2));
+    await db.invoice.update({ where: { id: inv2.id }, data: { status: "VOID" } });
+    expect(await startTap(bid2, inv2.id)).toMatchObject({ ok: true, paid: true, recorded: false });
+    expect(await db.payment.count({ where: { invoiceId: inv2.id } })).toBe(0);
+    expect(creates).toBe(2);
+  }, 30_000);
+
   it("a changed amount cancels the old intent and starts a new one", async () => {
     const { bid, inv } = await setup();
     const a = (await startTap(bid, inv.id)) as { id: string };
