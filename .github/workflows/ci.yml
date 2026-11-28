@@ -41,3 +41,42 @@ jobs:
       # Build with no reachable database, like the Docker build: catches pages that query at build time.
       - run: pnpm build
         env: { DATABASE_URL: "postgresql://nobody:x@127.0.0.1:1/none" }
+
+  # Browser tests: the production build (next start) in Chromium against its own throwaway database. Mail is only queued.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run: { working-directory: crm }
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: etc, POSTGRES_PASSWORD: etc, POSTGRES_DB: etc_e2e }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U etc" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://etc:etc@localhost:5432/etc_e2e
+      OWNER_EMAILS: owner@example.com
+      CRON_DISABLED: "1"
+      APP_URL: http://127.0.0.1:4014
+      MEDIA_SIGNING_SECRET: e2e-only-signing-secret-not-for-real-use
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: crm/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm, cache-dependency-path: crm/pnpm-lock.yaml }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm prisma migrate deploy
+      - run: pnpm db:seed
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm build
+      - run: pnpm e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            crm/playwright-report/
+            crm/test-results/
+          retention-days: 14
