@@ -8,7 +8,7 @@ export default async function HubLogin({ searchParams }: PageProps<"/hub">) {
   const sent = (await searchParams).sent;
   return (
     <>
-      <PageTitle title="Your etc. page" sub="See your visits, before &amp; after photos, quotes and invoices. Enter the email you booked with and we'll send you a private link." />
+      <PageTitle title="Your etc. page" sub="See your visits, before &amp; after photos, quotes and invoices. Enter the email you booked with and we’ll send you a private link." />
       {sent ? <Done title="Check your email">If we have that email on file, a link is on its way.</Done> : (
         <Card>
           <form action={emailHubLink} className="space-y-3">

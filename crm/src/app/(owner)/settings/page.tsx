@@ -131,7 +131,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                 <Field label="Website"><Input name="website" defaultValue={biz.website ?? ""} /></Field>
                 <Field label="e-Transfer email" hint="Turn on Autodeposit at your bank"><Input name="etransferEmail" type="email" defaultValue={biz.etransferEmail ?? ""} /></Field>
                 <div className="sm:col-span-2"><Field label="Google review link" hint="For review requests"><Input name="googleReviewUrl" defaultValue={biz.googleReviewUrl ?? ""} /></Field></div>
-                <div className="sm:col-span-2"><Field label="Mailing address" hint="Shown in marketing emails (Canada's anti-spam law requires it)"><Input name="mailingAddress" defaultValue={biz.mailingAddress ?? ""} placeholder="Street, Calgary AB T2Y ..." /></Field></div>
+                <div className="sm:col-span-2"><Field label="Mailing address" hint="Shown in marketing emails (Canada’s anti-spam law requires it)"><Input name="mailingAddress" defaultValue={biz.mailingAddress ?? ""} placeholder="Street, Calgary AB T2Y ..." /></Field></div>
                 <Field label="Route start (home)" hint="Routes and ETAs run from here unless a person has their own start"><Input name="depotAddress" defaultValue={biz.depotAddress ?? ""} /></Field>
                 <div className="grid grid-cols-2 gap-3">
                   <Field label="Latitude"><Input name="depotLat" defaultValue={biz.depotLat ?? ""} inputMode="decimal" className="tabular-nums" /></Field>
@@ -244,7 +244,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                   </Field>
                   <div>
                     <span className="mb-1 block text-sm font-semibold">Card payments</span>
-                    <div className="flex min-h-10 flex-wrap items-center gap-2 text-sm"><Badge tone={cards ? "green" : "gray"}>{cards ? "On" : "Off"}</Badge>{!cards && <span className="text-xs text-ink-soft">Card payments aren&apos;t set up. Ask whoever runs your hosting to turn them on.</span>}{cards && <Link href="/settings/tap" className="text-xs font-semibold underline">Tap to Pay in person</Link>}</div>
+                    <div className="flex min-h-10 flex-wrap items-center gap-2 text-sm"><Badge tone={cards ? "green" : "gray"}>{cards ? "On" : "Off"}</Badge>{!cards && <span className="text-xs text-ink-soft">Card payments aren’t set up. Ask whoever runs your hosting to turn them on.</span>}{cards && <Link href="/settings/tap" className="text-xs font-semibold underline">Tap to Pay in person</Link>}</div>
                   </div>
                 </div>
                 <FormActions><Button>Save GST &amp; payments</Button></FormActions>
@@ -285,7 +285,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                   </li>
                 ))}
               </ul>
-              <p className="mt-2 text-xs text-ink-soft">Owner emails were set when the app was installed and can&apos;t be changed here.</p>
+              <p className="mt-2 text-xs text-ink-soft">Owner emails were set when the app was installed and can’t be changed here.</p>
             </Card>
           </Group>
         </div>

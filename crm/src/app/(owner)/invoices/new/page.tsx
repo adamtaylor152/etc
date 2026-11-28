@@ -41,7 +41,7 @@ export default async function NewInvoice({ searchParams }: PageProps<"/invoices/
       <div>
         <Flash error={s("error")} />
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] [&>*]:min-w-0">
-          <Card title="Work that's ready to bill">
+          <Card title="Work that’s ready to bill">
             {ready ? (
               <>
                 <ul className="divide-y divide-line-soft text-sm">

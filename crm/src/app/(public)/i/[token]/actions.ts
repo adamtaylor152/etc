@@ -40,7 +40,7 @@ export async function payByCard(f: FormData) {
   } catch (e) {
     console.error("stripe checkout failed", e);
   }
-  redirect(url ?? `${back}?error=${encodeURIComponent("Card payments aren't working right now. Please try e-Transfer or cash.")}`);
+  redirect(url ?? `${back}?error=${encodeURIComponent("Card payments aren’t working right now. Please try e-Transfer or cash.")}`);
 }
 
 /** Optional "sign to confirm" on the invoice page. */
@@ -49,7 +49,7 @@ export async function clientSignInvoice(f: FormData) {
   const t = await peekToken(db, token, ["INVOICE"]);
   if (!t.ok || !t.token.invoiceId) redirect(`/i/${encodeURIComponent(token)}`);
   const inv = await db.invoice.findUniqueOrThrow({ where: { id: t.token.invoiceId } });
-  if (inv.status === "BAD_DEBT") redirect(`/i/${encodeURIComponent(token)}?error=${encodeURIComponent("This invoice is closed, so there's nothing to sign.")}`);
+  if (inv.status === "BAD_DEBT") redirect(`/i/${encodeURIComponent(token)}?error=${encodeURIComponent("This invoice is closed, so there’s nothing to sign.")}`);
   // Nothing to confirm on an invoice that was never sent or was cancelled; and each signature stores an image.
   if (inv.status === "DRAFT" || !invoiceSignable(inv.status) || await limited(`invoice-sign:${inv.id}`, 5, 3_600_000)) redirect(`/i/${encodeURIComponent(token)}`);
   const h = await headers();

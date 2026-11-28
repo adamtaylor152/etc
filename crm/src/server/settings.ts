@@ -6,7 +6,7 @@ import type { Db } from "./db";
 import { WINDOWS } from "./windows";
 
 /** The texting screen's one-tap replies until the owner writes their own (Settings › Messages). */
-export const QUICK_REPLIES = ["On our way!", "All done, thanks! Photos are on your invoice email.", "Thanks! Can you text us a photo of the area?", "Got it, we'll send you a quote shortly."];
+export const QUICK_REPLIES = ["On our way!", "All done, thanks! Photos are on your invoice email.", "Thanks! Can you text us a photo of the area?", "Got it, we’ll send you a quote shortly."];
 
 export const SettingsSchema = z.object({
   visitDoneEmail: z.boolean().default(true),        // "all done" email with before/after photos
@@ -125,5 +125,5 @@ export function automationGroups(): { title: string; keys: ToggleKey[] }[] {
 export function settingDescription(text: string, set: { texting: boolean; cards: boolean }) {
   const needsTexting = text.includes("Needs Telnyx keys."), needsCards = text.includes("Needs Stripe keys.");
   const plain = text.replace(/\s*Needs (Telnyx|Stripe) keys\./g, "");
-  return `${plain}${needsTexting && !set.texting ? " Texting isn't set up." : ""}${needsCards && !set.cards ? " Card payments aren't set up." : ""}`;
+  return `${plain}${needsTexting && !set.texting ? " Texting isn’t set up." : ""}${needsCards && !set.cards ? " Card payments aren’t set up." : ""}`;
 }

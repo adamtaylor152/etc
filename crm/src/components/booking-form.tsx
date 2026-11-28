@@ -30,7 +30,7 @@ const field = `${inputCls} min-h-12`;
 const labelCls = "mb-1 block font-semibold";
 // A choice you tap anywhere on: the row lights up when its box or dot is on.
 const choice = "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-lg border border-line bg-white px-3.5 py-2.5 hover:border-ink-faint/60 has-[:checked]:border-blue has-[:checked]:bg-blue/5";
-const SIZE_OPTIONS = [["Standard", "1–2 car, front walk and steps"], ["Large", "3 car, extra long or wide"], ["Oversized", "Acreage, back lane, shared or commercial (we'll quote)"]];
+const SIZE_OPTIONS = [["Standard", "1–2 car, front walk and steps"], ["Large", "3 car, extra long or wide"], ["Oversized", "Acreage, back lane, shared or commercial (we’ll quote)"]];
 
 /** One numbered step of the form: a card with "2 · When" and where you are ("Step 2 of 4"). */
 function Step({ n, of, title, hint, children, id }: { n: number; of: number; title: string; hint?: ReactNode; children: ReactNode; id?: string }) {
@@ -98,7 +98,7 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
     const res = hub ? null : await fetch("/api/public/bookings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     const data = hub ? await hub.order(body).catch(() => null) : await res?.json().catch(() => ({}));
     if (data?.slotTaken) { setSlot(null); void loadSlots(); }
-    if (!(hub ? data?.ok : res?.ok)) return setState({ status: "error", msg: `${data?.error ?? "Couldn't reach us."} You can also call ${prettyPhone(phone)}.` });
+    if (!(hub ? data?.ok : res?.ok)) return setState({ status: "error", msg: `${data?.error ?? "Couldn’t reach us."} You can also call ${prettyPhone(phone)}.` });
     // Quote jobs come back with a photo link: send the photos they picked through it, one at a time.
     const send = quoted && data.uploadUrl ? photos : [];
     let sent = 0;
@@ -124,7 +124,7 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
           <div className="flex items-baseline justify-between gap-4"><dt className="font-semibold">Estimate<span className="block text-sm font-normal text-ink-soft">Tax included</span></dt><dd className="text-right font-display text-xl font-semibold tabular-nums">{state.estimate}</dd></div>
         </dl>
         {!!state.sent && <p className="mt-3 text-ink-soft">Got your {state.sent} photo{state.sent === 1 ? "" : "s"}, thanks.</p>}
-        {!!state.unsent && <p role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 font-medium text-amber-950">{state.unsent} photo{state.unsent === 1 ? "" : "s"} didn&apos;t send. Use the button below to try again.</p>}
+        {!!state.unsent && <p role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 font-medium text-amber-950">{state.unsent} photo{state.unsent === 1 ? "" : "s"} didn’t send. Use the button below to try again.</p>}
         {(state.upload || hub) && (
           <div className="mt-5 space-y-2">
             {state.upload && <a href={state.upload} className={cta()}>{state.sent ? "Add more photos" : "Send us photos for a faster quote"}</a>}
@@ -156,7 +156,7 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
         <label className="block"><span className={labelCls}>Email</span><input name="email" type="email" required autoComplete="email" inputMode="email" className={field} /></label>
         <div className="sm:col-span-2">
           <label className="block"><span className={labelCls}>Phone <span className="font-normal text-ink-soft">(optional)</span></span><input name="phone" type="tel" autoComplete="tel" className={field} /></label>
-          <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-3 text-ink-soft"><input type="checkbox" name="smsOptIn" className="size-5 shrink-0" /> Text me when you&apos;re on the way &amp; done</label>
+          <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-3 text-ink-soft"><input type="checkbox" name="smsOptIn" className="size-5 shrink-0" /> Text me when you’re on the way &amp; done</label>
         </div>
         <div className="sm:col-span-2"><span className={labelCls}>Address</span><AddressField mapsKey={mapsKey} className={field} /></div>
         <label className="block sm:col-span-2"><span className={labelCls}>Access notes <span className="font-normal text-ink-soft">(optional)</span></span><input name="access" maxLength={300} placeholder="Side gate code, dog in the yard…" className={field} /></label>
@@ -207,7 +207,7 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
                 <label className={choice}><input type="checkbox" name="icemelt" className="size-5 shrink-0" /> <span className="flex-1">Add ice melt</span><span className="shrink-0 font-semibold tabular-nums">{words.iceMelt}</span></label>
               </div>
             </fieldset>
-            {!known && <p className="text-sm text-ink-soft">Prices are for the size you pick. We check every driveway on the map before the first visit; if it&apos;s bigger, we&apos;ll send you the right price to OK first.</p>}
+            {!known && <p className="text-sm text-ink-soft">Prices are for the size you pick. We check every driveway on the map before the first visit; if it’s bigger, we’ll send you the right price to OK first.</p>}
           </div>
         )}
       </Step>
@@ -217,7 +217,7 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
             {showTimes && (
               <fieldset className="min-w-0">
                 <legend className="font-semibold">When can we come take a look? <span className="font-normal text-ink-soft">(optional)</span></legend>
-                <p className="mb-3 text-ink-soft">We&apos;ll come by, see the job and give you a price.</p>
+                <p className="mb-3 text-ink-soft">We’ll come by, see the job and give you a price.</p>
                 <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-5 sm:px-5 [&::-webkit-scrollbar]:hidden">
                   {days.map((d) => <button key={d.date} type="button" aria-pressed={d.date === day.date} aria-label={dayName(d.date)} onClick={() => { setDayPick(d.date); setSlot(null); }}
                     className={`flex min-h-[68px] w-[4.5rem] flex-none flex-col items-center justify-center rounded-lg border leading-tight ${d.date === day.date ? "border-blue bg-blue/5" : "border-line bg-white hover:border-ink-faint/60"}`}>
@@ -272,7 +272,7 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
                 <span className="shrink-0 tabular-nums text-ink-soft">{services.find((s) => s.label === label)?.price ?? "Quote"}</span>
               </li>
             ))}
-            {showTimes && slot && <li className="py-2.5">We&apos;ll come take a look {dayName(slot.date)}<span className="block text-sm text-ink-soft">{slots!.windows.find((w) => w.key === slot.window)?.label} {slots!.windows.find((w) => w.key === slot.window)?.hint}</span></li>}
+            {showTimes && slot && <li className="py-2.5">We’ll come take a look {dayName(slot.date)}<span className="block text-sm text-ink-soft">{slots!.windows.find((w) => w.key === slot.window)?.label} {slots!.windows.find((w) => w.key === slot.window)?.hint}</span></li>}
           </ul>
         ) : <p className={`mt-1 ${needService ? "font-medium text-red-800" : "text-ink-soft"}`}>Nothing picked yet: tick at least one service in step 1.</p>}
         <p className="mt-3 text-sm text-ink-soft">Nothing to pay now: you pay after the job.</p>

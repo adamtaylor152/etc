@@ -58,13 +58,13 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
       <div className="grid items-start gap-5 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
         {/* Starting a storm is the thing done most here: first on a phone, top of the side column on a desk. */}
         <div className="lg:col-start-3 lg:row-start-1">
-          <Card title="It's snowing">
+          <Card title="It’s snowing">
             <form action={stormCreate} className="space-y-3">
               <Field label="How much snow (cm)?"><Input name="forecastCm" type="number" inputMode="numeric" min={0} max={300} required /></Field>
               <Field label="Notes"><Input name="notes" placeholder="e.g. heavy and wet overnight" /></Field>
               <input type="hidden" name="start" value="1" />
               <Button className="w-full">Start storm</Button>
-              <p className="text-xs text-ink-soft">Creates today&apos;s visits for every plan whose trigger this meets, plus one-time bookings waiting for snow.</p>
+              <p className="text-xs text-ink-soft">Creates today’s visits for every plan whose trigger this meets, plus one-time bookings waiting for snow.</p>
             </form>
           </Card>
         </div>
@@ -82,7 +82,7 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
                   </li>
                 ); })}
               </ul>
-            ) : <Empty>No storms yet this season. When it snows, enter the depth under “It&apos;s snowing” to start one.</Empty>}
+            ) : <Empty>No storms yet this season. When it snows, enter the depth under “It’s snowing” to start one.</Empty>}
             {storms.length > CAP && <Link href={listHref({ all: !allStorms })} scroll={false} className={moreCls}>{allStorms ? "Show the latest 10" : <span className="tabular-nums">Show all {figure(storms.length)} storms</span>}</Link>}
           </Card>
           <Card title="Every-snowfall plans" actions={plans.length > 0 && <span className="text-xs font-medium tabular-nums text-ink-soft">{figure(active.length)} active{plans.length > active.length ? ` · ${(plans.length - active.length).toLocaleString("en-CA")} paused` : ""}</span>}>
@@ -112,7 +112,7 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
             {/* The tier rows are built for a wide form; in this side column they stack and their boxes narrow to fit. */}
             <form action={saveSnowPricing} className="space-y-3 lg:[&_fieldset>div]:grid-cols-1! lg:[&_fieldset_input]:w-16!">
               <DepthTierFields tiers={settings.depthTiers} hint="What a new plan starts with; each plan keeps its own copy, changed on its plan card. Plans you already have are not touched, and online bookings stay at the flat price the client saw." />
-              <Field label="Billable return visit (% of the plan's clearing price)" hint="A return visit is one more trip on the same storm (the city plough buried the driveway end). When you add one you choose included (no charge) or billable at this share of the plan's base price.">
+              <Field label="Billable return visit (% of the plan’s clearing price)" hint="A return visit is one more trip on the same storm (the city plough buried the driveway end). When you add one you choose included (no charge) or billable at this share of the plan’s base price.">
                 <Input name="returnVisitPct" type="number" inputMode="numeric" min={0} max={200} step={1} defaultValue={settings.returnVisitPct} className="w-28!" />
               </Field>
               <Button variant="secondary" className="w-full">Save snow pricing</Button>
@@ -121,7 +121,7 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
           <Card title="Plan renewals">
             {sp.renewals === "0" ? <Notice>No new renewal emails to send: everyone here has already been asked, opted out, or has no working email.</Notice>
               : sp.renewals != null && <Notice tone="good"><span className="tabular-nums">{figure(Number(sp.renewals))}</span> renewal email{sp.renewals === "1" ? "" : "s"} queued.</Notice>}
-            <p className="text-sm text-ink-soft">{renewTarget ? <>Email everyone who had a plan before but isn&apos;t on <span className="font-semibold text-navy">{renewTarget.name}</span> yet (<span className="tabular-nums">{figure(renewCount)}</span>). They renew in one tap from their page.</> : "Set up next season in Settings first."}</p>
+            <p className="text-sm text-ink-soft">{renewTarget ? <>Email everyone who had a plan before but isn’t on <span className="font-semibold text-navy">{renewTarget.name}</span> yet (<span className="tabular-nums">{figure(renewCount)}</span>). They renew in one tap from their page.</> : "Set up next season in Settings first."}</p>
             {renewTarget && renewCount > 0 && <form action={sendRenewals} className="mt-3"><Button variant="secondary" className="w-full">Send renewal emails</Button></form>}
           </Card>
         </div>

@@ -27,12 +27,12 @@ export default async function PublicInvoice({ params, searchParams }: PageProps<
   const { token } = await params;
   const sp = await searchParams;
   const t = await peekToken(db, token, ["INVOICE"]);
-  if (!t.ok || !t.token.invoiceId) return <LinkProblem title="This link has expired">Email {env.helpEmail} and we&apos;ll send a fresh one.</LinkProblem>;
+  if (!t.ok || !t.token.invoiceId) return <LinkProblem title="This link has expired">Email {env.helpEmail} and we’ll send a fresh one.</LinkProblem>;
   const inv = await db.invoice.findUniqueOrThrow({
     where: { id: t.token.invoiceId },
     include: { client: true, lineItems: { orderBy: { sortOrder: "asc" } } },
   });
-  if (inv.status === "DRAFT" || inv.status === "VOID") return <LinkProblem title="This invoice isn't available">It may have been replaced. Get in touch if you have questions.</LinkProblem>;
+  if (inv.status === "DRAFT" || inv.status === "VOID") return <LinkProblem title="This invoice isn’t available">It may have been replaced. Get in touch if you have questions.</LinkProblem>;
   const biz = await db.business.findUniqueOrThrow({ where: { id: inv.businessId } });
   const view = invoiceView({ ...inv, dueOn: dateOnly(inv.dueOn) }, todayLocal());
   const balance = Math.max(0, inv.totalCents - inv.amountPaidCents);
@@ -65,16 +65,16 @@ export default async function PublicInvoice({ params, searchParams }: PageProps<
           </Card>
         ) : inv.status === "PAID" ? (
           <Done title="Paid in full. Thank you.">
-            <p className="tabular-nums">{cad(inv.totalCents)} received. There&apos;s nothing more to do.</p>
+            <p className="tabular-nums">{cad(inv.totalCents)} received. There’s nothing more to do.</p>
             <p className="no-print mt-1">{pdf}</p>
           </Done>
         ) : closed ? (
           <Done tone="info" title="This invoice is closed">
-            <p>There&apos;s nothing to do here. Questions about it? Get in touch any time.</p>
+            <p>There’s nothing to do here. Questions about it? Get in touch any time.</p>
           </Done>
         ) : null}
         {owing && autoPayPending(inv.autoPayState) && inv.autoPayOn && card && (
-          <div className="no-print [&>p]:mb-0"><Notice><b className="font-semibold">{inv.autoPayState === "RETRYING" ? `The last charge to your ${card} didn't go through. We'll try again on` : `We'll charge your ${card} on`} {dateLabel(dateOnly(inv.autoPayOn))}.</b> {inv.autoPayState === "SCHEDULED" && "There's nothing you need to do. "}If you&apos;d rather pay another way, do it below before then and the card isn&apos;t charged.</Notice></div>
+          <div className="no-print [&>p]:mb-0"><Notice><b className="font-semibold">{inv.autoPayState === "RETRYING" ? `The last charge to your ${card} didn’t go through. We’ll try again on` : `We’ll charge your ${card} on`} {dateLabel(dateOnly(inv.autoPayOn))}.</b> {inv.autoPayState === "SCHEDULED" && "There’s nothing you need to do. "}If you’d rather pay another way, do it below before then and the card isn’t charged.</Notice></div>
         )}
         <Card title="What this is for">
           <ul className="divide-y divide-line-soft border-t border-line-soft">

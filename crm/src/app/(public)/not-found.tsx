@@ -13,7 +13,7 @@ export default function NotFound() {
       <a href={`tel:+1${env.phone.replace(/\D/g, "")}`} className={tap("primary")}><Phone className="size-4" strokeWidth={1.75} aria-hidden />Call {prettyPhone(env.phone)}</a>
       <a href={`mailto:${env.helpEmail}`} className={tap()}><Mail className="size-4" strokeWidth={1.75} aria-hidden />Email {env.helpEmail}</a>
     </>}>
-      The link may be old or cut off. Call or email us and we&apos;ll send you the right one.
+      The link may be old or cut off. Call or email us and we’ll send you the right one.
     </NotFoundCard>
   );
 }

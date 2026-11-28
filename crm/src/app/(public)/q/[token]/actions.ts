@@ -34,7 +34,7 @@ export async function clientApprove(f: FormData) {
   try {
     assertApprovable({ status: q.status, validUntil: dateOnly(q.validUntil) }, todayLocal());
   } catch (e) {
-    if (e instanceof TransitionError) redirect(`/q/${token}?error=${encodeURIComponent("This quote can't be approved any more. Give us a call.")}`);
+    if (e instanceof TransitionError) redirect(`/q/${token}?error=${encodeURIComponent("This quote can’t be approved any more. Give us a call.")}`);
     throw e;
   }
   try {
@@ -46,7 +46,7 @@ export async function clientApprove(f: FormData) {
   try {
     await approveQuote(quoteId, { name, selected, option, ip });
   } catch (e) {
-    if (e instanceof TransitionError) redirect(`/q/${token}?error=${encodeURIComponent("This quote can't be approved any more. Give us a call.")}`);
+    if (e instanceof TransitionError) redirect(`/q/${token}?error=${encodeURIComponent("This quote can’t be approved any more. Give us a call.")}`);
     throw e;
   }
   redirect(`/q/${token}?approved=1`);
@@ -55,13 +55,13 @@ export async function clientApprove(f: FormData) {
 export async function clientRequestChanges(f: FormData) {
   const { token, quoteId } = await quoteFor(f);
   const message = String(f.get("message") ?? "").trim().slice(0, 2000);
-  if (!message) redirect(`/q/${token}?error=${encodeURIComponent("Tell us what you'd like changed")}`);
+  if (!message) redirect(`/q/${token}?error=${encodeURIComponent("Tell us what you’d like changed")}`);
   // Each one emails the owners.
-  if (await limited(`quote-changes:${quoteId}`, 5, 3_600_000)) redirect(`/q/${token}?error=${encodeURIComponent("That's a lot of messages. Give us a call instead.")}`);
+  if (await limited(`quote-changes:${quoteId}`, 5, 3_600_000)) redirect(`/q/${token}?error=${encodeURIComponent("That’s a lot of messages. Give us a call instead.")}`);
   try {
     await requestQuoteChanges(quoteId, message);
   } catch (e) {
-    if (e instanceof TransitionError) redirect(`/q/${token}?error=${encodeURIComponent("This quote can't be changed any more. Give us a call.")}`);
+    if (e instanceof TransitionError) redirect(`/q/${token}?error=${encodeURIComponent("This quote can’t be changed any more. Give us a call.")}`);
     throw e;
   }
   redirect(`/q/${token}?changes=1`);
@@ -73,7 +73,7 @@ export async function clientDecline(f: FormData) {
   try {
     await declineQuote(quoteId, String(f.get("reason") ?? "").trim().slice(0, 2000));
   } catch (e) {
-    if (e instanceof TransitionError) redirect(`/q/${token}?error=${encodeURIComponent("This quote can't be declined any more. Give us a call.")}`);
+    if (e instanceof TransitionError) redirect(`/q/${token}?error=${encodeURIComponent("This quote can’t be declined any more. Give us a call.")}`);
     throw e;
   }
   redirect(`/q/${token}?declined=1`);

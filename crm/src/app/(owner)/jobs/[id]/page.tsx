@@ -221,7 +221,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                 <DepthTierFields tiers={tiers} />
                 {/* No billing fields once locked: the action then leaves the billing mode alone. */}
                 {billingLocked
-                  ? <p className="flex gap-2 rounded-lg bg-tint px-3 py-2.5 text-sm text-ink-soft"><Lock className="mt-0.5 size-4 shrink-0" aria-hidden /><span>Billing: <span className="font-semibold text-navy">{PLAN_MODE[mode]}</span>. The billing mode can&apos;t change now that this plan has charges or instalment invoices: end it and start a new plan instead.</span></p>
+                  ? <p className="flex gap-2 rounded-lg bg-tint px-3 py-2.5 text-sm text-ink-soft"><Lock className="mt-0.5 size-4 shrink-0" aria-hidden /><span>Billing: <span className="font-semibold text-navy">{PLAN_MODE[mode]}</span>. The billing mode can’t change now that this plan has charges or instalment invoices: end it and start a new plan instead.</span></p>
                   : <PlanBillingFields mode={mode} seasonPriceCents={job.seasonalPriceCents} instalments={job.seasonalInstalments} firstDueOn={dateOnly(job.seasonalFirstDueOn) ?? today} addonsIncluded={mode === "SEASONAL" ? job.addonsIncluded : undefined} />}
                 <Button variant="secondary">Save plan</Button>
               </form>

@@ -23,7 +23,7 @@ export async function PropertyForm({ clientId, p, mapsKey, communities, error }:
         <section className="space-y-3">
           <h2 className={heading}>Address</h2>
           <AddressField mapsKey={mapsKey} communities={communities} defaults={p ?? {}} />
-          <Field label="Label (optional)" hint="Helps when a client has more than one property"><Input name="label" defaultValue={p?.label ?? ""} placeholder="Rental, Cabin, Mom's place" /></Field>
+          <Field label="Label (optional)" hint="Helps when a client has more than one property"><Input name="label" defaultValue={p?.label ?? ""} placeholder="Rental, Cabin, Mom’s place" /></Field>
         </section>
         <section className={group}>
           <h2 className={heading}>Access</h2>

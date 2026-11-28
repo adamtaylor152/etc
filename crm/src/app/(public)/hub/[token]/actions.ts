@@ -59,9 +59,9 @@ export async function hubOrder(token: string, raw: unknown): Promise<HubOrderRes
   const t = await peekToken(db, String(token), ["CLIENT_HUB"]);
   if (!t.ok || !t.token.clientId) return { ok: false, error: "This link has expired. Get a fresh one from the email we sent you." };
   const client = await db.client.findUniqueOrThrow({ where: { id: t.token.clientId } });
-  if (await limited(`hub-order:${client.id}`)) return { ok: false, error: "That's a lot of orders in a few minutes. Try again in ten." };
+  if (await limited(`hub-order:${client.id}`)) return { ok: false, error: "That’s a lot of orders in a few minutes. Try again in ten." };
   const parsed = z.looseObject({ propertyId: z.string().max(40).optional() }).safeParse(raw);
-  if (!parsed.success || JSON.stringify(raw).length > 16_384) return { ok: false, error: "That order didn't come through right. Refresh and try again." };
+  if (!parsed.success || JSON.stringify(raw).length > 16_384) return { ok: false, error: "That order didn’t come through right. Refresh and try again." };
   const d = parsed.data;
   const property = d.propertyId ? await db.property.findFirst({ where: { id: d.propertyId, clientId: client.id, archivedAt: null } }) : null;
   if (d.propertyId && !property) return { ok: false, error: "Pick one of your addresses." };
@@ -81,8 +81,8 @@ export async function hubOrder(token: string, raw: unknown): Promise<HubOrderRes
   if (!res) return { ok: false, error: "Sorry, that time just filled up. Please pick another.", slotTaken: true };
   // What happens next: shovelling at a fixed price is booked (it has a job); anything else gets a look and a price first.
   const next = [
-    !res.jobId ? "" : booking.plan === "Every snowfall" ? "You're on the snow route: we'll clear it after every snowfall." : `Shovelling is booked${booking.date ? ` for ${prettyDate(booking.date)}` : ": we'll be there as soon as we can"}.`,
-    res.jobId && booking.services.length === 1 ? "" : res.slot ? `We'll come take a look ${slotText(res.slot)} and give you a price.` : "Silas will look it over and send you a price.",
+    !res.jobId ? "" : booking.plan === "Every snowfall" ? "You’re on the snow route: we’ll clear it after every snowfall." : `Shovelling is booked${booking.date ? ` for ${prettyDate(booking.date)}` : ": we’ll be there as soon as we can"}.`,
+    res.jobId && booking.services.length === 1 ? "" : res.slot ? `We’ll come take a look ${slotText(res.slot)} and give you a price.` : "Silas will look it over and send you a price.",
     client.email.trim() && `A confirmation is on its way to ${client.email}.`,
   ].filter(Boolean).join(" ");
   return { ok: true, id: res.number, estimate: booking.estimate, ...(res.uploadUrl ? { uploadUrl: res.uploadUrl } : {}), lines: serviceLines(booking), next };
@@ -97,7 +97,7 @@ export async function hubPlanAddOn(f: FormData) {
   const on = p.data.on === "1", what = p.data.addon === "iceMelt" ? "ice melt" : "extra sidewalk";
   // updatePlan only finds this client's own open plan that isn't held for a price OK.
   const job = await updatePlan({ businessId: client.businessId, clientId: client.id }, p.data.jobId, { [p.data.addon]: on }).catch(() => null);
-  if (!job) redirect(back(token, "That plan can't be changed online right now. Give us a call!"));
+  if (!job) redirect(back(token, "That plan can’t be changed online right now. Give us a call!"));
   await tellOwners(client.businessId, `${client.firstName} turned ${what} ${on ? "on" : "off"} on their snow plan`,
     `${clientName(client)} turned ${what} ${on ? "ON" : "OFF"} from their client page. It applies from the next visit.`, `/jobs/${job.id}`);
   redirect(`/hub/${token}?addon=${encodeURIComponent(`${what} ${on ? "on" : "off"}`)}`);
@@ -116,7 +116,7 @@ export async function hubVisitExtra(f: FormData) {
       done = { title: `${client.firstName} removed an extra: ${e.name}`, body: `${clientName(client)} took “${e.name}” off an upcoming visit from their client page.`, visitId: e.visitId, flash: `${e.name} removed` };
     } else {
       const e = await addVisitExtra(client, p.data.visitId, p.data.serviceId);
-      done = { title: `${client.firstName} added an extra: ${e.name}`, body: `${clientName(client)} added “${e.name}” (${money(e.cents)}) to an upcoming visit from their client page. It's billed when the visit is done.`, visitId: e.visit.id, flash: `${e.name} added` };
+      done = { title: `${client.firstName} added an extra: ${e.name}`, body: `${clientName(client)} added “${e.name}” (${money(e.cents)}) to an upcoming visit from their client page. It’s billed when the visit is done.`, visitId: e.visit.id, flash: `${e.name} added` };
     }
   } catch (e) {
     if (e instanceof TransitionError) redirect(back(token, e.message));
@@ -129,7 +129,7 @@ export async function hubVisitExtra(f: FormData) {
 /** "Can you also…?" from the client page: becomes a request in the CRM. */
 export async function hubRequestWork(f: FormData) {
   const { token, client } = await hubClient(f);
-  if (await limited(`hub-order:${client.id}`)) redirect(back(token, "That's a lot of requests in a few minutes. Try again in ten."));
+  if (await limited(`hub-order:${client.id}`)) redirect(back(token, "That’s a lot of requests in a few minutes. Try again in ten."));
   const notes = String(f.get("notes") ?? "").trim().slice(0, 2000);
   if (!notes) redirect(`/hub/${token}?error=${encodeURIComponent("Tell us what you need")}`);
   const property = await db.property.findFirst({ where: { clientId: client.id, archivedAt: null }, orderBy: { isDefault: "desc" } });
@@ -150,7 +150,7 @@ export async function hubRequestWork(f: FormData) {
 export async function hubRenewPlan(f: FormData) {
   const { token, client } = await hubClient(f);
   const job = await renewPlan(client.businessId, client.id, { clientId: client.id }).catch(() => null);
-  if (!job) redirect(`/hub/${token}?error=${encodeURIComponent("Couldn't renew online. Give us a call!")}`);
+  if (!job) redirect(`/hub/${token}?error=${encodeURIComponent("Couldn’t renew online. Give us a call!")}`);
   await tellOwners(client.businessId, `${client.firstName} renewed their snow plan`, `${client.firstName} ${client.lastName} renewed every-snowfall service from their client page.`, `/jobs/${job.id}`);
   redirect(`/hub/${token}?renewed=1`);
 }
@@ -177,7 +177,7 @@ export async function hubSaveCard(f: FormData) {
   } catch (e) {
     console.error("card setup checkout failed", e);
   }
-  redirect(url ?? `/hub/${token}?error=${encodeURIComponent("We couldn't open the card page just now. Please try again later.")}`);
+  redirect(url ?? `/hub/${token}?error=${encodeURIComponent("We couldn’t open the card page just now. Please try again later.")}`);
 }
 
 export async function hubRemoveCard(f: FormData) {

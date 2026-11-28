@@ -67,7 +67,7 @@ export function Composer({ convoKey, disabled, optedOut = false, quick = [], rcs
     const res = await fetch("/api/messages/send", { method: "POST", body: form }).catch(() => null);
     setBusy(false);
     if (!res?.ok) {
-      setError((await res?.json().catch(() => null))?.error ?? "Couldn't send. Check your connection and try again.");
+      setError((await res?.json().catch(() => null))?.error ?? "Couldn’t send. Check your connection and try again.");
       router.refresh();
       return;
     }

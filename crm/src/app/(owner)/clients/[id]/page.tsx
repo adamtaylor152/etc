@@ -120,7 +120,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
               <li key={d.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 last:pb-0">
                 <span className="min-w-0"><Link href={`/clients/${d.id}`} className={link}>{clientName(d)}</Link> <span className="break-words text-amber-950/75">{[d.email, prettyPhone(d.phone)].filter(Boolean).join(" · ")}</span></span>
                 <form action={clientMerge}><input type="hidden" name="id" value={id} /><input type="hidden" name="dupId" value={d.id} />
-                  <ConfirmButton message={`Merge ${clientName(d)} into ${clientName(c)}? Their jobs, quotes, invoices, messages and notes move here and ${clientName(d)} is deleted. This can't be undone.`} className="inline-flex min-h-9 items-center rounded-lg border border-amber-300 bg-white px-3 text-sm font-semibold text-amber-950 shadow-sm hover:bg-amber-100">Merge into this client</ConfirmButton>
+                  <ConfirmButton message={`Merge ${clientName(d)} into ${clientName(c)}? Their jobs, quotes, invoices, messages and notes move here and ${clientName(d)} is deleted. This can’t be undone.`} className="inline-flex min-h-9 items-center rounded-lg border border-amber-300 bg-white px-3 text-sm font-semibold text-amber-950 shadow-sm hover:bg-amber-100">Merge into this client</ConfirmButton>
                 </form>
               </li>
   );
@@ -339,7 +339,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
                 ))}
               </ul>
             ) : <p className="mb-1 text-sm text-ink-soft">None waiting.</p>}
-            <p className="mb-2 text-xs text-ink-soft">Credit comes off this client&apos;s next invoice automatically.</p>
+            <p className="mb-2 text-xs text-ink-soft">Credit comes off this client’s next invoice automatically.</p>
             <details>
               <summary className={`text-sm ${link}`}>Add credit</summary>
               <form action={creditAdd} className="mt-3 space-y-3">

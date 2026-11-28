@@ -38,13 +38,13 @@ export default async function EditInvoice({ params, searchParams }: PageProps<"/
               id: l.id, name: l.name, desc: l.description ?? "", qty: String(Number(l.quantity)), price: (l.unitPriceCents / 100).toFixed(2), date: dateOnly(l.serviceDate) ?? "",
               note: l.charge ? `From a visit (charged ${cad(l.charge.totalCents)}). Remove it and the visit goes back to unbilled.` : undefined,
             }))} />
-            <p className="mt-2 max-w-[70ch] text-xs text-ink-soft">To remove a line, use the bin or clear its name. Changing a visit line&apos;s price changes this invoice only; the visit still counts as billed.</p>
+            <p className="mt-2 max-w-[70ch] text-xs text-ink-soft">To remove a line, use the bin or clear its name. Changing a visit line’s price changes this invoice only; the visit still counts as billed.</p>
           </div>
           {credits.length > 0 && (
             <div className="rounded-lg bg-tint p-3 text-sm">
               <p className="mb-1 text-xs font-medium text-ink-soft">Deposits and credits applied</p>
               <ul className="divide-y divide-line-soft">{credits.map((c) => <li key={c.id} className="flex justify-between gap-3 py-1.5"><span>{c.name}</span><Amount cents={c.totalCents} className="font-medium" /></li>)}</ul>
-              <p className="mt-1.5 max-w-[70ch] text-xs text-ink-soft">Deposit and credit lines can&apos;t be edited: each one uses up a paid deposit or an account credit.</p>
+              <p className="mt-1.5 max-w-[70ch] text-xs text-ink-soft">Deposit and credit lines can’t be edited: each one uses up a paid deposit or an account credit.</p>
             </div>
           )}
           <div className="grid gap-3 border-t border-line-soft pt-5 sm:grid-cols-2">

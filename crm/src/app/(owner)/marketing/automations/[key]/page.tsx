@@ -38,7 +38,7 @@ export default async function AutomationPage({ params, searchParams }: PageProps
       <DetailHeader back={{ href: "/marketing", label: "Marketing" }} kind="Automated email" status={<Badge tone={c.automationOn ? "green" : "gray"}>{c.automationOn ? "On" : "Off"}</Badge>} title={AUTOMATIONS[key].name} sub={AUTOMATIONS[key].blurb} />
       <Flash error={sp.error} />
       {sp.saved && <Notice tone="good">Saved.</Notice>}
-      {sp.tested && <Notice tone="good">Test sent to the owners&apos; inboxes.</Notice>}
+      {sp.tested && <Notice tone="good">Test sent to the owners’ inboxes.</Notice>}
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Due right now" value={dueNow} tone={dueNow && !c.automationOn ? "warn" : undefined} sub={dueNow && !c.automationOn ? "waiting: this is switched off" : undefined} />
         <Stat label="Sent" value={stats.sent} />
@@ -75,7 +75,7 @@ export default async function AutomationPage({ params, searchParams }: PageProps
             </div>
           </Card>
 
-          <Card title={winBack ? "Who would get it right now" : "Last season's plan clients who haven't renewed"} actions={<span className="text-sm tabular-nums text-ink-soft">{figure(rows.length)}</span>}>
+          <Card title={winBack ? "Who would get it right now" : "Last season’s plan clients who haven’t renewed"} actions={<span className="text-sm tabular-nums text-ink-soft">{figure(rows.length)}</span>}>
             {rows.length > 0 ? (
               <ul className="max-h-80 divide-y divide-line-soft overflow-y-auto text-sm">
                 {rows.slice(0, 100).map((r) => <li key={r.id} className="flex flex-wrap justify-between gap-x-3 py-2"><Link href={`/clients/${r.id}`} className="font-semibold text-blue hover:underline">{r.name}</Link><span className="tabular-nums text-ink-soft">{r.note}</span></li>)}
@@ -89,8 +89,8 @@ export default async function AutomationPage({ params, searchParams }: PageProps
           <div className="space-y-4">
             <div className="max-w-2xl"><Field label="Subject"><Input name="subject" defaultValue={c.subject ?? ""} /></Field></div>
             <CampaignBlocks initial={c.blocks as Block[]} />
-            {key === "RENEWAL" && <p className="text-xs text-ink-soft">Keep {RENEW_LINK} as the button&apos;s link: it becomes each client&apos;s own page, where “Renew my plan” is one tap.</p>}
-            {!biz.mailingAddress && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-950">Add your business mailing address in <Link href="/settings#business" className="underline">Settings</Link> before switching this on (Canada&apos;s anti-spam law requires it).</p>}
+            {key === "RENEWAL" && <p className="text-xs text-ink-soft">Keep {RENEW_LINK} as the button’s link: it becomes each client’s own page, where “Renew my plan” is one tap.</p>}
+            {!biz.mailingAddress && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-950">Add your business mailing address in <Link href="/settings#business" className="underline">Settings</Link> before switching this on (Canada’s anti-spam law requires it).</p>}
             <div><Button variant="secondary" name="next" value="save">Save email</Button></div>
           </div>
         </Card>

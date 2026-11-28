@@ -27,7 +27,7 @@ export function ForgetRoutes() {
 type PushState = "off" | "on" | "blocked" | "busy" | "failed";
 const PUSH_LABEL: Record<PushState, string> = {
   off: "Turn on notifications", on: "Turn off notifications", busy: "One moment…",
-  blocked: "Notifications are blocked in this browser's settings", failed: "Couldn't change notifications. Try again.",
+  blocked: "Notifications are blocked in this browser’s settings", failed: "Couldn’t change notifications. Try again.",
 };
 
 const keyBytes = (b64: string) => Uint8Array.from(atob((b64 + "=".repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));

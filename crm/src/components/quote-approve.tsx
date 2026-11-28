@@ -100,13 +100,13 @@ export function QuoteApprove({ token, lines, options, chosen, discount, tax, tax
         </section>
       )}
       {included.length > 0 && (
-        <Card title={options.length > 0 ? "Included with every option" : "What's included"}>
+        <Card title={options.length > 0 ? "Included with every option" : "What’s included"}>
           <ul className="-mb-2 divide-y divide-line-soft border-t border-line-soft">{included.map(row)}</ul>
         </Card>
       )}
       {extras.length > 0 && (
         <Card title="Optional extras">
-          {canAct && <p className="-mt-2 mb-2 text-sm text-ink-soft">Tick anything you&apos;d like added. The total updates as you go.</p>}
+          {canAct && <p className="-mt-2 mb-2 text-sm text-ink-soft">Tick anything you’d like added. The total updates as you go.</p>}
           <ul className="-my-1.5">{extras.map(row)}</ul>
         </Card>
       )}

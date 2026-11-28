@@ -154,7 +154,7 @@ export async function bulkSchedule(f: FormData) {
     : (moveTo && !z.iso.date().safeParse(moveTo).success) || !Number.isInteger(shift) || Math.abs(shift) > 366 ? "Check the day."
     : moveTo && shift ? "Choose a day to move to or a number of days to shift by, not both."
     : !moveTo && !shift && assign === "keep" ? "Choose a day or a person first."
-    : assign !== "keep" && assign !== "none" && !(await db.user.count({ where: { id: assign, businessId: user.businessId, active: true } })) ? "That person isn't on the team any more. Choose someone else."
+    : assign !== "keep" && assign !== "none" && !(await db.user.count({ where: { id: assign, businessId: user.businessId, active: true } })) ? "That person isn’t on the team any more. Choose someone else."
     : "";
   if (refuse) redirect(to(`error=${encodeURIComponent(refuse)}`));
   const target = (d: string) => moveTo || (shift ? addDays(d, shift) : d);

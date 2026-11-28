@@ -44,24 +44,24 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
       <DetailHeader back={{ href: "/marketing/campaigns", label: "Campaigns" }} kind={email ? "Email campaign" : "Text campaign"} status={<CampaignBadge status={c.status} queued={queued} />} title={c.name}
         sub={c.status === "SCHEDULED" && c.scheduledFor ? `Goes out ${prettyDateTime(c.scheduledFor)}` : undefined}
         actions={<>
-          {queued > 0 && <form action={campaignCancel}><input type="hidden" name="id" value={c.id} /><ConfirmButton message={`Cancel this campaign? ${queued.toLocaleString("en-CA")} message${queued === 1 ? "" : "s"} not sent yet will never go out. This can't be undone (duplicate it to send again).`} className={btn("danger")}>Cancel {figure(queued)} unsent</ConfirmButton></form>}
+          {queued > 0 && <form action={campaignCancel}><input type="hidden" name="id" value={c.id} /><ConfirmButton message={`Cancel this campaign? ${queued.toLocaleString("en-CA")} message${queued === 1 ? "" : "s"} not sent yet will never go out. This can’t be undone (duplicate it to send again).`} className={btn("danger")}>Cancel {figure(queued)} unsent</ConfirmButton></form>}
           <form action={campaignDuplicate}><input type="hidden" name="id" value={c.id} /><Button variant="secondary">Duplicate</Button></form>
         </>} />
       <Flash error={sp.error} />
       {typeof sp.cancelled === "string" && <Notice tone="good">Cancelled. {figure(Number(sp.cancelled))} message{sp.cancelled === "1" ? "" : "s"} will not be sent.</Notice>}
       {sp.copied && <Notice>This is a copy: same content and audience, nothing sent. Edit it and send when ready.</Notice>}
       {sp.saved && <Notice tone="good">Saved.</Notice>}
-      {sp.tested && <Notice tone="good">Test sent to the owners&apos; inboxes.</Notice>}
+      {sp.tested && <Notice tone="good">Test sent to the owners’ inboxes.</Notice>}
       {typeof sp.sent === "string" && <Notice tone="good">Queued for {figure(Number(sp.sent))} client{sp.sent === "1" ? "" : "s"}{Number(sp.days) > 1 ? `, spread over ${sp.days} days to stay under the daily email limit` : ""}.</Notice>}
       {!draft && (
         <>
           <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat label="Recipients" value={r.length} />
             <Stat label="Sent" value={r.filter((x) => x.status === "SENT").length} sub={queued > 0 ? `${queued.toLocaleString("en-CA")} still to go` : undefined} />
-            <Stat label="Opened (approx.)" value={email ? r.filter((x) => x.openedAt).length : "—"} sub={email ? undefined : "Texts can't report this"} />
-            <Stat label="Clicked" value={email ? r.filter((x) => x.clickedAt).length : "—"} sub={email ? undefined : "Texts can't report this"} />
+            <Stat label="Opened (approx.)" value={email ? r.filter((x) => x.openedAt).length : "—"} sub={email ? undefined : "Texts can’t report this"} />
+            <Stat label="Clicked" value={email ? r.filter((x) => x.clickedAt).length : "—"} sub={email ? undefined : "Texts can’t report this"} />
           </div>
-          <Notice>This campaign is no longer a draft, so its content and audience can&apos;t be changed. Duplicate it to send something like it again.</Notice>
+          <Notice>This campaign is no longer a draft, so its content and audience can’t be changed. Duplicate it to send something like it again.</Notice>
         </>
       )}
       <form action={campaignSave} className="space-y-5">
@@ -75,7 +75,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
             {email ? (
               <>
                 <CampaignBlocks initial={c.blocks as Block[]} disabled={!draft} />
-                {!biz.mailingAddress && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-950">Add your business mailing address in <Link href="/settings#business" className="underline">Settings</Link> before sending (Canada&apos;s anti-spam law requires it).</p>}
+                {!biz.mailingAddress && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-950">Add your business mailing address in <Link href="/settings#business" className="underline">Settings</Link> before sending (Canada’s anti-spam law requires it).</p>}
               </>
             ) : (
               <div className="max-w-2xl">
@@ -93,8 +93,8 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
             <div className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-3">
                 <Field label="Clients"><select name="a_status" defaultValue={a.status} disabled={!draft} className={inputCls}><option value="any">Everyone</option><option value="active">Active</option><option value="past">Past clients</option><option value="lead">Leads</option></select></Field>
-                <Field label="Snow plan"><select name="a_plan" defaultValue={a.hasSnowPlan} disabled={!draft} className={inputCls}><option value="any">Any</option><option value="yes">Has one</option><option value="no">Doesn&apos;t</option></select></Field>
-                <Field label="Open quote"><select name="a_quote" defaultValue={a.hasOpenQuote} disabled={!draft} className={inputCls}><option value="any">Any</option><option value="yes">Has one</option><option value="no">Doesn&apos;t</option></select></Field>
+                <Field label="Snow plan"><select name="a_plan" defaultValue={a.hasSnowPlan} disabled={!draft} className={inputCls}><option value="any">Any</option><option value="yes">Has one</option><option value="no">Doesn’t</option></select></Field>
+                <Field label="Open quote"><select name="a_quote" defaultValue={a.hasOpenQuote} disabled={!draft} className={inputCls}><option value="any">Any</option><option value="yes">Has one</option><option value="no">Doesn’t</option></select></Field>
                 <Field label="Had a service containing"><Input name="a_service" defaultValue={a.service} disabled={!draft} placeholder="e.g. window" /></Field>
                 <Field label="Last visit after"><Input type="date" name="a_after" defaultValue={a.lastVisitAfter} disabled={!draft} className="tabular-nums" /></Field>
                 <Field label="Last visit before"><Input type="date" name="a_before" defaultValue={a.lastVisitBefore} disabled={!draft} className="tabular-nums" /></Field>
@@ -106,12 +106,12 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
               <div className="space-y-3 self-start rounded-lg bg-tint p-4 lg:sticky lg:top-20">
                 <div>
                   <p className="font-display text-[1.7rem] font-semibold leading-none tabular-nums">{figure(audience.length)}</p>
-                  <p className="mt-1.5 text-sm text-ink-soft">client{audience.length === 1 ? "" : "s"} can receive this{email ? " (express or implied consent, not unsubscribed)" : " (said yes to texts, haven't replied STOP)"}.{email && days > 1 && ` Sends over ${days} days.`}</p>
+                  <p className="mt-1.5 text-sm text-ink-soft">client{audience.length === 1 ? "" : "s"} can receive this{email ? " (express or implied consent, not unsubscribed)" : " (said yes to texts, haven’t replied STOP)"}.{email && days > 1 && ` Sends over ${days} days.`}</p>
                 </div>
                 <Button variant="secondary" name="next" value="save" className="w-full">Save &amp; update count</Button>
                 {email && <Button variant="secondary" name="next" value="test" className="w-full">Send a test to the owners</Button>}
                 <Field label="Send at (optional)" hint="Leave blank to send now."><Input type="datetime-local" name="at" className="tabular-nums" /></Field>
-                <ConfirmButton name="next" value="send" message={`Send this campaign to ${audience.length.toLocaleString("en-CA")} ${audience.length === 1 ? "person" : "people"}? This can't be undone.`} className={btn("primary", "min-h-11 w-full")}>Send to {figure(audience.length)}</ConfirmButton>
+                <ConfirmButton name="next" value="send" message={`Send this campaign to ${audience.length.toLocaleString("en-CA")} ${audience.length === 1 ? "person" : "people"}? This can’t be undone.`} className={btn("primary", "min-h-11 w-full")}>Send to {figure(audience.length)}</ConfirmButton>
               </div>
             )}
           </div>

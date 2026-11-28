@@ -13,7 +13,7 @@ export const metadata = { title: { absolute: "Your snow price · etc." }, robots
 export default async function PriceChangePage({ params }: PageProps<"/p/[token]">) {
   const { token } = await params;
   const t = await peekToken(db, token, ["PRICE_CHANGE"]);
-  if (!t.ok || !t.token.jobId) return <LinkProblem title="This link has expired">Give us a call or text and we&apos;ll sort it out.</LinkProblem>;
+  if (!t.ok || !t.token.jobId) return <LinkProblem title="This link has expired">Give us a call or text and we’ll sort it out.</LinkProblem>;
   const job = await db.job.findUniqueOrThrow({ where: { id: t.token.jobId }, include: { client: true, property: true, lineItems: true } });
   const p = job.pendingPrice as unknown as Pending | null;
   const plan = job.kind === "SNOW_PLAN";
@@ -22,13 +22,13 @@ export default async function PriceChangePage({ params }: PageProps<"/p/[token]"
   if (job.closedAt) return <><Done page tone="info" title="Cancelled">No charge. Thanks for letting us know, {job.client.firstName}.</Done>{help}</>;
   if (!job.sizeHoldAt || !p) {
     const c = currentCharge(job.lineItems);
-    return <><Done page title={<>You&apos;re all set: <span className="tabular-nums">{cad(c.base + c.walk)}</span>{per}.</>}>We&apos;ll be there {plan ? "after every snowfall" : "soon"}.</Done>{help}</>;
+    return <><Done page title={<>You’re all set: <span className="tabular-nums">{cad(c.base + c.walk)}</span>{per}.</>}>We’ll be there {plan ? "after every snowfall" : "soon"}.</Done>{help}</>;
   }
   const was = currentCharge(job.lineItems);
   return (
     <>
       <PageTitle eyebrow={`Snow clearing · ${job.property.formatted.split(",")[0]}`} title="We checked your driveway"
-        sub={<>It&apos;s a {SIZES[p.size].label.toLowerCase()} driveway{p.extraWalk ? ", plus extra sidewalk" : ""}, so the price is a bit more than the standard one you booked.</>} />
+        sub={<>It’s a {SIZES[p.size].label.toLowerCase()} driveway{p.extraWalk ? ", plus extra sidewalk" : ""}, so the price is a bit more than the standard one you booked.</>} />
       <div className="grid gap-5">
         <Card>
           <dl className="space-y-2">

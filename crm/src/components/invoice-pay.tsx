@@ -24,7 +24,7 @@ export function InvoicePay({ token, quoteToken, balanceCents, allowPartial, etra
       {etransfer && (
         <section aria-labelledby="pay-etransfer">
           <h3 id="pay-etransfer" className={h3}>Interac e-Transfer</h3>
-          <p className="mt-1 text-ink-soft">Send <b className="font-semibold text-navy tabular-nums">{cad(balanceCents)}</b> from your bank&apos;s app or website.</p>
+          <p className="mt-1 text-ink-soft">Send <b className="font-semibold text-navy tabular-nums">{cad(balanceCents)}</b> from your bank’s app or website.</p>
           <div className="mt-3 space-y-3">
             <CopyField label="Send to" value={etransfer} />
             {etransferRef && <CopyField label="Message" value={etransferRef} hint="Put this in the message so we can match it." />}
@@ -54,11 +54,11 @@ export function InvoicePay({ token, quoteToken, balanceCents, allowPartial, etra
           {offerSave && (
             <div className="space-y-2">
               <TickRow name="save">Save this card for future invoices</TickRow>
-              <TickRow name="autopay">Charge this card automatically for my future invoices. We&apos;ll email each invoice first, with the date the card will be charged; you can turn this off any time on your etc. page.</TickRow>
+              <TickRow name="autopay">Charge this card automatically for my future invoices. We’ll email each invoice first, with the date the card will be charged; you can turn this off any time on your etc. page.</TickRow>
             </div>
           )}
           <Cta>{allowPartial || tipOn != null ? "Pay by card" : `Pay ${cad(balanceCents)} by card`}</Cta>
-          <p className="text-center text-sm text-ink-soft">You&apos;ll type your card on Stripe&apos;s secure page.</p>
+          <p className="text-center text-sm text-ink-soft">You’ll type your card on Stripe’s secure page.</p>
         </form>
       )}
       <p className="text-ink-soft">Or pay the crew in cash.</p>

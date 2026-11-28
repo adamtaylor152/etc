@@ -39,7 +39,7 @@ test("owner pages: clients, a client and an invoice", async ({ browser }) => {
 test("a refused save shows the field it was refused on, between the bars", async ({ browser }) => {
   const page = await onPhone(browser, STATE.owner, async () => {});
   await page.goto("/tasks/new");
-  await page.getByRole("button", { name: /^(Save|Add|Create)/ }).last().click();
+  await page.getByRole("button", { name: "Create task" }).click();
   await expect(page.getByLabel("Title")).toBeFocused();
   await expectFocusInView(page, "task title");
 
@@ -74,7 +74,7 @@ test("a page that isn't there leads somewhere useful: owner, crew, public", asyn
     opened.push(ctx);
     const p = await ctx.newPage();
     await p.goto(path);
-    await expect(p.getByRole("heading", { level: 1, name: "That page isn't here" })).toBeVisible();
+    await expect(p.getByRole("heading", { level: 1, name: "That page isn’t here" })).toBeVisible();
     await expect(p.getByRole("main").getByRole("link", { name })).toBeVisible();
     await expectPhoneFriendly(p);
   }
@@ -111,7 +111,7 @@ test("owner home with a visit today", async ({ browser }) => {
     await newJob(dp, (await newClient(dp, "Home")).id, { title: "Snow shovelling", start: "08:00", end: "09:00" });
   });
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 2, name: "Today's appointments" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Today’s appointments" })).toBeVisible();
   await expectPhoneFriendly(page);
 });
 

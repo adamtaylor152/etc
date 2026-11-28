@@ -48,7 +48,7 @@ export function TaskForm({ d, client, team, back, error, windows }: { windows?: 
             <label className="flex min-h-9 items-center gap-2 text-sm"><input type="checkbox" name="allDay" defaultChecked={d.allDay} className="size-4" />Any time that day (no start time)</label>
             {!d.id && (
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Repeat"><select name="repeat" defaultValue={d.repeat} className={inputCls}><option value="">Doesn&apos;t repeat</option>{Object.entries(REPEATS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+                <Field label="Repeat"><select name="repeat" defaultValue={d.repeat} className={inputCls}><option value="">Doesn’t repeat</option>{Object.entries(REPEATS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
                 <Field label="Repeat until" hint="Up to a year"><Input name="until" type="date" /></Field>
               </div>
             )}
@@ -67,7 +67,7 @@ export function TaskForm({ d, client, team, back, error, windows }: { windows?: 
               </div>
             </div>
           )}
-          <FormActions cancel={back}><Button>{d.id ? "Save changes" : "Create"}</Button></FormActions>
+          <FormActions cancel={back}><Button>{d.id ? "Save changes" : "Create task"}</Button></FormActions>
         </form>
       </Card>
       {d.id && (
