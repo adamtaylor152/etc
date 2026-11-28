@@ -129,14 +129,6 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
   return (
     <>
       <Flash error={sp.error} />
-      {sp.refunded && <Notice tone="good">Refund recorded. A refund receipt is on its way to the client.</Notice>}
-      {settle > 0 && (
-        <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm font-medium text-amber-950">
-          <p>A refund left {cad(settle)} of this invoice owing again. If the client doesn&apos;t owe that back, settle it: a &ldquo;{REFUND_KEPT_LINE}&rdquo; line takes it off and the invoice is paid. No automatic reminders go out for it meanwhile.</p>
-          <form action={invoiceSettleRefund} className="mt-3">{hidden}<Button variant="secondary">Settle {cad(settle)}, not owed</Button></form>
-        </div>
-      )}
-      {sp.sent && <Notice tone="good">Invoice emailed to {inv.client.email}.</Notice>}
       <DetailHeader
         back={{ href: "/invoices", label: "Invoices" }}
         kind={inv.kind === "DEPOSIT" ? "Deposit invoice" : "Invoice"}
@@ -163,6 +155,14 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           <Menu items={more} />
         </>}
       />
+      {sp.refunded && <Notice tone="good">Refund recorded. A refund receipt is on its way to the client.</Notice>}
+      {settle > 0 && (
+        <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm font-medium text-amber-950">
+          <p>A refund left {cad(settle)} of this invoice owing again. If the client doesn&apos;t owe that back, settle it: a &ldquo;{REFUND_KEPT_LINE}&rdquo; line takes it off and the invoice is paid. No automatic reminders go out for it meanwhile.</p>
+          <form action={invoiceSettleRefund} className="mt-3">{hidden}<Button variant="secondary">Settle {cad(settle)}, not owed</Button></form>
+        </div>
+      )}
+      {sp.sent && <Notice tone="good">Invoice emailed to {inv.client.email}.</Notice>}
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
           {autoTrouble && autoPayCard}

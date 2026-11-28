@@ -87,7 +87,7 @@ export default async function Expenses({ searchParams }: PageProps<"/expenses">)
                     {r.gstCents > 0 && <span className="block text-xs tabular-nums text-ink-soft">GST {cad(r.gstCents)}</span>}
                   </div>
                 </div>
-                <div className="mt-1 flex flex-wrap items-start gap-x-3 sm:pl-27">
+                <div className="mt-1 flex flex-wrap items-start gap-x-3 max-sm:mt-4 sm:pl-27">{/* phone: clear of the links' 44px boxes above */}
                   <details className="min-w-0 flex-1 open:basis-full">
                     <summary className="inline-flex min-h-8 items-center text-xs font-semibold text-blue hover:text-blue-deep">Edit</summary>
                     <form action={expenseUpdate} className="mt-2 rounded-lg bg-tint p-3">

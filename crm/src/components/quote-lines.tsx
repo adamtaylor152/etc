@@ -47,7 +47,7 @@ export function QuoteLinesEditor({ lines, services = [], options = [], quoteId }
   const label = (k: string) => names[k]?.trim() || `Option ${k.toUpperCase()}`;
   const tick = "flex min-h-7 items-center gap-1.5 text-[13px]";
   return (
-    <div>
+    <div className="@container">
       <datalist id="quote-services">{services.map((s) => <option key={s.id} value={s.name} />)}</datalist>
       <div className="mb-2 flex items-baseline justify-between gap-2"><span className="text-sm font-semibold">Line items</span><span className="text-xs text-ink-soft">Prices include tax</span></div>
       <label className="mb-3 flex min-h-8 items-center gap-2 text-sm"><input type="checkbox" checked={withOptions} onChange={(e) => setWithOptions(e.target.checked)} className="size-4 shrink-0" />Offer options to choose from (good / better / best)</label>
@@ -69,8 +69,8 @@ export function QuoteLinesEditor({ lines, services = [], options = [], quoteId }
       <LineColumns />
       <div className="divide-y divide-line-soft">
         {rows.map((r, i) => (
-          <div key={r.key} className={`${lineGrid} py-3 sm:items-start`}>
-            <div className="col-span-4 space-y-1.5 sm:col-span-1">
+          <div key={r.key} className={`${lineGrid} py-3`}>
+            <div className="col-span-4 space-y-1.5 @xl:col-span-1">
               <div className="flex gap-1.5">
                 <PriceBookPick services={services} onPick={(s) => set(r.key, { name: s.name, desc: s.description ?? r.desc, price: price(s, r.price) })} />
                 <input name={`line_${i}_name`} value={r.name} list="quote-services" onChange={(e) => typed(r, e.target.value)} placeholder="Item name" aria-label={`Item ${i + 1} name`} className={inputCls} />

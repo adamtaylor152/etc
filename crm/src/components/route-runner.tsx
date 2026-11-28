@@ -105,6 +105,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
   const open = useMemo(() => stops.filter((s) => !["COMPLETED", "SKIPPED"].includes(s.state)), [stops]);
   const cur = open[0];
   const done = stops.length - open.length;
+  const n = (v: number) => v.toLocaleString("en-CA");
 
   /** One more trip to a stop that's done (the plough buried the driveway end). It lands on today's route. */
   async function addReturn(s: RunStop, billable: boolean) {
@@ -124,8 +125,8 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
     localStorage.setItem(QKEY, JSON.stringify([...queue(), a]));
     // Finishing a stop can text the next client "on my way".
     if ((to === "COMPLETED" || to === "SKIPPED") && autoText) {
-      const n = next.find((x) => !["COMPLETED", "SKIPPED"].includes(x.state));
-      if (n && n.state === "SCHEDULED") { localStorage.setItem(QKEY, JSON.stringify([...queue(), { id: crypto.randomUUID(), visitId: n.visitId, to: "EN_ROUTE" as const }])); setStops(next.map((x) => (x.visitId === n.visitId ? { ...x, state: "EN_ROUTE" } : x))); }
+      const up = next.find((x) => !["COMPLETED", "SKIPPED"].includes(x.state));
+      if (up && up.state === "SCHEDULED") { localStorage.setItem(QKEY, JSON.stringify([...queue(), { id: crypto.randomUUID(), visitId: up.visitId, to: "EN_ROUTE" as const }])); setStops(next.map((x) => (x.visitId === up.visitId ? { ...x, state: "EN_ROUTE" } : x))); }
     }
     setDepth(""); setIceMelt(false); setBags("");
     await countPending();
@@ -153,10 +154,10 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
      <div className="min-w-0 space-y-3">
       <div>
         <div className="mb-1.5 flex items-center justify-between gap-3 text-sm tabular-nums text-white/70">
-          <span>{cur ? `Stop ${done + 1} of ${stops.length}` : `All ${stops.length} done`}{cur && <span className="text-white/60"> · {done} finished</span>}</span>
+          <span>{cur ? `Stop ${n(done + 1)} of ${n(stops.length)}` : `All ${n(stops.length)} done`}{cur && <span className="text-white/60"> · {n(done)} finished</span>}</span>
           <span role="status" className={`inline-flex items-center gap-1.5 ${online ? "" : "font-semibold text-amber-300"}`}>
             {online ? <span className={`size-2 rounded-full ${pending > 0 ? "bg-sky" : "bg-emerald-400"}`} aria-hidden /> : <WifiOff className="size-4" aria-hidden />}
-            {online ? (pending > 0 ? `Sending ${pending} saved update${pending === 1 ? "" : "s"}…` : "Online") : pending > 0 ? `No signal · ${pending} saved on this phone` : "No signal · saves on this phone"}
+            {online ? (pending > 0 ? `Sending ${n(pending)} saved update${pending === 1 ? "" : "s"}…` : "Online") : pending > 0 ? `No signal · ${n(pending)} saved on this phone` : "No signal · saves on this phone"}
           </span>
         </div>
         <div className="h-1.5 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-label="Stops finished" aria-valuemin={0} aria-valuemax={stops.length} aria-valuenow={done}>
@@ -172,7 +173,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
       {msg && <p className="rounded-xl border border-white/20 bg-white/10 px-3 py-2.5 text-sm font-medium" aria-live="polite">{msg}</p>}
 
       {cur ? (
-        <section className="rounded-2xl border border-white/10 bg-navy p-4" aria-label={`Stop ${done + 1} of ${stops.length}`}>
+        <section className="rounded-2xl border border-white/10 bg-navy p-4" aria-label={`Stop ${n(done + 1)} of ${n(stops.length)}`}>
           <div className="flex items-start justify-between gap-2 text-sm font-medium text-sky">
             <p>{[cur.time, cur.communityName].filter(Boolean).join(" · ") || "Next stop"}</p>
             {stateWord(cur.state) && <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-sky/20 px-2.5 py-0.5 text-xs font-semibold"><span className="size-1.5 rounded-full bg-sky" aria-hidden />{stateWord(cur.state)}</span>}
@@ -240,7 +241,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
         <section className="rounded-2xl border border-emerald-400/40 bg-emerald-400/15 p-6 text-center">
           <Check className="mx-auto size-8 text-emerald-300" aria-hidden />
           <p className="mt-2 font-display text-2xl font-semibold text-white">All done</p>
-          <p className="mt-1 text-base tabular-nums text-white/80">{stops.length} stop{stops.length === 1 ? "" : "s"} finished.</p>
+          <p className="mt-1 text-base tabular-nums text-white/80">{n(stops.length)} stop{stops.length === 1 ? "" : "s"} finished.</p>
         </section>
       )}
      </div>
@@ -248,15 +249,15 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
      <div className="mt-3 min-w-0 space-y-3 lg:mt-0">
       <label className="flex min-h-14 items-center gap-3 rounded-xl border border-white/10 bg-navy px-4 py-3 text-sm text-white/90"><input type="checkbox" checked={autoText} onChange={(e) => { setAutoText(e.target.checked); localStorage.setItem(PKEY, e.target.checked ? "1" : "0"); }} className="size-6 shrink-0 accent-emerald-400" />When I finish a stop, text the next client “on my way”</label>
       <button type="button" onClick={() => setShowList(!showList)} aria-expanded={showList} className="flex min-h-14 w-full lg:hidden items-center justify-between rounded-xl border border-white/10 bg-navy px-4 text-base font-semibold text-white hover:bg-white/10 focus-visible:outline-sky">
-        <span>All stops <span className="font-normal tabular-nums text-white/60">({stops.length})</span></span><ChevronDown className={`size-5 transition ${showList ? "rotate-180" : ""}`} aria-hidden />
+        <span>All stops <span className="font-normal tabular-nums text-white/60">({n(stops.length)})</span></span><ChevronDown className={`size-5 transition ${showList ? "rotate-180" : ""}`} aria-hidden />
       </button>
-      <h2 className="hidden px-1 pt-1 font-display text-[0.95rem] font-semibold lg:block">All stops <span className="font-sans font-normal tabular-nums text-white/60">({stops.length})</span></h2>
+      <h2 className="hidden px-1 pt-1 font-display text-[0.95rem] font-semibold lg:block">All stops <span className="font-sans font-normal tabular-nums text-white/60">({n(stops.length)})</span></h2>
       {/* Behind its button on a phone; always there on a wide screen, scrolling inside itself when the day is long. */}
         <ol className={`divide-y divide-white/10 rounded-xl border border-white/10 bg-navy text-sm lg:block lg:max-h-[calc(100dvh-18rem)] lg:overflow-y-auto ${showList ? "" : "hidden"}`}>
           {stops.map((s, i) => (
             <li key={s.visitId} className={`px-4 py-3 ${s.visitId === cur?.visitId ? "bg-white/10" : ""}`} aria-current={s.visitId === cur?.visitId ? "step" : undefined}>
               <div className="flex items-start justify-between gap-3">
-                <span className={`min-w-0 ${s.visitId === cur?.visitId ? "font-semibold text-white" : s.state === "COMPLETED" || s.state === "SKIPPED" ? "text-white/60" : "text-white/90"}`}><span className="tabular-nums">{i + 1}.</span> {s.address}{s.isReturn && " (return visit)"}{s.usualMin != null && <span className="font-normal text-white/60"> · usually {s.usualMin} min</span>}</span>
+                <span className={`min-w-0 ${s.visitId === cur?.visitId ? "font-semibold text-white" : s.state === "COMPLETED" || s.state === "SKIPPED" ? "text-white/60" : "text-white/90"}`}><span className="tabular-nums">{n(i + 1)}.</span> {s.address}{s.isReturn && " (return visit)"}{s.usualMin != null && <span className="font-normal text-white/60"> · usually {s.usualMin} min</span>}</span>
                 {stateWord(s.state) && <span className={`inline-flex shrink-0 items-center gap-1 text-xs font-semibold ${s.state === "COMPLETED" ? "text-emerald-300" : s.state === "SKIPPED" ? "text-white/60" : "text-sky"}`}>{s.state === "COMPLETED" && <Check className="size-3.5" aria-hidden />}{stateWord(s.state)}</span>}
               </div>
               {/* Done storm stops can get one more trip. Crew pick whether it's billable; the office sets what that costs. */}

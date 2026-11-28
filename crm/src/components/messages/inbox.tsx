@@ -45,7 +45,7 @@ export function Inbox({ convos }: { convos: Convo[] }) {
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search names, numbers, texts" aria-label="Search conversations"
             className="min-h-11 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-base outline-none hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:min-h-10 sm:text-sm" />
         </label>
-        <div className="-mx-3 flex gap-1.5 overflow-x-auto px-3" role="group" aria-label="Show">{tab("all", "All")}{tab("unread", `Unread${unreadCount ? ` (${unreadCount})` : ""}`)}{tab("unknown", "Unknown numbers")}</div>
+        <div className="-mx-3 flex gap-1.5 overflow-x-auto px-3" role="group" aria-label="Show">{tab("all", "All")}{tab("unread", `Unread${unreadCount ? ` (${unreadCount.toLocaleString("en-CA")})` : ""}`)}{tab("unknown", "Unknown numbers")}</div>
       </div>
       <ul className="min-h-0 flex-1 divide-y divide-line-soft overflow-y-auto">
         {shown.map((c) => {

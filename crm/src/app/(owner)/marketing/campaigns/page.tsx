@@ -2,9 +2,8 @@ import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { Mail, MessageSquare } from "lucide-react";
 import { DetailHeader } from "@/components/detail-header";
-import { CampaignBadge } from "@/components/marketing/campaign-status";
+import { CampaignBadge, campaignWhen } from "@/components/marketing/campaign-status";
 import { Button, Card, Empty, Input, figure } from "@/components/ui";
-import { prettyDateTime } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { campaignNew } from "../campaign-actions";
 
@@ -12,7 +11,14 @@ export const metadata = { title: "Campaigns" };
 
 export default async function Campaigns() {
   await requireOwner();
-  const list = await db.campaign.findMany({ where: { businessId: await businessId(), automation: null }, include: { recipients: { select: { openedAt: true, clickedAt: true } } }, orderBy: { createdAt: "desc" } });
+  const bid = await businessId();
+  const [list, waiting] = await Promise.all([
+    db.campaign.findMany({ where: { businessId: bid, automation: null }, include: { recipients: { select: { openedAt: true, clickedAt: true } } }, orderBy: { createdAt: "desc" } }),
+    db.emailMessage.findMany({ where: { businessId: bid, status: "QUEUED", dedupeKey: { startsWith: "campaign:" } }, select: { dedupeKey: true } }),
+  ]);
+  // Outbox keys are campaign:<campaign>:<client> (see sendCampaign).
+  const queued = new Map<string, number>();
+  for (const m of waiting) { const id = m.dedupeKey!.split(":")[1]; queued.set(id, (queued.get(id) ?? 0) + 1); }
   const th = "px-3 py-2 text-xs font-medium text-ink-soft";
   return (
     <>
@@ -40,14 +46,14 @@ export default async function Campaigns() {
                   <th scope="col" className={th}>Type</th>
                   <th scope="col" className={th}>Status</th>
                   <th scope="col" className={th}>When</th>
-                  <th scope="col" className={`${th} text-right`}>Sent to</th>
+                  <th scope="col" className={`${th} text-right`}>Recipients</th>
                   <th scope="col" className={`${th} text-right`}>Opened</th>
                   <th scope="col" className={`${th} pr-5 text-right`}>Clicked</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line-soft">
                 {list.map((c) => {
-                  const n = c.recipients.length;
+                  const n = c.recipients.length, q = queued.get(c.id) ?? 0, email = c.channel === "EMAIL";
                   return (
                     <tr key={c.id} className="hover:bg-tint/60">
                       <td className="max-w-0 w-[40%] py-2.5 pl-5 pr-3">
@@ -55,11 +61,11 @@ export default async function Campaigns() {
                         <span className="block truncate text-xs text-ink-soft">{c.subject ?? c.smsBody ?? "No content yet"}</span>
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-ink-soft"><span className="inline-flex items-center gap-1.5">{c.channel === "EMAIL" ? <Mail className="size-4" aria-hidden /> : <MessageSquare className="size-4" aria-hidden />}{c.channel === "EMAIL" ? "Email" : "Text"}</span></td>
-                      <td className="px-3 py-2.5"><CampaignBadge status={c.status} /></td>
-                      <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-soft">{c.sentAt ? `Sent ${prettyDateTime(c.sentAt)}` : `Created ${prettyDateTime(c.createdAt)}`}</td>
+                      <td className="px-3 py-2.5"><CampaignBadge status={c.status} queued={q} /></td>
+                      <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-soft">{campaignWhen(c, q)}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{figure(n || "—")}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{n ? figure(c.recipients.filter((r) => r.openedAt).length) : "—"}</td>
-                      <td className="py-2.5 pl-3 pr-5 text-right tabular-nums">{n ? figure(c.recipients.filter((r) => r.clickedAt).length) : "—"}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{n && email ? figure(c.recipients.filter((r) => r.openedAt).length) : "—"}</td>
+                      <td className="py-2.5 pl-3 pr-5 text-right tabular-nums">{n && email ? figure(c.recipients.filter((r) => r.clickedAt).length) : "—"}</td>
                     </tr>
                   );
                 })}
@@ -68,16 +74,16 @@ export default async function Campaigns() {
           </div>
           <ul className="divide-y divide-line-soft md:hidden">
             {list.map((c) => {
-              const n = c.recipients.length;
+              const n = c.recipients.length, q = queued.get(c.id) ?? 0, email = c.channel === "EMAIL";
               return (
                 <li key={c.id}>
                   <Link href={`/marketing/campaigns/${c.id}`} className="block px-4 py-3 active:bg-tint">
-                    <span className="flex items-start justify-between gap-3"><span className="min-w-0 font-semibold">{c.name}</span><CampaignBadge status={c.status} /></span>
+                    <span className="flex items-start justify-between gap-3"><span className="min-w-0 font-semibold">{c.name}</span><CampaignBadge status={c.status} queued={q} /></span>
                     <span className="mt-0.5 block truncate text-sm text-ink-soft">{c.subject ?? c.smsBody ?? "No content yet"}</span>
-                    <span className="mt-1 flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-ink-soft">
+                    <span className="mt-1 flex flex-wrap items-center gap-x-1 text-xs tabular-nums text-ink-soft">
                       <span className="inline-flex items-center gap-1">{c.channel === "EMAIL" ? <Mail className="size-3.5" aria-hidden /> : <MessageSquare className="size-3.5" aria-hidden />}{c.channel === "EMAIL" ? "Email" : "Text"}</span>
-                      <span>· {c.sentAt ? `Sent ${prettyDateTime(c.sentAt)}` : `Created ${prettyDateTime(c.createdAt)}`}</span>
-                      {n > 0 && <span className="basis-full">{figure(n)} sent, {figure(c.recipients.filter((r) => r.openedAt).length)} opened, {figure(c.recipients.filter((r) => r.clickedAt).length)} clicked</span>}
+                      <span>· {campaignWhen(c, q)}</span>
+                      {n > 0 && <span className="basis-full">{figure(n)} recipient{n === 1 ? "" : "s"}{email && <>, {figure(c.recipients.filter((r) => r.openedAt).length)} opened, {figure(c.recipients.filter((r) => r.clickedAt).length)} clicked</>}</span>}
                     </span>
                   </Link>
                 </li>

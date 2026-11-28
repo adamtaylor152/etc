@@ -91,7 +91,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
   const returnCents = v.state === "COMPLETED" && v.snowEventId && !v.job.closedAt
     ? returnVisitPrice(v.job.kind === "SNOW_PLAN" ? v.job.pricePerPushCents ?? 3000 : v.job.lineItems.filter((l) => l.perVisit).reduce((a, l) => a + l.totalCents, 0), (await getSettings(db, v.businessId)).returnVisitPct) : null;
   const heroBtn = "flex min-h-12 items-center justify-center gap-2 rounded-lg text-base font-semibold focus-visible:outline-sky";
-  const big = "min-h-14! w-full text-base!";
+  const big = "min-h-14! max-sm:min-h-14! w-full text-base!";
   // One numbered step of the On my way / Arrived / Done sequence; a step already taken shows a tick instead of its number.
   const step = (n: number, passed: boolean) => (
     <span className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${passed ? "bg-emerald-50 text-emerald-700" : "bg-tint text-ink-soft"}`} aria-hidden>{passed ? <Check className="size-4" /> : n}</span>
@@ -149,7 +149,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
             <PhotoUploader endpoint="/api/uploads" fields={{ visitId: v.id, kind: "AFTER" }} label="After" geo />
           </div>
           {v.attachments.length > 0 && <div className="mt-3"><Gallery photos={v.attachments} back={here} /></div>}
-          {v.state === "COMPLETED" && !v.attachments.some((a) => a.kind === "AFTER") && <p className="mt-3 flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-950"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />No after photo yet. The client&apos;s &quot;all done&quot; email goes out 5 minutes after Done, so add one now.</p>}
+          {v.state === "COMPLETED" && !v.attachments.some((a) => a.kind === "AFTER") && <p className="mt-3 flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-950"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />No after photo yet. The client&apos;s “all done” email goes out 5 minutes after Done, so add one now.</p>}
         </Card>
 
         <Card title="Time">
@@ -222,6 +222,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
           </>
         ) : (
           <Card title={v.state === "COMPLETED" ? "Done" : v.state === "SKIPPED" ? "Skipped" : "Cancelled"}>
+            {v.state === "CANCELLED" && <p className="text-sm text-ink-soft">This visit is off the schedule.</p>}
             <Dl rows={[
               ["When", prettyDateTime(v.completedAt ?? v.skippedAt)],
               ["Depth", v.depthCm != null ? `${v.depthCm} cm` : null],
