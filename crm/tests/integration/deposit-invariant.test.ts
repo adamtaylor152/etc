@@ -411,15 +411,6 @@ describe("deposit rule: draft edits under load (fifth check)", () => {
     }
   }, 60_000);
 
-  it("editing a draft up and down many times doesn't leave a trail of small credit rows", async () => {
-    const s = await setup();
-    await db.clientCredit.create({ data: { businessId: s.bid, clientId: s.clientId, amountCents: 10000, reason: "Goodwill" } });
-    const draft = await createCustomInvoice(s.owner, { clientId: s.clientId, subject: "Work", lines: [{ name: "Work", quantity: 1, unitPriceCents: 4000 }] });
-    for (let i = 0; i < 12; i++) await edit(s, draft.id, i % 2 ? 1000 + i * 100 : 8000 - i * 100);
-    await consistent(s.clientId, draft.id, 10000);
-    expect(await db.clientCredit.count({ where: { clientId: s.clientId } })).toBeLessThanOrEqual(2); // what's on the draft, and the rest
-  }, 60_000);
-
   it("a referral reward split by a partial use keeps its referral on both parts", async () => {
     const s = await setup();
     const other = await db.client.findFirstOrThrow({ where: { businessId: s.bid, id: { not: s.clientId } } });
@@ -429,5 +420,74 @@ describe("deposit rule: draft edits under load (fifth check)", () => {
     const rows = await db.clientCredit.findMany({ where: { clientId: s.clientId } });
     expect(rows.map((r) => r.amountCents).sort((a, b) => a - b)).toEqual([1000, 1500]);
     expect(rows.every((r) => r.referralId === ref.id)).toBe(true);
+  }, 30_000);
+});
+
+describe("deposit rule: concurrency (sixth check)", () => {
+  const edit = async (s: S, invoiceId: string, cents: number) => {
+    const inv = await db.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { lineItems: true } });
+    const work = inv.lineItems.find((l) => l.totalCents > 0)!;
+    await updateDraftInvoice({ ...s.owner, id: s.owner.id }, invoiceId, { lines: [{ id: work.id, name: work.name, quantity: 1, unitPriceCents: cents }], discountCents: 0, paymentTerms: inv.paymentTerms, message: "" });
+  };
+  const total = async (clientId: string) => (await db.clientCredit.aggregate({ where: { clientId }, _sum: { amountCents: true } }))._sum.amountCents ?? 0;
+  /** Every credit line on a live invoice has its money behind it, and no more. */
+  const backed = async (clientId: string) => {
+    const lines = (await db.invoiceLineItem.findMany({ where: { invoice: { clientId, status: { not: "VOID" } }, totalCents: { lt: 0 } } })).reduce((n, l) => n - l.totalCents, 0);
+    const applied = (await db.clientCredit.aggregate({ where: { clientId, appliedToInvoiceId: { not: null } }, _sum: { amountCents: true } }))._sum.amountCents ?? 0;
+    expect(applied).toBe(lines);
+  };
+
+  it("an edit racing a new invoice for the same client never creates or destroys credit", async () => {
+    const s = await setup();
+    await db.clientCredit.create({ data: { businessId: s.bid, clientId: s.clientId, amountCents: 50000, reason: "Goodwill" } });
+    const draft = await createCustomInvoice(s.owner, { clientId: s.clientId, subject: "Work", lines: [{ name: "Work", quantity: 1, unitPriceCents: 4000 }] });
+    for (let i = 0; i < 8; i++) {
+      await Promise.allSettled([
+        edit(s, draft.id, i % 2 ? 2000 : 9000),
+        createCustomInvoice(s.owner, { clientId: s.clientId, subject: `Other ${i}`, lines: [{ name: "Other", quantity: 1, unitPriceCents: 500 }] }),
+      ]);
+      expect(await total(s.clientId)).toBe(50000);
+      await backed(s.clientId);
+    }
+  }, 120_000);
+
+  it("voiding a draft while it is edited doesn't deadlock", async () => {
+    const s = await setup();
+    await db.clientCredit.create({ data: { businessId: s.bid, clientId: s.clientId, amountCents: 10000, reason: "Goodwill" } });
+    for (let i = 0; i < 6; i++) {
+      const draft = await createCustomInvoice(s.owner, { clientId: s.clientId, subject: `Work ${i}`, lines: [{ name: "Work", quantity: 1, unitPriceCents: 4000 }] });
+      const out = await Promise.allSettled([voidInvoice(s.owner, draft.id, "test"), edit(s, draft.id, 6000)]);
+      for (const r of out) if (r.status === "rejected") expect(String(r.reason)).not.toMatch(/deadlock|P2034|write conflict/i);
+      expect(await total(s.clientId)).toBe(10000);
+      await backed(s.clientId);
+    }
+  }, 120_000);
+
+  it("refunding a deposit while the draft that carries it is edited doesn't deadlock", async () => {
+    for (let i = 0; i < 4; i++) {
+      const s = await setup();
+      const { deposit, job } = await bookedWithDeposit(s);
+      const pay = (await recordPayment({ id: null, businessId: s.bid }, { invoiceId: deposit.id, method: "ETRANSFER", amountCents: 50000, reference: "deposit" }))!;
+      const draft = await createCustomInvoice(s.owner, { clientId: s.clientId, jobId: job.id, subject: "Work", lines: [{ name: "Work", quantity: 1, unitPriceCents: 98000 }] });
+      const out = await Promise.allSettled([
+        refundPayment({ id: s.owner.id, businessId: s.bid }, { paymentId: pay.id, amountCents: 10000, expectRefundedCents: 0 }, async () => { throw new Error("no Stripe for e-Transfer"); }),
+        edit(s, draft.id, 97000),
+      ]);
+      for (const r of out) if (r.status === "rejected") expect(String(r.reason)).not.toMatch(/deadlock|P2034|write conflict/i);
+      await markSent(s.owner, draft.id); // the ledger counts what is asked for on sent invoices
+      await ledger(s.clientId);
+    }
+  }, 120_000);
+
+  it("voiding one invoice that used part of a referral reward leaves the referral 'used' while another still uses the rest", async () => {
+    const s = await setup();
+    const other = await db.client.findFirstOrThrow({ where: { businessId: s.bid, id: { not: s.clientId } } });
+    const ref = await db.referral.create({ data: { businessId: s.bid, referrerId: s.clientId, refereeId: `${other.id}-${tag()}`, status: "QUALIFIED", rewardCents: 2500 } });
+    await db.clientCredit.create({ data: { businessId: s.bid, clientId: s.clientId, amountCents: 2500, reason: "Referral reward", referralId: ref.id } });
+    const a = await createCustomInvoice(s.owner, { clientId: s.clientId, subject: "A", lines: [{ name: "A", quantity: 1, unitPriceCents: 1000 }] });
+    await createCustomInvoice(s.owner, { clientId: s.clientId, subject: "B", lines: [{ name: "B", quantity: 1, unitPriceCents: 1500 }] });
+    expect((await db.referral.findUniqueOrThrow({ where: { id: ref.id } })).status).toBe("REWARDED");
+    await voidInvoice(s.owner, a.id, "test");
+    expect((await db.referral.findUniqueOrThrow({ where: { id: ref.id } })).status).toBe("REWARDED");
   }, 30_000);
 });

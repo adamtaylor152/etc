@@ -46,6 +46,10 @@ async function depositPlan(tx: Tx, jobIds: string[], lines: { jobId?: string | n
 
 const taken = () => new TransitionError("A deposit or credit was just used on another invoice. Refresh and try again.");
 
+/** Referrals (of `ids`) with some of their credit still used on an invoice. */
+const stillUsed = async (tx: Tx, ids: string[]) =>
+  (await tx.clientCredit.findMany({ where: { referralId: { in: ids }, appliedToInvoiceId: { not: null } }, select: { referralId: true } })).map((c) => c.referralId!);
+
 /** The client's open account credits (referral rewards, overpayments, goodwill, a deposit's rest) that come off `owing`, oldest first. */
 async function pickCredits(tx: Tx, clientId: string, owing: number) {
   const open = await tx.clientCredit.findMany({ where: { clientId, appliedToInvoiceId: null }, orderBy: { createdAt: "asc" } });
@@ -468,6 +472,7 @@ export async function deletePayment(user: Actor, paymentId: string) {
 /** Void: charges go back to unbilled so they can be invoiced again. */
 export async function voidInvoice(user: Actor, invoiceId: string, reason: string) {
   await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${invoiceId} FOR UPDATE`; // same lock order as an edit or a payment
     const inv = await tx.invoice.findFirstOrThrow({ where: { id: invoiceId, businessId: user.businessId }, include: { payments: true } });
     if (inv.payments.some((p) => p.refundedCents < p.amountCents)) throw new TransitionError("Remove or refund its payments first"); // fully refunded payments hold no money
     await tx.visitCharge.updateMany({ where: { invoiceLineItem: { invoiceId } }, data: { invoiceLineItemId: null } });
@@ -483,7 +488,7 @@ export async function voidInvoice(user: Actor, invoiceId: string, reason: string
     const credits = await tx.clientCredit.findMany({ where: { appliedToInvoiceId: invoiceId } });
     await tx.clientCredit.updateMany({ where: { appliedToInvoiceId: invoiceId }, data: { appliedToInvoiceId: null } });
     const refIds = credits.flatMap((c) => (c.referralId ? [c.referralId] : []));
-    if (refIds.length) await tx.referral.updateMany({ where: { id: { in: refIds }, status: "REWARDED" }, data: { status: "QUALIFIED" } });
+    if (refIds.length) await tx.referral.updateMany({ where: { id: { in: refIds }, status: "REWARDED", NOT: { id: { in: await stillUsed(tx, refIds) } } }, data: { status: "QUALIFIED" } });
     await tx.invoice.update({ where: { id: invoiceId }, data: { status: "VOID", voidedAt: new Date(), voidReason: reason || null } });
     await logActivity(tx, { businessId: user.businessId, type: "invoice.voided", entityType: "Invoice", entityId: invoiceId, actorType: "USER", actorUserId: user.id ?? undefined, clientId: inv.clientId });
   });
@@ -518,17 +523,10 @@ export async function updateDraftInvoice(user: Actor & { id: string }, invoiceId
     const usedHere = accountLines.length ? await tx.clientCredit.findMany({ where: { appliedToInvoiceId: inv.id } }) : [];
     if (accountLines.length && usedHere.reduce((n, c) => n + c.amountCents, 0) === -accountLines.reduce((n, l) => n + l.totalCents, 0)) {
       await tx.clientCredit.updateMany({ where: { appliedToInvoiceId: inv.id }, data: { appliedToInvoiceId: null } });
-      const key = (c: { reason: string; paymentId: string | null; referralId: string | null }) => `${c.reason}|${c.paymentId ?? ""}|${c.referralId ?? ""}`;
-      const keys = new Set(usedHere.map(key));
-      const open = (await tx.clientCredit.findMany({ where: { clientId: inv.clientId, appliedToInvoiceId: null }, orderBy: { createdAt: "asc" } })).filter((c) => keys.has(key(c)));
-      for (const k of keys) {
-        const [keep, ...rest] = open.filter((c) => key(c) === k);
-        if (!rest.length) continue;
-        await tx.clientCredit.update({ where: { id: keep.id }, data: { amountCents: keep.amountCents + rest.reduce((n, c) => n + c.amountCents, 0) } });
-        await tx.clientCredit.deleteMany({ where: { id: { in: rest.map((c) => c.id) } } });
-      }
+      // ponytail: released rows are not merged back into one, so repeated edits leave several small rows of the same
+      // credit. Totals are always right; merging safely would need the client's open rows locked.
       const refIds = usedHere.flatMap((c) => (c.referralId ? [c.referralId] : []));
-      if (refIds.length) await tx.referral.updateMany({ where: { id: { in: refIds }, status: "REWARDED" }, data: { status: "QUALIFIED" } });
+      if (refIds.length) await tx.referral.updateMany({ where: { id: { in: refIds }, status: "REWARDED", NOT: { id: { in: await stillUsed(tx, refIds) } } }, data: { status: "QUALIFIED" } });
       await tx.invoiceLineItem.deleteMany({ where: { id: { in: accountLines.map((l) => l.id) } } });
       credits = credits.filter(depositLine);
     }
@@ -625,6 +623,7 @@ export const DEPOSIT_SPENT = "Part of this deposit was already used as credit on
 export async function takeBackDeposit(tx: Tx, invoiceId: string, cents: number, apply: boolean, refund = false) {
   const dep = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
   if (dep.kind !== "DEPOSIT" || !dep.appliedToInvoiceId || cents <= 0) return 0;
+  await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${dep.appliedToInvoiceId} FOR UPDATE`; // invoice row before credit rows, as an edit does
   const target = await tx.invoice.findUniqueOrThrow({ where: { id: dep.appliedToInvoiceId } });
   const used = await tx.invoiceLineItem.findFirst({ where: { invoiceId: target.id, name: `Less deposit (invoice #${dep.number})` } });
   const line = target.status === "VOID" ? null : used;
