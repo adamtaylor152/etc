@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { requireOwner } from "@/server/auth";
-import { toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
 import { deleteQuoteTemplate, renameQuoteTemplate } from "@/server/ops/quotes";
 import * as routes from "@/server/ops/routes";
@@ -28,14 +27,9 @@ export async function saveBusiness(f: FormData) {
 
 export async function saveTax(f: FormData) {
   const user = await requireOwner();
-  await db.business.update({
-    where: { id: user.businessId },
-    data: {
-      taxRegistered: f.get("taxRegistered") === "on", taxNumber: opt(s(f, "taxNumber")),
-      taxRateBps: Math.round(z.coerce.number().min(0).max(30).parse(s(f, "taxRate") || "5") * 100),
-      pricesIncludeTax: f.get("pricesIncludeTax") === "on",
-      defaultPaymentTerms: z.enum(["DUE_ON_RECEIPT", "NET_7", "NET_15", "NET_30"]).parse(s(f, "terms")),
-    },
+  await settingsOps.saveTax(user, {
+    taxRegistered: f.get("taxRegistered") === "on", taxNumber: opt(s(f, "taxNumber")), taxRatePct: z.coerce.number().parse(s(f, "taxRate") || "5"),
+    pricesIncludeTax: f.get("pricesIncludeTax") === "on", terms: z.enum(settingsOps.TERMS).parse(s(f, "terms")),
   });
   revalidatePath("/", "layout");
   redirect("/settings?saved=tax");
@@ -109,14 +103,12 @@ export async function saveSchedule(f: FormData) {
 
 export async function saveSeason(f: FormData) {
   const user = await requireOwner();
-  const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-  const data = {
-    name: z.string().min(1).max(60).parse(s(f, "name")), startsOn: toDbDate(date.parse(s(f, "startsOn"))), endsOn: toDbDate(date.parse(s(f, "endsOn"))),
-    defaultTriggerCm: z.coerce.number().int().min(0).max(50).parse(s(f, "defaultTriggerCm")),
-  };
-  const id = s(f, "id");
-  if (id) await db.season.updateMany({ where: { id, businessId: user.businessId }, data });
-  else await db.season.create({ data: { ...data, businessId: user.businessId } });
+  try {
+    await settingsOps.saveSeason(user, { id: opt(s(f, "id")), name: s(f, "name"), startsOn: s(f, "startsOn"), endsOn: s(f, "endsOn"), defaultTriggerCm: z.coerce.number().parse(s(f, "defaultTriggerCm")) });
+  } catch (e) {
+    if (e instanceof TransitionError) redirect(`/settings?error=${encodeURIComponent(e.message)}`);
+    throw e;
+  }
   revalidatePath("/", "layout");
   redirect("/settings?saved=season");
 }
