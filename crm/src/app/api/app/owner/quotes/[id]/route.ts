@@ -1,12 +1,13 @@
 // The phone app's quote screen (owners): GET options, lines, totals and the discount as entered. POST: send it (email or
 // text), edit it while it's a draft or the client asked for changes (one option, or 2-4 named options; a quote that has
-// options must be saved with them), mark it approved (the client said yes in person), convert it to a job, archive or reopen it.
+// options must be saved with them), mark it approved (the client said yes in person), convert it to a job, archive or reopen it,
+// or save it as a template.
 import { z } from "zod";
 import { currentOwner } from "@/server/auth";
 import { db } from "@/server/db";
 import { appQuoteLines, appQuoteView, assertKeepsOptions, DiscountIn, QuoteLine2, QuoteOptionsIn } from "@/server/ops/app-quotes2";
 import { appCanEditQuote } from "@/server/ops/app-sales";
-import { archiveQuote, convertQuote, markQuoteApproved, reopenQuote, sendQuote, updateQuote } from "@/server/ops/quotes";
+import { archiveQuote, convertQuote, markQuoteApproved, reopenQuote, saveQuoteTemplate, sendQuote, updateQuote } from "@/server/ops/quotes";
 import { TransitionError } from "@/server/status/visit";
 
 export async function GET(_req: Request, ctx: RouteContext<"/api/app/owner/quotes/[id]">) {
@@ -28,6 +29,7 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("convert"), date: z.iso.date().nullable(), billingType: z.enum(["PER_VISIT", "FIXED_PRICE"]) }),
   z.object({ action: z.literal("archive") }),
   z.object({ action: z.literal("reopen") }),
+  z.object({ action: z.literal("saveTemplate"), name: z.string().trim().min(1).max(80) }),
 ]);
 
 export async function POST(req: Request, ctx: RouteContext<"/api/app/owner/quotes/[id]">) {
@@ -52,6 +54,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/app/owner/quote
     } else if (a.action === "markApproved") await markQuoteApproved(user, id);
     else if (a.action === "convert") jobId = (await convertQuote(user, id, { date: a.date, billingType: a.billingType })).id;
     else if (a.action === "archive") await archiveQuote(user, id);
+    else if (a.action === "saveTemplate") await saveQuoteTemplate(user, id, a.name);
     else await reopenQuote(user, id);
   } catch (e) {
     if (e instanceof TransitionError) return Response.json({ error: e.message }, { status: 409 });

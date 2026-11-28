@@ -58,7 +58,7 @@ export const EMAIL_META = {
   "review.request": { group: "Other", label: "Review request", trigger: "After a client's first job of the season (if the automation is on).", vars: [], closing: true },
 } satisfies Partial<Record<TemplateName, EmailMeta>>;
 export type EmailKey = keyof typeof EMAIL_META;
-export const emailMeta = (k: string): EmailMeta | undefined => (EMAIL_META as Record<string, EmailMeta>)[k];
+export const emailMeta = (k: string): EmailMeta | undefined => (Object.hasOwn(EMAIL_META, k) ? (EMAIL_META as Record<string, EmailMeta>)[k] : undefined);
 
 // ---------- texts ----------
 /** A part a text must keep. If the owner's wording drops it, `add` goes back on the end. */
@@ -92,7 +92,7 @@ export const SMS_META = {
     text: "Thanks for sending a neighbour our way, {{first_name}}! {{amount}} off your next etc. invoice. - etc." },
 } satisfies Record<string, SmsMeta>;
 export type SmsKey = keyof typeof SMS_META;
-export const smsMeta = (k: string): SmsMeta | undefined => (SMS_META as Record<string, SmsMeta>)[k];
+export const smsMeta = (k: string): SmsMeta | undefined => (Object.hasOwn(SMS_META, k) ? (SMS_META as Record<string, SmsMeta>)[k] : undefined);
 
 /** The owner's wording with any required part it left out put back on the end. `added` says which, for the editor. */
 export function withRequired(body: string, key: SmsKey) {

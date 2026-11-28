@@ -2,15 +2,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import type { Prisma } from "@/generated/prisma/client";
 import { requireOwner } from "@/server/auth";
-import { db } from "@/server/db";
 import { deleteQuoteTemplate, renameQuoteTemplate } from "@/server/ops/quotes";
 import * as routes from "@/server/ops/routes";
 import * as settingsOps from "@/server/ops/settings";
-import { SETTING_DAYS, SETTING_LABELS, SettingsSchema } from "@/server/settings";
+import { SETTING_DAYS, SETTING_LABELS } from "@/server/settings";
 import { TransitionError } from "@/server/status/visit";
-import { tiersFromRows } from "@/server/snow/tiers";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const opt = (v: string) => v || null;
@@ -57,9 +54,9 @@ export async function saveAutomations(f: FormData) {
 /** Route settings that aren't on/off switches (Settings › Route). */
 export async function saveRouteSettings(f: FormData) {
   const user = await requireOwner();
-  const biz = await db.business.findUniqueOrThrow({ where: { id: user.businessId } });
-  const next = SettingsSchema.parse({ ...(biz.settings as object), serviceMinutes: s(f, "serviceMinutes") || undefined });
-  await db.business.update({ where: { id: biz.id }, data: { settings: next as Prisma.InputJsonValue } });
+  let error = "";
+  try { await settingsOps.patchSettings(user, { serviceMinutes: s(f, "serviceMinutes") || undefined }); } catch (e) { if (!(e instanceof TransitionError)) throw e; error = e.message; }
+  if (error) redirect(`/settings/route?error=${encodeURIComponent(error)}`);
   revalidatePath("/", "layout");
   redirect("/settings/route?saved=1");
 }
@@ -67,15 +64,11 @@ export async function saveRouteSettings(f: FormData) {
 /** Snow pricing (the Snow page): the depth tiers a new plan starts from, and what a billable return visit costs. */
 export async function saveSnowPricing(f: FormData) {
   const user = await requireOwner();
-  const biz = await db.business.findUniqueOrThrow({ where: { id: user.businessId } });
-  let next;
+  let error = "";
   try {
-    next = SettingsSchema.parse({ ...(biz.settings as object), depthTiers: tiersFromRows(f.getAll("tierCm").map(String), f.getAll("tierAdd").map(String)), returnVisitPct: s(f, "returnVisitPct") || undefined });
-  } catch (e) {
-    if (!(e instanceof TransitionError || e instanceof z.ZodError)) throw e;
-    redirect(`/snow?error=${encodeURIComponent(e instanceof TransitionError ? e.message : "The return visit share is a whole number from 0 to 200")}`);
-  }
-  await db.business.update({ where: { id: biz.id }, data: { settings: next as Prisma.InputJsonValue } });
+    await settingsOps.saveSnowPricing(user, { cms: f.getAll("tierCm").map(String), adds: f.getAll("tierAdd").map(String), returnVisitPct: s(f, "returnVisitPct") });
+  } catch (e) { if (!(e instanceof TransitionError)) throw e; error = e.message; }
+  if (error) redirect(`/snow?error=${encodeURIComponent(error)}`);
   revalidatePath("/", "layout");
   redirect("/snow?saved=pricing");
 }
@@ -91,12 +84,12 @@ export async function saveCommunityOrder(f: FormData) {
 /** Reminder timing and the arrival windows (label + start + end, up to 6; blank rows are dropped). */
 export async function saveSchedule(f: FormData) {
   const user = await requireOwner();
-  const biz = await db.business.findUniqueOrThrow({ where: { id: user.businessId } });
   const labels = f.getAll("winLabel").map(String), froms = f.getAll("winFrom").map(String), tos = f.getAll("winTo").map(String), keys = f.getAll("winKey").map(String);
-  const arrivalWindows = labels.map((label, i) => ({ key: keys[i] || `w${i}-${label.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 12)}`, label: label.trim(), from: froms[i], to: tos[i] })).filter((w) => w.label);
-  const next = SettingsSchema.safeParse({ ...(biz.settings as object), reminderDaysBefore: s(f, "reminderDaysBefore"), reminderHour: s(f, "reminderHour"), arrivalWindows });
-  if (!next.success) redirect(`/settings?error=${encodeURIComponent(next.error.issues[0].message)}#schedule`);
-  await db.business.update({ where: { id: biz.id }, data: { settings: next.data as Prisma.InputJsonValue } });
+  let error = "";
+  try {
+    await settingsOps.saveSchedule(user, { reminderDaysBefore: s(f, "reminderDaysBefore"), reminderHour: s(f, "reminderHour"), windows: labels.map((label, i) => ({ key: keys[i], label, from: froms[i], to: tos[i] })) });
+  } catch (e) { if (!(e instanceof TransitionError)) throw e; error = e.message; }
+  if (error) redirect(`/settings?error=${encodeURIComponent(error)}#schedule`);
   revalidatePath("/", "layout");
   redirect("/settings?saved=schedule#schedule");
 }

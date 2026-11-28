@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { currentOwner } from "@/server/auth";
 import { campaignDetail } from "@/server/ops/app-admin";
-import { appCampaignDraft, appSaveCampaign, appSendCampaign, appTestCampaign, CampaignFields } from "@/server/ops/app-campaigns";
+import { appCampaignDraft, appPreviewCampaign, appSaveCampaign, appSendCampaign, appTestCampaign, CampaignFields } from "@/server/ops/app-campaigns";
 import { cancelCampaign } from "@/server/ops/campaigns";
 import { TransitionError } from "@/server/status/visit";
 
@@ -19,6 +19,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/app/owner/campa
 const Body = z.discriminatedUnion("action", [
   CampaignFields.extend({ action: z.literal("save") }),
   z.object({ action: z.literal("test") }),
+  z.object({ action: z.literal("preview") }),
   z.object({ action: z.literal("send"), at: z.iso.datetime({ offset: true }).nullish(), expected: z.number().int().min(0).optional() }),
   z.object({ action: z.literal("cancel") }),
 ]);
@@ -33,6 +34,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/app/owner/campa
   let result: { queued?: number; days?: number; cancelled?: number } = {};
   try {
     if (a.action === "save") await appSaveCampaign(user, id, a);
+    else if (a.action === "preview") return Response.json(await appPreviewCampaign(user, id));
     else if (a.action === "test") result = await appTestCampaign(user, id);
     else if (a.action === "send") result = await appSendCampaign(user, id, { at: a.at ? new Date(a.at) : null, expected: a.expected });
     else result = { cancelled: await cancelCampaign(user, id) };

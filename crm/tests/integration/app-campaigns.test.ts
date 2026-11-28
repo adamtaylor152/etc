@@ -123,7 +123,7 @@ describe("app campaigns", () => {
     expect(Math.abs(m.nextAttemptAt.getTime() - nextTextWindow(new Date(before)).getTime())).toBeLessThan(60_000);
   }, 30_000);
 
-  it("keeps a web-made email's headings and buttons: its body is edited on the web", async () => {
+  it("keeps a web-made email's headings and buttons: edited block by block", async () => {
     expect(bodyOf(starterBlocks())).toBeNull();
     const c = await createCampaign(owner.current!, { name: `Web ${t}`, channel: "EMAIL" });
     const g = await (await one.GET(new Request("http://test/api"), ctx(c.id))).json();
@@ -131,6 +131,13 @@ describe("app campaigns", () => {
     expect((await act(c.id, { action: "save", body: "Flattened" })).status).toBe(409);
     expect((await act(c.id, { action: "save", subject: "Fine", audience })).status).toBe(200);
     expect(await db.campaign.findUniqueOrThrow({ where: { id: c.id } })).toMatchObject({ subject: "Fine", blocks: starterBlocks() });
+    // The app's block editor saves the whole list, headings and buttons included; a block type it doesn't know is refused.
+    const blocks = [{ type: "heading", text: "Spring", url: "" }, { type: "button", text: "Book", url: "https://example.test" }];
+    expect((await act(c.id, { action: "save", blocks })).status).toBe(200);
+    expect(await (await one.GET(new Request("http://test/api"), ctx(c.id))).json()).toMatchObject({ blocks });
+    const p = await (await act(c.id, { action: "preview" })).json();
+    expect(p.html).toContain("https://example.test");
+    expect((await act(c.id, { action: "save", blocks: [{ type: "script", text: "x", url: "" }] })).status).toBe(400);
     expect((await one.GET(new Request("http://test/api"), ctx("nope"))).status).toBe(404);
   }, 30_000);
 });

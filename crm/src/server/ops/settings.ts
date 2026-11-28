@@ -1,10 +1,12 @@
 // Business-wide settings writes, shared by the web's Settings page (settings/actions.ts) and the phone app
-// (/api/app/owner/settings): the business details, the automation switches, tax and terms, and snow seasons.
+// (/api/app/owner/settings): the business details, the automation switches, tax and terms, snow seasons,
+// reminder timing and arrival windows, the time at a stop, and quick replies.
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { toDbDate } from "../dates";
 import { db } from "../db";
-import { SETTING_DAYS, SETTING_LABELS, SettingsSchema, type ToggleKey } from "../settings";
+import { SETTING_DAYS, SETTING_LABELS, SettingsSchema, type Settings, type ToggleKey } from "../settings";
+import { tiersFromRows } from "../snow/tiers";
 import { TransitionError } from "../status/visit";
 
 type Owner = { businessId: string };
@@ -34,12 +36,13 @@ export async function saveAutomations(user: Owner, input: {
   toggles: Partial<Record<ToggleKey, boolean>>; days?: Partial<Record<(typeof SETTING_DAYS)[keyof typeof SETTING_DAYS], string>>;
   lateFee?: { lateFeeCents: number; lateFeeBps: number }; autoPayGraceDays?: number;
 }) {
-  const biz = await db.business.findUniqueOrThrow({ where: { id: user.businessId } });
   const toggles = Object.fromEntries(Object.entries(input.toggles).filter(([k, v]) => k in SETTING_LABELS && typeof v === "boolean"));
-  const parsed = SettingsSchema.safeParse({ ...(biz.settings as object), ...toggles, ...input.days, ...input.lateFee, ...(input.autoPayGraceDays !== undefined ? { autoPayGraceDays: input.autoPayGraceDays } : {}) });
-  if (!parsed.success) throw new TransitionError("Days must be a whole number from 1 to 60, and the late fee no more than $1,000 plus 25%");
-  await db.business.update({ where: { id: biz.id }, data: { settings: parsed.data as Prisma.InputJsonValue } });
-  return parsed.data;
+  try {
+    return await patchSettings(user, { ...toggles, ...input.days, ...input.lateFee, ...(input.autoPayGraceDays !== undefined ? { autoPayGraceDays: input.autoPayGraceDays } : {}) });
+  } catch (e) {
+    if (e instanceof TransitionError) throw new TransitionError("Days must be a whole number from 1 to 60, and the late fee no more than $1,000 plus 25%");
+    throw e;
+  }
 }
 
 export const TERMS = ["DUE_ON_RECEIPT", "NET_7", "NET_15", "NET_30"] as const;
@@ -67,3 +70,42 @@ export async function saveSeason(user: Owner, s: z.infer<typeof SeasonInput>) {
   if (d.id) await db.season.updateMany({ where: { id: d.id, businessId: user.businessId }, data });
   else await db.season.create({ data: { ...data, businessId: user.businessId } });
 }
+
+/**
+ * Merge a patch into the settings JSON; the first thing wrong with it comes back in plain words. The business row is
+ * locked from the read to the write, so two saves at once each keep the other's change.
+ */
+export async function patchSettings(user: Owner, patch: Partial<Record<keyof Settings, unknown>>) {
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Business" WHERE id = ${user.businessId} FOR NO KEY UPDATE`;
+    const biz = await tx.business.findUniqueOrThrow({ where: { id: user.businessId } });
+    const next = SettingsSchema.safeParse({ ...(biz.settings as object), ...patch });
+    if (!next.success) throw new TransitionError(next.error.issues[0].message);
+    await tx.business.update({ where: { id: biz.id }, data: { settings: next.data as Prisma.InputJsonValue } });
+    return next.data;
+  });
+}
+
+/** Reminder timing and the arrival windows. A window with no name is dropped; a new one (no key) gets a key. */
+export async function saveSchedule(user: Owner, d: { reminderDaysBefore: string | number; reminderHour: string | number; windows: { key?: string; label: string; from: string; to: string }[] }) {
+  const arrivalWindows = d.windows
+    .map((w, i) => ({ key: w.key || `w${i}-${w.label.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 12)}`, label: w.label.trim(), from: w.from, to: w.to }))
+    .filter((w) => w.label);
+  await patchSettings(user, { reminderDaysBefore: d.reminderDaysBefore, reminderHour: d.reminderHour, arrivalWindows });
+}
+
+/** None left = back to the built-in four. */
+export const saveQuickReplies = (user: Owner, replies: string[]) => {
+  const quickReplies = replies.map((r) => r.trim()).filter(Boolean);
+  return patchSettings(user, { quickReplies: quickReplies.length ? quickReplies : undefined });
+};
+
+/** Snow pricing: the depth tiers a new plan starts from (blank rows dropped), and what a billable return visit costs. */
+export async function saveSnowPricing(user: Owner, d: { cms: string[]; adds: string[]; returnVisitPct: string | number | undefined }) {
+  const pct = z.coerce.number().int().min(0).max(200).safeParse(d.returnVisitPct === "" ? undefined : d.returnVisitPct);
+  if (d.returnVisitPct !== undefined && d.returnVisitPct !== "" && !pct.success) throw new TransitionError("The return visit share is a whole number from 0 to 200");
+  await patchSettings(user, { depthTiers: tiersFromRows(d.cms, d.adds), returnVisitPct: pct.success ? pct.data : undefined });
+}
+
+/** Their own brand colour; etc. blue or null = no colour of their own. A colour too light to read is refused. */
+export const saveBrandColor = (user: Owner, color: string | null) => patchSettings(user, { brandColor: color?.trim().toLowerCase().replace("#1d6fd8", "") || null });
