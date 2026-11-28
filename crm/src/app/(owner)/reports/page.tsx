@@ -108,7 +108,7 @@ export default async function Reports({ searchParams }: PageProps<"/reports">) {
         <Stat label="Storms this season" value={String(storms.length)} sub={season?.name ?? "no season running"} />
       </div>
 
-      <Card title="Detailed reports" className="no-print mb-5">
+      <Card title="Detailed reports" className="no-print mb-5" actions={<Link href="/reports/accountant" className="inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-blue hover:text-blue-deep max-sm:min-h-11">Accountant export<ChevronRight className="size-4" strokeWidth={1.75} aria-hidden /></Link>}>
         <nav aria-label="Detailed reports" className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
           {index.map(([name, keys]) => (
             <div key={name}>

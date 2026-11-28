@@ -240,10 +240,16 @@ export const REPORTS: Record<string, Report> = {
   invoices: {
     title: "Invoices", sub: "Invoices issued in the period.", ranged: true,
     async run(businessId, r) {
-      const invs = await db.invoice.findMany({ where: { businessId, issuedOn: dates(r) }, include: { client: true }, orderBy: { number: "asc" } });
+      const [biz, invs] = await Promise.all([
+        db.business.findUniqueOrThrow({ where: { id: businessId }, select: { taxName: true } }),
+        db.invoice.findMany({ where: { businessId, issuedOn: dates(r) }, include: { client: true }, orderBy: { number: "asc" } }),
+      ]);
+      // Tax counts only where the GST report counts it (a void or draft invoice owes none), so the two columns agree.
+      const taxed = (i: (typeof invs)[number]) => i.status === "AWAITING_PAYMENT" || i.status === "PAID" || i.status === "BAD_DEBT";
       return {
-        columns: [["Invoice", "text"], ["Issued", "text"], ["Due", "text"], ["Client", "text"], ["Subject", "text"], ["Status", "text"], ["Total", "money"], ["Paid", "money"], ["Balance", "money"]],
-        rows: invs.map((i) => [`#${i.number}`, dateOnly(i.issuedOn) ?? "", dateOnly(i.dueOn) ?? "", clientName(i.client), i.subject ?? "", i.status, i.totalCents, i.amountPaidCents, i.status === "VOID" ? 0 : i.totalCents - i.amountPaidCents]),
+        columns: [["Invoice", "text"], ["Issued", "text"], ["Due", "text"], ["Client", "text"], ["Subject", "text"], ["Status", "text"], ["Before tax", "money"], [biz.taxName, "money"], ["Total", "money"], ["Paid", "money"], ["Balance", "money"]],
+        rows: invs.map((i) => [`#${i.number}`, dateOnly(i.issuedOn) ?? "", dateOnly(i.dueOn) ?? "", clientName(i.client), i.subject ?? "", i.status, i.totalCents - i.taxCents, taxed(i) ? i.taxCents : 0, i.totalCents, i.amountPaidCents, i.status === "VOID" ? 0 : i.totalCents - i.amountPaidCents]),
+        note: `Void invoices show no ${biz.taxName} or balance.`,
       };
     },
   },
