@@ -1,10 +1,11 @@
 "use client";
 // New/Edit client, laid out like Jobber's: primary contact, phones (label + receives texts), emails, lead source,
-// tags, communication preferences, additional contacts, and (new clients) a property address.
+// tags, the owner's custom fields, communication preferences, additional contacts, and (new clients) a property address.
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { AddressField } from "./address-field";
+import { CustomFieldInputs, type FieldInput } from "./custom-field-inputs";
 import { Button, Card, Field, Notice, inputCls } from "./ui";
 
 type Phone = { number: string; label: string; sms: boolean };
@@ -34,8 +35,8 @@ const Toggle = ({ checked, onChange, label, hint }: { checked: boolean; onChange
 const Hint = ({ children }: { children: React.ReactNode }) => <p className="-mt-2 mb-3 text-xs text-ink-soft">{children}</p>;
 const blankContact: Contact = { role: "", firstName: "", lastName: "", phone: "", email: "", isBilling: false, receivesTexts: false };
 
-export function ClientForm({ action, id, initial = emptyClient, isNew, mapsKey, communities, leadSources, phoneLabels, titles, error }: {
-  action: (f: FormData) => Promise<void>; id?: string; initial?: ClientFormValues; isNew: boolean; mapsKey?: string;
+export function ClientForm({ action, id, initial = emptyClient, isNew, mapsKey, communities, leadSources, phoneLabels, titles, error, fields = [] }: {
+  action: (f: FormData) => Promise<void>; id?: string; initial?: ClientFormValues; isNew: boolean; mapsKey?: string; fields?: FieldInput[];
   communities: { code: string; name: string }[]; leadSources: string[]; phoneLabels: string[]; titles: string[]; error?: string;
 }) {
   const [v, setV] = useState(initial);
@@ -51,8 +52,9 @@ export function ClientForm({ action, id, initial = emptyClient, isNew, mapsKey, 
       formatted: String(f.get("p_formatted")), lat: num("p_lat"), lng: num("p_lng"), placeId: f.get("p_placeId") || null, postalCode: f.get("p_postalCode") || null,
       communityCode: f.get("p_communityCode") || null, accessNotes: f.get("p_accessNotes") || null, gateCode: f.get("p_gateCode") || null,
     } : undefined;
+    const customFields = Object.fromEntries([...f.entries()].filter(([k]) => k.startsWith("cf_")).map(([k, x]) => [k.slice(3), String(x)]));
     payload.current!.value = JSON.stringify({
-      ...v, tags: v.tags.split(",").map((t) => t.trim()).filter(Boolean),
+      ...v, customFields, tags: v.tags.split(",").map((t) => t.trim()).filter(Boolean),
       contacts: v.contacts.map((c) => ({ ...c, role: c.role || undefined, phone: c.phone || undefined, email: c.email || undefined })),
       title: v.title || undefined, companyName: v.companyName || undefined, leadSource: v.leadSource || undefined, notes: v.notes || undefined, property,
     });
@@ -104,6 +106,7 @@ export function ClientForm({ action, id, initial = emptyClient, isNew, mapsKey, 
               <Field label="Tags" hint="Separate tags with commas"><input value={v.tags} onChange={(e) => set("tags", e.target.value)} placeholder="senior, corner lot" className={inputCls} /></Field>
             </div>
             <div className="mt-3"><Field label="Client notes"><textarea rows={3} value={v.notes} onChange={(e) => set("notes", e.target.value)} placeholder="Things to know about this client" className={inputCls} /></Field></div>
+            {fields.length > 0 && <div className="mt-3"><CustomFieldInputs fields={fields} /></div>}
             <div className={`mt-4 rounded-lg border px-3 ${v.doNotService ? "border-red-200 bg-red-50" : "border-line-soft bg-tint/60"}`}>
               <Toggle checked={v.doNotService} onChange={(x) => set("doNotService", x)} label="Do not service" hint="Shows a red warning on this client and their requests. Say why in the notes." />
             </div>
