@@ -31,27 +31,12 @@ export function NotesCard({ notes, target, path, title = "Internal notes", isCli
       {notes.length ? (
         <ol className="mt-4 space-y-1 border-t border-line-soft pt-2">
           {notes.map((n) => (
-            <li key={n.id} className={`-mx-2 rounded-lg px-2 py-2.5 text-sm ${n.pinned ? "bg-amber-50" : ""}`}>
+            <li key={n.id} className={`-mx-2 rounded-lg px-2 py-2.5 text-sm max-sm:pb-0 ${n.pinned ? "bg-amber-50" : ""}`}>
               <div className="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-ink-soft">
                 {n.pinned && <span className="inline-flex items-center gap-1 font-semibold text-amber-900"><Pin className="size-3.5" aria-hidden />Pinned</span>}
                 <span className="tabular-nums">{prettyDateTime(n.createdAt)}{n.editedAt && " · edited"}{!own(n) && " · from client"}</span>
-                <span className="ml-auto flex gap-3">
-                  {isClient && own(n) && (
-                    <form action={notePin}><input type="hidden" name="id" value={n.id} /><input type="hidden" name="path" value={path} /><input type="hidden" name="pinned" value={n.pinned ? "0" : "1"} /><button className={act}>{n.pinned ? "Unpin" : "Pin"}</button></form>
-                  )}
-                  <form action={noteDelete}><input type="hidden" name="id" value={n.id} /><input type="hidden" name="path" value={path} /><ConfirmButton message="Delete this note?" className="rounded-md font-medium text-ink-soft hover:text-red-700">Delete</ConfirmButton></form>
-                </span>
               </div>
-              {n.body && (
-                <details>
-                  <summary className="list-none whitespace-pre-line [&::-webkit-details-marker]:hidden">{n.body}<span className="ml-2 text-xs font-medium text-blue">Edit</span></summary>
-                  <form action={noteEdit} className="mt-2 space-y-2">
-                    <input type="hidden" name="id" value={n.id} /><input type="hidden" name="path" value={path} />
-                    <Textarea name="body" defaultValue={n.body} rows={3} aria-label="Edit note" />
-                    <Button variant="secondary">Save changes</Button>
-                  </form>
-                </details>
-              )}
+              {n.body && <p className="whitespace-pre-line [overflow-wrap:anywhere]">{n.body}</p>}
               {n.attachments.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {n.attachments.map((a) => a.mediaType === "IMAGE" ? (
@@ -64,6 +49,22 @@ export function NotesCard({ notes, target, path, title = "Internal notes", isCli
                   ))}
                 </div>
               )}
+              <div className="mt-1 flex flex-wrap items-center gap-x-5 text-xs max-sm:mt-0">
+                {n.body && (
+                  <details className="open:order-last open:w-full">
+                    <summary className="list-none rounded-md font-semibold text-blue hover:text-blue-deep">Edit</summary>
+                    <form action={noteEdit} className="mb-2 mt-1 space-y-2">
+                      <input type="hidden" name="id" value={n.id} /><input type="hidden" name="path" value={path} />
+                      <Textarea name="body" defaultValue={n.body} rows={3} aria-label="Edit note" />
+                      <Button variant="secondary">Save changes</Button>
+                    </form>
+                  </details>
+                )}
+                {isClient && own(n) && (
+                  <form action={notePin}><input type="hidden" name="id" value={n.id} /><input type="hidden" name="path" value={path} /><input type="hidden" name="pinned" value={n.pinned ? "0" : "1"} /><button className={act}>{n.pinned ? "Unpin" : "Pin"}</button></form>
+                )}
+                <form action={noteDelete}><input type="hidden" name="id" value={n.id} /><input type="hidden" name="path" value={path} /><ConfirmButton message="Delete this note?" className="rounded-md font-medium text-ink-soft hover:text-red-700">Delete</ConfirmButton></form>
+              </div>
             </li>
           ))}
         </ol>

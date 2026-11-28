@@ -97,7 +97,10 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
 
   const owing = books.balanceCents > 0;
   const counts = { requests: c.requests.length, quotes: c.quotes.length, jobs: jobs.length, invoices: c.invoices.length };
-  const link = "inline-flex items-center font-semibold text-blue hover:text-blue-deep max-sm:min-h-11";
+  const link = "inline-flex items-center font-semibold text-blue hover:text-blue-deep"; // 44px hit box on phones without the row growing: see globals.css
+  // Phones: each number or address sits over its label, so stacked hit boxes never overlap and the list still reads as one.
+  const point = "block max-sm:min-h-12";
+  const pointLabel = "font-normal text-ink-soft max-sm:block max-sm:text-xs";
   const quiet = "rounded-md text-xs font-medium text-ink-soft";
   const h3 = "font-display text-[0.95rem] font-semibold";
   const newWork = { requests: ["New request", `/requests/new?client=${id}`], quotes: ["New quote", `/quotes/new?client=${id}`], jobs: ["New job", `/jobs/new?client=${id}`], invoices: ["New invoice", `/invoices/new?client=${id}`] }[work];
@@ -230,7 +233,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
                         {[...books.rows].reverse().slice(0, 12).map((r) => (
                           <tr key={r.kind + r.id}>
                             <td className="whitespace-nowrap py-2.5 pr-3 text-ink-soft">{prettyDate(dateOnly(r.date))}</td>
-                            <td className="pr-3"><Link href={r.href} className={link}>{r.label}</Link></td>
+                            <td className="pr-3 max-sm:py-3.5"><Link href={r.href} className={link}>{r.label}</Link></td>
                             <td className={`whitespace-nowrap text-right ${r.amountCents < 0 ? "text-emerald-700" : ""}`}>{r.amountCents < 0 ? `−${cad(-r.amountCents)}` : cad(r.amountCents)}</td>
                             <td className="hidden whitespace-nowrap pl-4 text-right text-ink-soft sm:table-cell">{cad(r.balanceCents)}</td>
                           </tr>
@@ -255,8 +258,8 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
           <Card title="Contact" className="order-1 lg:order-none" actions={<Link href={`/clients/${id}/edit`} className={`text-sm ${link}`}>Edit</Link>}>
             {c.emailBouncedAt && <p className="mb-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-900">Email bounced: reminders and campaigns are paused. Fix the address to resume.</p>}
             <Dl rows={[
-              ["Phone", phones.length ? <>{phones.map((p) => <span key={p.number} className="block"><a href={`tel:${p.number}`} className={`${link} tabular-nums`}>{prettyPhone(p.number)}</a> <span className="font-normal text-ink-soft">{p.label}{p.sms ? " · texts" : ""}</span></span>)}</> : <span className="font-normal text-ink-faint">None</span>],
-              ["Email", emails.length ? <>{emails.map((m) => <span key={m.address} className="block break-all"><a href={`mailto:${m.address}`} className={link}>{m.address}</a> <span className="break-normal font-normal text-ink-soft">{m.label}</span></span>)}</> : <span className="font-normal text-ink-faint">None</span>],
+              ["Phone", phones.length ? <>{phones.map((p) => <span key={p.number} className={point}><a href={`tel:${p.number}`} className={`${link} tabular-nums`}>{prettyPhone(p.number)}</a> <span className={pointLabel}>{p.label}{p.sms ? " · texts" : ""}</span></span>)}</> : <span className="font-normal text-ink-faint">None</span>],
+              ["Email", emails.length ? <>{emails.map((m) => <span key={m.address} className={`${point} break-all`}><a href={`mailto:${m.address}`} className={link}>{m.address}</a> <span className={`${pointLabel} break-normal`}>{m.label}</span></span>)}</> : <span className="font-normal text-ink-faint">None</span>],
               ["Lead source", <span key="s" className="inline-block font-normal first-letter:uppercase">{c.leadSource ?? c.source.replaceAll("_", " ").toLowerCase()}</span>],
               ["Referrals", <span key="r" className="font-normal">{referredBy ? <>Referred by <Link className={link} href={`/clients/${referredBy.id}`}>{clientName(referredBy)}</Link>. </> : ""}{referredCount ? `Referred ${referredCount}. ` : ""}{c.referralCode ? <span className="text-ink-soft">Code {c.referralCode}</span> : <span className="text-ink-soft">Share code made on first hub visit</span>}</span>],
               ["Payment", c.preferredPayment ? <span key="p" className="inline-block font-normal first-letter:uppercase">{c.preferredPayment === "ETRANSFER" ? "e-Transfer" : c.preferredPayment.toLowerCase()}</span> : null],
@@ -292,11 +295,11 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
               <ul className="-my-1 divide-y divide-line-soft">
                 {c.properties.map((p) => (
                   <li key={p.id} className="flex items-start gap-2.5 py-3 text-sm">
-                    <MapPin className="mt-0.5 size-4 shrink-0 text-ink-soft" aria-hidden />
+                    <MapPin className="mt-[.15rem] size-4 shrink-0 text-ink-soft" aria-hidden />
                     <div className="min-w-0 flex-1">
                       <a className={link} href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.formatted)}`} target="_blank" rel="noreferrer">{p.label ? `${p.label}: ` : ""}{p.formatted}</a>
                       <div className="mt-0.5 text-xs text-ink-soft">{[p.isDefault && "Main", p.community?.name ?? "No community", p.gateCode && `Gate ${p.gateCode}`, p.accessNotes, p.petNotes && `Pets: ${p.petNotes}`, siteFacts(p), ...ownFields("PROPERTY", p.customFields).map(([k, v]) => `${k}: ${v}`)].filter(Boolean).join(" · ")}</div>
-                      <div className="mt-1 flex gap-4">
+                      <div className="mt-1 flex gap-4 max-sm:-mb-3 max-sm:mt-0">
                         <Link href={`/properties/${p.id}/edit`} className={`${quiet} hover:text-navy max-sm:inline-flex max-sm:min-h-11 max-sm:items-center`}>Edit</Link>
                         {c.properties.length > 1 && <form action={propertyArchive}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="archive" value="1" /><ConfirmButton message={`Remove ${p.formatted.split(",")[0]} from this client?`} className={`${quiet} hover:text-red-700`}>Remove</ConfirmButton></form>}
                       </div>
@@ -313,7 +316,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
                 {c.contacts.map((x) => (
                   <li key={x.id} className="py-2.5 text-sm">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="font-semibold">{x.firstName} {x.lastName}</span>{x.role && <span className="text-ink-soft">{x.role}</span>}{x.isBilling && <Badge tone="blue">Billing</Badge>}</div>
-                    <div className="mt-0.5 flex flex-wrap gap-x-3 text-[13px]">{x.phone && <a href={`tel:${x.phone}`} className={`${link} tabular-nums`}>{prettyPhone(x.phone)}</a>}{x.email && <a href={`mailto:${x.email}`} className={`${link} break-all`}>{x.email}</a>}</div>
+                    <div className="mt-0.5 flex flex-wrap gap-x-3 text-[13px] max-sm:gap-y-6">{x.phone && <a href={`tel:${x.phone}`} className={`${link} tabular-nums`}>{prettyPhone(x.phone)}</a>}{x.email && <a href={`mailto:${x.email}`} className={`${link} break-all`}>{x.email}</a>}</div>
                   </li>
                 ))}
               </ul>
