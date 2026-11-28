@@ -148,6 +148,8 @@ describe("owner guard coverage", () => {
       "src/app/(crew)/layout.tsx", "src/app/(crew)/run/page.tsx",
       "src/app/(crew)/stop/[id]/actions.ts", "src/app/(crew)/stop/[id]/page.tsx", // checklist and signature for a visit on the caller's own route (visitScope)
       "src/app/(crew)/time/actions.ts", "src/app/(crew)/time/page.tsx", // clock in/out and the caller's own week; every query is scoped to user.id
+      "src/app/api/app/clock/route.ts", "src/app/api/app/location/route.ts", "src/app/api/app/me/route.ts", // the phone app: only ever the caller's own
+      "src/app/api/app/push/route.ts", "src/app/api/app/signout/route.ts",
       "src/app/api/push/route.ts", // notifications on/off for the caller's own device
       "src/app/api/run/route.ts", "src/app/api/uploads/route.ts",
       "src/app/auth/go/page.tsx", "src/app/login/page.tsx", // "already signed in? skip the form"
@@ -169,13 +171,16 @@ const ROUTES: Record<string, "owner" | "crew" | "public" | "owner-or-signed"> = 
   "public/bookings": "public", "public/site": "public", "public/slots": "public", "public/uploads/[token]": "public", // the public site, by design
   "tap/intent": "owner", "tap/invoices": "owner", "tap/settle": "owner", "tap/token": "owner", // the Tap to Pay app's bearer session
   "tap/pair": "public", // trades a one-time owner link for the app's session
+  "app/login": "public", "app/verify": "public", // the phone app signs in: email a code, then trade it for a session
+  "app/me": "crew", "app/push": "crew", "app/clock": "crew", "app/location": "crew", "app/signout": "crew", // the caller's own
+  "app/crew": "owner", // the live crew map
 };
 /** What a public route checks instead of a session. A route listed without one is open to anyone, on purpose. */
 const PUBLIC_CHECK: Record<string, RegExp> = {
   "cal/[key]": /\bfeedUser\(/, "m/c/[t]": /\bverifySigned\(/, "m/o/[t]": /\bverifySigned\(/,
   interac: /\binboundAuthorized\(req\)/, "interac/email": /\binboundAuthorized\(req\)/,
   "stripe/webhook": /constructEvent|webhooks\./, "telnyx/webhook": /\bverify\w*\(/, "public/uploads/[token]": /\bpeekToken\(/,
-  "tap/pair": /\bconsumeToken\(/,
+  "tap/pair": /\bconsumeToken\(/, "app/verify": /\bconsumeToken\(/,
 };
 
 describe("API routes", () => {

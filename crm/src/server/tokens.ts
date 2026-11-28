@@ -1,6 +1,6 @@
 // Link tokens: 32 random bytes (base64url) in the link, only the sha256 in the DB.
 // Used for owner login, owner deep links from emails, and every customer-facing page (quote, invoice, upload, hub).
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt } from "node:crypto";
 import type { LinkToken, Prisma, TokenPurpose } from "@/generated/prisma/client";
 import type { Db } from "./db";
 import { configuredSecret } from "./secret";
@@ -23,7 +23,19 @@ export const TOKEN_RULES: Record<TokenPurpose, { ttlMs: number; maxUses: number 
   REVIEW: { ttlMs: 60 * DAY, maxUses: null },
   VISIT_CONFIRM: { ttlMs: 14 * DAY, maxUses: null },
   PRICE_CHANGE: { ttlMs: 30 * DAY, maxUses: null },
+  APP_CODE: { ttlMs: 10 * MINUTE, maxUses: 1 },
 };
+
+/**
+ * The phone app's 6-digit sign-in code. Stored like a link: only the hash of "app-code:<user>:<code>", so a code is
+ * only good for the person it was sent to, and checking one is consumeToken(db, appCodeRaw(user, code), ["APP_CODE"]).
+ */
+export const appCodeRaw = (userId: string, code: string) => `app-code:${userId}:${code}`;
+export async function mintAppCode(db: Db, businessId: string, userId: string, now = new Date()) {
+  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  await db.linkToken.create({ data: { businessId, purpose: "APP_CODE", userId, tokenHash: sha256(appCodeRaw(userId, code)), expiresAt: new Date(now.getTime() + TOKEN_RULES.APP_CODE.ttlMs), maxUses: 1 } });
+  return code;
+}
 
 type Refs = Partial<Pick<LinkToken, "userId" | "clientId" | "requestId" | "quoteId" | "invoiceId" | "jobId" | "visitId" | "redirectPath">>;
 

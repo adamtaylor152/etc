@@ -34,7 +34,7 @@ describe("variables", () => {
 
 describe("email wording", () => {
   it("covers every client email, and nothing sent to the owner or team", () => {
-    const fixed = ["campaign.email", "crew.assignment"]; // own composer; team notice
+    const fixed = ["campaign.email", "crew.assignment", "team.app_code"]; // own composer; team notice; app sign-in code
     expect(Object.keys(templates).filter((k) => !k.startsWith("owner.") && !fixed.includes(k)).sort()).toEqual([...emails].sort());
   });
 

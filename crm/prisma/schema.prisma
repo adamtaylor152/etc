@@ -28,6 +28,7 @@ enum TokenPurpose {
   REVIEW
   VISIT_CONFIRM
   PRICE_CHANGE
+  APP_CODE // the 6-digit code the phone app signs in with (src/app/api/app/login)
 }
 
 // Driveway size: sets the snow price (standard = 1-2 car). Oversized gets a quote.
@@ -276,14 +277,35 @@ model User {
   endAddress  String?
   endLat      Float?
   endLng      Float?
+  // Where their phone last was (the app, only while they are clocked in): the owners' live crew map.
+  lastLat       Float?
+  lastLng       Float?
+  lastLocAt     DateTime?
+  lastLocAccM   Int?
   createdAt   DateTime  @default(now())
   sessions    Session[]
   visitAssignments VisitAssignee[]
   taskAssignments  TaskAssignee[]
   timeEntries      TimeEntry[]
   pushSubscriptions PushSubscription[]
+  appPushTokens     AppPushToken[]
 
   @@unique([businessId, email])
+}
+
+// A phone with the etc. app that allowed notifications: its Expo push token (src/server/push.ts sends to these as
+// well as to browsers). One row per device; it moves to whoever signs in there last, and goes when Expo says it's gone.
+model AppPushToken {
+  id         String   @id @default(cuid())
+  businessId String
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token      String   @unique
+  platform   String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId])
 }
 
 // A browser that turned on notifications (src/server/push.ts). One row per device: a shared phone moves to whoever
