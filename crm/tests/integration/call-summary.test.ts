@@ -22,12 +22,13 @@ const insight = (id: string, metadata: Record<string, string>, result: Record<st
 const notices = (conv: string) => db.emailMessage.count({ where: { dedupeKey: { startsWith: `call-summary:${conv}:` } } });
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", async () => new Response("no", { status: 500 })); // never the real Telnyx
   vi.stubEnv("TELNYX_PUBLIC_KEY", publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64"));
   vi.stubEnv("TELNYX_ASSISTANT_ID", "asst_test");
   vi.stubEnv("TELNYX_API_KEY", "");
   vi.stubEnv("OWNER_EMAILS", "owner@example.com");
 });
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllEnvs(); }); // fetch stays stubbed: a transcript fetch may still be running
 
 describe("call summaries", () => {
   it("lands on the call it came from, once, and tells the owner when something is left to do", async () => {

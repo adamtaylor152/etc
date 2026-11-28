@@ -12,6 +12,7 @@ import { logoPath } from "../media";
 import { pushAlongside, sendPush } from "../push";
 import { parseSettings } from "../settings";
 import { mailStore, type Mail } from "@/emails/ui";
+import { queueOnce } from "./queue";
 import { renderSms, type smsTemplates, type SmsTemplateName } from "./sms-templates";
 import { templates, type PropsOf, type TemplateName } from "./templates";
 import { emailMeta, fill, type Wording } from "./wording";
@@ -36,7 +37,7 @@ export async function enqueue<T extends TemplateName>(tx: Db, m: {
   await pushAlongside(tx, { ...m, subject }); // owner alerts also go to the owner's devices that have notifications on
   if (!m.dedupeKey) return tx.emailMessage.create({ data });
   // Dedupe: automations can re-run safely; the second enqueue is a no-op.
-  return tx.emailMessage.upsert({ where: { businessId_dedupeKey: { businessId: m.businessId, dedupeKey: m.dedupeKey } }, create: data, update: {} });
+  return queueOnce(tx, { ...data, dedupeKey: m.dedupeKey });
 }
 
 /**
@@ -238,7 +239,7 @@ export async function enqueueSms<T extends SmsTemplateName>(tx: Db, m: {
     businessId: m.businessId, template: m.template, to, cc: [], subject: m.template, props: m.props as Prisma.InputJsonValue,
     priority: 3, dedupeKey: m.dedupeKey, clientId: m.client.id, entityType: m.entityType, entityId: m.entityId, nextAttemptAt: m.sendAfter ?? (when instanceof Date ? when : now),
   };
-  return tx.emailMessage.upsert({ where: { businessId_dedupeKey: { businessId: m.businessId, dedupeKey: m.dedupeKey } }, create: data, update: {} });
+  return queueOnce(tx, { ...data, dedupeKey: m.dedupeKey });
 }
 
 /** Queue a text for someone on the team, to the phone on their user record. No-op without one, or without Telnyx keys. */
@@ -251,5 +252,5 @@ export async function enqueueStaffSms<T extends SmsTemplateName>(tx: Db, m: {
     businessId: m.businessId, template: m.template, to, cc: [], subject: m.template, props: m.props as Prisma.InputJsonValue,
     priority: 3, dedupeKey: m.dedupeKey, entityType: "User", entityId: m.user.id, nextAttemptAt: m.sendAfter ?? new Date(),
   };
-  return tx.emailMessage.upsert({ where: { businessId_dedupeKey: { businessId: m.businessId, dedupeKey: m.dedupeKey } }, create: data, update: {} });
+  return queueOnce(tx, { ...data, dedupeKey: m.dedupeKey });
 }

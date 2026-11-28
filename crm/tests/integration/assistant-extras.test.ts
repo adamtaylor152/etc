@@ -1,7 +1,8 @@
 // Photo links, storm mode, cut-off bookings and the text assistant. Each test has its own business, so nothing leaks.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { todayLocal, toDbDate } from "@/server/dates";
-import { db } from "@/server/db";
+import { db, type Db } from "@/server/db";
+import { enqueueSms } from "@/server/email/outbox";
 import { saveInsight } from "@/server/ops/call-summary";
 import { stormStatus } from "@/server/ops/storm-status";
 import { answerText } from "@/server/ops/text-assistant";
@@ -182,7 +183,19 @@ describe("another phone", () => {
     expect(await db.task.count({ where: { businessId: bid } })).toBe(1);
     expect(await texts(bid, "owner.notice")).toHaveLength(1);
     const b2 = (await business()).id;
-    await Promise.all([1, 2].map(() => tools.photo_link(b2, from, { name: "Sam", what: "Gate" })));
+    await Promise.all([1, 2, 3].map(() => tools.photo_link(b2, from, { name: "Sam", what: "Gate" })));
     expect([await db.client.count({ where: { businessId: b2 } }), await db.request.count({ where: { businessId: b2 } })]).toEqual([1, 1]);
+  });
+});
+
+describe("the message queue", () => {
+  it("one row per key when many ask at once, inside transactions too", async () => {
+    const { id: bid } = await business(), to = number();
+    const ask = (tx: Db, key: string) => enqueueSms(tx, { businessId: bid, template: "sms.missed_call", client: { id: null, phone: to, smsOptIn: true }, props: {}, dedupeKey: key });
+    for (let i = 0; i < 5; i++) {
+      const rows = await Promise.all(Array.from({ length: 8 }, (_, n) => (n % 2 ? ask(db, `q${i}`) : db.$transaction((tx) => ask(tx, `q${i}`)))));
+      expect(new Set(rows.map((r) => r?.id)).size).toBe(1);
+    }
+    expect(await texts(bid, "sms.missed_call")).toHaveLength(5);
   });
 });
