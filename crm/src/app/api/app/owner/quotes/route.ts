@@ -19,7 +19,7 @@ export async function GET(req: Request) {
 
 const Body = z.object({
   clientId: z.string().min(1).max(40), propertyId: z.string().max(40).nullish(), requestId: z.string().max(40).nullish(),
-  title: z.string().trim().min(1).max(200), message: z.string().max(2000).default(""), lines: z.array(QuoteLine2).min(1).max(50),
+  title: z.string().trim().min(1).max(200), message: z.string().max(2000).default(""), lines: z.array(QuoteLine2).min(1).max(40),
   options: QuoteOptionsIn.optional(), discount: DiscountIn.optional(),
   templateId: z.string().max(40).nullish(), // started from this template: its deposit settings come along
 });

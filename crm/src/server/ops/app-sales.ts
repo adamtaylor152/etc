@@ -11,7 +11,7 @@ import { jobSetup } from "./app-plans";
 
 /** A quote line as the app sends it for a single-option quote (no option key; see app-quotes2.ts for options). */
 export const QuoteLine = z.object({
-  name: z.string().trim().min(1).max(200), description: z.string().max(1000).default(""), quantity: z.number().positive().max(10_000),
+  name: z.string().trim().min(1).max(200), description: z.string().max(500).default(""), quantity: z.number().positive().max(10_000),
   unitPriceCents: z.number().int().min(0).max(10_000_000), isOptional: z.boolean().default(false), isSelected: z.boolean().default(true),
 });
 

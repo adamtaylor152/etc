@@ -35,14 +35,19 @@ export async function startTimer(user: Actor, visitId: string) {
   if (!v) throw new TransitionError("That visit is gone");
   return clock(user, "visitStart", v);
 }
+/** Off every clock: their phone's last position is wiped, so the crew map never shows where someone went after work. */
+async function wipeIfOff(userId: string) {
+  if (await db.timeEntry.count({ where: { userId, endedAt: null } })) return;
+  await db.user.update({ where: { id: userId }, data: { lastLat: null, lastLng: null, lastLocAt: null, lastLocAccM: null } });
+}
+
 /** Stop the visit timer; the day clock picks up again if the timer had paused it. */
-export const stopTimer = (user: Actor) => clock(user, "visitStop");
+export async function stopTimer(user: Actor) { const n = await clock(user, "visitStop"); await wipeIfOff(user.id); return n; }
 /** The day clock: general time, not tied to a visit. */
 export const clockIn = (user: Actor) => clock(user, "clockIn");
-/** Off the clock: their phone's last position is wiped too, so the crew map never shows where someone went after work. */
 export async function clockOut(user: Actor) {
   const stopped = await clock(user, "clockOut");
-  await db.user.update({ where: { id: user.id }, data: { lastLat: null, lastLng: null, lastLocAt: null, lastLocAccM: null } });
+  await wipeIfOff(user.id);
   return stopped;
 }
 
@@ -52,6 +57,7 @@ export async function stopEntry(user: Actor, id: string) {
   if (!t) return;
   const now = new Date();
   await db.timeEntry.update({ where: { id }, data: { endedAt: now, minutes: minutesBetween(t.startedAt, now) } });
+  await wipeIfOff(t.userId);
 }
 
 export async function addTime(user: Actor, input: { userId: string; jobId?: string; visitId?: string; date: string; minutes: number; note?: string }) {
@@ -78,7 +84,9 @@ export async function updateTime(user: Actor, id: string, minutes: number, note?
 
 export async function deleteTime(user: Actor, id: string) {
   await assertUnlocked(user, id);
+  const t = await db.timeEntry.findFirst({ where: { id, businessId: user.businessId }, select: { userId: true } });
   await db.timeEntry.deleteMany({ where: { id, businessId: user.businessId, approvedAt: null } });
+  if (t) await wipeIfOff(t.userId);
 }
 
 /** Approve finished entries for Calgary days from..to (no `from` = everything up to `to`), for one person or everyone. */

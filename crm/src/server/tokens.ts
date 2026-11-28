@@ -32,6 +32,7 @@ export const TOKEN_RULES: Record<TokenPurpose, { ttlMs: number; maxUses: number 
  */
 export const appCodeRaw = (userId: string, code: string) => `app-code:${userId}:${code}`;
 export async function mintAppCode(db: Db, businessId: string, userId: string, now = new Date()) {
+  await db.linkToken.updateMany({ where: { userId, purpose: "APP_CODE", revokedAt: null }, data: { revokedAt: now } }); // the newest code is the only one that works
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   await db.linkToken.create({ data: { businessId, purpose: "APP_CODE", userId, tokenHash: sha256(appCodeRaw(userId, code)), expiresAt: new Date(now.getTime() + TOKEN_RULES.APP_CODE.ttlMs), maxUses: 1 } });
   return code;

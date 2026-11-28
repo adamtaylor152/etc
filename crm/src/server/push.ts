@@ -100,7 +100,7 @@ const EXPO_SEND = "https://exp.host/--/api/v2/push/send";
 async function sendExpo(tokens: { id: string; token: string }[], p: Awaited<ReturnType<typeof pushPayload>>) {
   if (!tokens.length) return { sent: 0, failed: null as unknown };
   const res = await fetch(EXPO_SEND, {
-    method: "POST",
+    method: "POST", signal: AbortSignal.timeout(10_000), // the outbox sends one at a time: a hung push must not hold up email
     headers: { "Content-Type": "application/json", Accept: "application/json", ...(process.env.EXPO_ACCESS_TOKEN ? { Authorization: `Bearer ${process.env.EXPO_ACCESS_TOKEN}` } : {}) },
     body: JSON.stringify(tokens.map((t) => ({ to: t.token, title: p.title, body: p.body, data: { url: p.url }, sound: "default", priority: "high", ttl: 24 * 3600, ...(p.tag ? { collapseId: p.tag } : {}) }))),
   });

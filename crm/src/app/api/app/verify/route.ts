@@ -11,7 +11,8 @@ export async function POST(req: Request) {
   const b = z.object({ email: z.email().max(200), code: z.string().regex(/^\d{6}$/) }).safeParse(await req.json().catch(() => null));
   if (!b.success) return Response.json({ error: "Enter the 6-digit code from the email" }, { status: 400 });
   const email = b.data.email.trim().toLowerCase();
-  if (await limited(`app-verify-ip:${clientIp(req) ?? "?"}`, 30, 900_000) || await limited(`app-verify-email:${email}`, 5, 900_000)) {
+  if (await limited(`app-verify-ip:${clientIp(req) ?? "?"}`, 30, 900_000) || await limited(`app-verify-email:${email}`, 5, 900_000)
+    || await limited(`app-verify-day:${email}`, 20, 86_400_000)) { // guessing a 6-digit code stays hopeless; the emailed web link still signs them in
     return Response.json({ error: "Too many tries. Wait 15 minutes, then ask for a new code." }, { status: 429 });
   }
   const user = await db.user.findFirst({ where: { businessId: await businessId(), email, active: true } });
