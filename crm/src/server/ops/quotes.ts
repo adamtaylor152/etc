@@ -51,8 +51,8 @@ function optionSet(options: QuoteOption[] | undefined, lines: QuoteLineInput[]) 
   };
 }
 
-/** `from`: a template or another quote ("create similar") whose discount and deposit settings carry over; the lines come from the form. */
-export async function createQuote(user: Actor, input: { clientId: string; propertyId?: string | null; requestId?: string | null; title: string; message?: string; lines: QuoteLineInput[]; options?: QuoteOption[]; from?: { templateId?: string; quoteId?: string } }) {
+/** `from`: a template or another quote ("create similar") whose discount and deposit settings carry over; the lines come from the form. A `discount` given wins over theirs. */
+export async function createQuote(user: Actor, input: { clientId: string; propertyId?: string | null; requestId?: string | null; title: string; message?: string; lines: QuoteLineInput[]; options?: QuoteOption[]; discount?: DiscountInput; from?: { templateId?: string; quoteId?: string } }) {
   await db.client.findFirstOrThrow({ where: { id: input.clientId, businessId: user.businessId } });
   const set = optionSet(input.options, input.lines);
   return db.$transaction(async (tx) => {
@@ -60,7 +60,7 @@ export async function createQuote(user: Actor, input: { clientId: string; proper
     const tpl = input.from?.templateId ? await tx.quoteTemplate.findFirst({ where: { id: input.from.templateId, businessId: user.businessId } }) : null;
     const like = input.from?.quoteId ? await tx.quote.findFirst({ where: { id: input.from.quoteId, businessId: user.businessId } }) : null;
     const src = tpl ?? like;
-    const d = discountOf(src ? { type: src.discountType, value: like && like.discountType !== "PERCENT" ? like.discountCents : src.discountValue } : { type: "FIXED", value: 0 });
+    const d = discountOf(input.discount ?? (src ? { type: src.discountType, value: like && like.discountType !== "PERCENT" ? like.discountCents : src.discountValue } : { type: "FIXED", value: 0 }));
     const q = await tx.quote.create({
       data: {
         businessId: user.businessId, number: await nextNumber(tx, user.businessId, "QUOTE"), clientId: input.clientId,

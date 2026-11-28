@@ -1,7 +1,8 @@
 // Business-wide settings writes, shared by the web's Settings page (settings/actions.ts) and the phone app
-// (/api/app/owner/settings): the business details and the automation switches.
+// (/api/app/owner/settings): the business details, the automation switches, tax and terms, and snow seasons.
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
+import { toDbDate } from "../dates";
 import { db } from "../db";
 import { SETTING_DAYS, SETTING_LABELS, SettingsSchema, type ToggleKey } from "../settings";
 import { TransitionError } from "../status/visit";
@@ -39,4 +40,30 @@ export async function saveAutomations(user: Owner, input: {
   if (!parsed.success) throw new TransitionError("Days must be a whole number from 1 to 60, and the late fee no more than $1,000 plus 25%");
   await db.business.update({ where: { id: biz.id }, data: { settings: parsed.data as Prisma.InputJsonValue } });
   return parsed.data;
+}
+
+export const TERMS = ["DUE_ON_RECEIPT", "NET_7", "NET_15", "NET_30"] as const;
+export const TaxInput = z.object({
+  taxRegistered: z.boolean(), taxNumber: z.string().trim().max(40).nullable(), taxRatePct: z.number().min(0).max(30), pricesIncludeTax: z.boolean(), terms: z.enum(TERMS),
+});
+
+/** GST registration, rate and number, whether prices include it, and the default payment terms. */
+export async function saveTax(user: Owner, t: z.infer<typeof TaxInput>) {
+  const d = TaxInput.parse(t);
+  await db.business.update({
+    where: { id: user.businessId },
+    data: { taxRegistered: d.taxRegistered, taxNumber: d.taxNumber || null, taxRateBps: Math.round(d.taxRatePct * 100), pricesIncludeTax: d.pricesIncludeTax, defaultPaymentTerms: d.terms },
+  });
+}
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const SeasonInput = z.object({ id: z.string().nullable().optional(), name: z.string().trim().min(1).max(60), startsOn: day, endsOn: day, defaultTriggerCm: z.number().int().min(0).max(50) });
+
+/** Adds a snow season, or (with an id of this business's) updates one. Ends before it starts: TransitionError. */
+export async function saveSeason(user: Owner, s: z.infer<typeof SeasonInput>) {
+  const d = SeasonInput.parse(s);
+  if (d.endsOn < d.startsOn) throw new TransitionError("The season ends before it starts");
+  const data = { name: d.name, startsOn: toDbDate(d.startsOn), endsOn: toDbDate(d.endsOn), defaultTriggerCm: d.defaultTriggerCm };
+  if (d.id) await db.season.updateMany({ where: { id: d.id, businessId: user.businessId }, data });
+  else await db.season.create({ data: { ...data, businessId: user.businessId } });
 }

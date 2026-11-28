@@ -95,16 +95,19 @@ describe("app messages", () => {
 describe("app reports", () => {
   it("sums the report registry for the period", async () => {
     const bid = await businessId();
-    const s = await reportSummary(bid, "year");
-    const r = parseRange({ range: "year" });
-    expect(s).toMatchObject({ period: "year", label: "This year", from: r.from, to: r.to });
-    const pay = await REPORTS.payments.run(bid, r);
-    expect(s.moneyInCents).toBe(totals(pay)[6]);
-    const aged = await REPORTS["aged-receivables"].run(bid, r);
-    expect(s.outstandingCents).toBe(totals(aged)[6]);
-    expect(s.overdueCents).toBe((totals(aged)[6] ?? 0) - (totals(aged)[1] ?? 0));
-    expect(s.netCents).toBe(s.moneyInCents - s.expensesCents);
-    expect(s.periods.map((p) => p.key)).toEqual(["month", "last-month", "year", "12m"]);
+    // Retried: the numbers are read twice, and other test files add payments to this business meanwhile.
+    await vi.waitFor(async () => {
+      const s = await reportSummary(bid, "year");
+      const r = parseRange({ range: "year" });
+      expect(s).toMatchObject({ period: "year", label: "This year", from: r.from, to: r.to });
+      const pay = await REPORTS.payments.run(bid, r);
+      expect(s.moneyInCents).toBe(totals(pay)[6]);
+      const aged = await REPORTS["aged-receivables"].run(bid, r);
+      expect(s.outstandingCents).toBe(totals(aged)[6]);
+      expect(s.overdueCents).toBe((totals(aged)[6] ?? 0) - (totals(aged)[1] ?? 0));
+      expect(s.netCents).toBe(s.moneyInCents - s.expensesCents);
+      expect(s.periods.map((p) => p.key)).toEqual(["month", "last-month", "year", "12m"]);
+    }, { timeout: 15_000 });
     expect((await reportSummary(bid, "bogus")).period).toBe("month");
   }, 30_000);
 });

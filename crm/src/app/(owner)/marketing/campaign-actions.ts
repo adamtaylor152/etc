@@ -2,20 +2,17 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import type { Prisma } from "@/generated/prisma/client";
 import { requireOwner } from "@/server/auth";
 import { fromLocalInput } from "@/server/dates";
-import { db } from "@/server/db";
 import { env } from "@/server/env";
-import { Audience, Block, cancelCampaign, duplicateCampaign, sendCampaign } from "@/server/ops/campaigns";
+import { Audience, Block, cancelCampaign, createCampaign, duplicateCampaign, saveCampaignDraft, sendCampaign } from "@/server/ops/campaigns";
 import { TransitionError } from "@/server/status/visit";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
 
 export async function campaignNew(f: FormData) {
   const user = await requireOwner();
-  const c = await db.campaign.create({ data: { businessId: user.businessId, name: str(f, "name") || "New campaign", channel: str(f, "channel") === "SMS" ? "SMS" : "EMAIL", createdById: user.id,
-    blocks: [{ type: "heading", text: "Hi {first_name}!", url: "" }, { type: "text", text: "", url: "" }, { type: "button", text: "Book now", url: `${env.siteUrl}/book.html` }] } });
+  const c = await createCampaign(user, { name: str(f, "name"), channel: str(f, "channel") === "SMS" ? "SMS" : "EMAIL" });
   redirect(`/marketing/campaigns/${c.id}`);
 }
 
@@ -29,13 +26,13 @@ function audienceFrom(f: FormData) {
 export async function campaignSave(f: FormData) {
   const user = await requireOwner();
   const id = str(f, "id");
-  const c = await db.campaign.findFirstOrThrow({ where: { id, businessId: user.businessId, automation: null } });
-  if (c.status !== "DRAFT") redirect(`/marketing/campaigns/${id}`);
   const blocks = z.array(Block).max(30).parse(JSON.parse(str(f, "blocks") || "[]"));
-  await db.campaign.update({ where: { id }, data: {
-    name: str(f, "name").slice(0, 120) || c.name, subject: str(f, "subject").slice(0, 200) || null, smsBody: str(f, "smsBody").slice(0, 600) || null,
-    blocks: blocks as Prisma.InputJsonValue, audience: audienceFrom(f) as Prisma.InputJsonValue,
-  } });
+  try {
+    await saveCampaignDraft(user, id, { name: str(f, "name"), subject: str(f, "subject"), smsBody: str(f, "smsBody"), blocks, audience: audienceFrom(f) });
+  } catch (e) {
+    if (e instanceof TransitionError) redirect(`/marketing/campaigns/${id}`); // no longer a draft (or gone): show it as it is
+    throw e;
+  }
   const next = str(f, "next");
   if (next === "test" || next === "send") {
     try {
