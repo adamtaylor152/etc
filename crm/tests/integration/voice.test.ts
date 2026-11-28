@@ -88,6 +88,22 @@ describe("signed routes", () => {
     vi.unstubAllEnvs();
   });
 
+  it("the ring callback arriving twice at once answers both with TeXML and logs one call", async () => {
+    stub();
+    const { POST } = await import("@/app/api/telnyx/voice/after/route");
+    const sid = `test-${tag}-${Math.random().toString(36).slice(2)}`;
+    const body = new URLSearchParams({ CallSid: sid, From: caller, DialCallStatus: "no-answer" }).toString();
+    const send = () => POST(new Request("http://x/api/telnyx/voice/after", { method: "POST", body, headers: { "Content-Type": "application/x-www-form-urlencoded", ...signed(body) } }));
+    const res = await Promise.all([send(), send()]);
+    for (const r of res) {
+      expect(r.status).toBe(200);
+      expect(await r.text()).toContain('<AIAssistant id="asst_test"/>');
+    }
+    expect(await db.callLog.count({ where: { providerId: sid, status: "assistant" } })).toBe(1);
+    await db.callLog.deleteMany({ where: { providerId: sid } });
+    vi.unstubAllEnvs();
+  });
+
   it("call start answers Telnyx's initialization event with the greeting", async () => {
     stub();
     const { POST } = await import("@/app/api/telnyx/assistant/start/route");
