@@ -9,7 +9,7 @@ const client = { select: { id: true, firstName: true, lastName: true, companyNam
 const jobInclude = {
   client,
   property: { select: { id: true, formatted: true, communityCode: true, community: { select: { name: true } } } },
-  visits: { select: { state: true, scheduledDate: true, charges: { where: { invoiceLineItemId: null }, select: { id: true } } } },
+  visits: { select: { state: true, scheduledDate: true, isRedo: true, charges: { where: { invoiceLineItemId: null }, select: { id: true } } } },
   _count: { select: { invoices: { where: { status: { not: "VOID" } } } } },
 } satisfies Prisma.JobInclude;
 
@@ -22,7 +22,7 @@ export async function jobsWithStatus(where: Prisma.JobWhereInput, today = todayL
     ...j,
     status: computeJobStatus(
       { ...j, hasInvoice: j._count.invoices > 0, unbilledCharges: j.visits.reduce((n, v) => n + v.charges.length, 0) },
-      j.visits.map((v) => ({ state: v.state, scheduledDate: dateOnly(v.scheduledDate) })),
+      j.visits.map((v) => ({ state: v.state, scheduledDate: dateOnly(v.scheduledDate), isRedo: v.isRedo })),
       today,
     ),
   }));
@@ -43,11 +43,11 @@ export async function jobStatuses(where: Prisma.JobWhereInput, today = todayLoca
   ]);
   return [
     ...open.map((j) => {
-      const visits = j.visits.map((v) => ({ state: v.state, scheduledDate: dateOnly(v.scheduledDate) }));
+      const visits = j.visits.map((v) => ({ state: v.state, scheduledDate: dateOnly(v.scheduledDate), isRedo: v.isRedo }));
       const status = computeJobStatus({ ...j, hasInvoice: j._count.invoices > 0, unbilledCharges: j.visits.reduce((n, v) => n + v.charges.length, 0) }, visits, today);
       return { id: j.id, number: j.number, kind: j.kind, client: j.client, visits, status };
     }),
-    ...closed.map((j) => ({ ...j, visits: [] as { state: VisitState; scheduledDate: string | null }[], status: "ARCHIVED" as JobStatus })),
+    ...closed.map((j) => ({ ...j, visits: [] as { state: VisitState; scheduledDate: string | null; isRedo: boolean }[], status: "ARCHIVED" as JobStatus })),
   ].sort((a, b) => b.number - a.number);
 }
 

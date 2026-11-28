@@ -34,6 +34,7 @@ export const SettingsSchema = z.object({
   reminderDaysBefore: z.coerce.number().int().min(1).max(7).default(1), // first visit reminder: this many days ahead...
   reminderHour: z.coerce.number().int().min(6).max(21).default(17),     // ...at this hour (Calgary time)
   clientReschedule: z.boolean().default(true),      // clients can move their own visit to an open window from the reminder link
+  clientRedo: z.boolean().default(true),            // clients can book a free redo themselves, up to 24 hours after a visit
   reminderMorningOf: z.boolean().default(false),    // second reminder at 7am on the day
   arrivalWindows: z.array(z.object({
     key: z.string().regex(/^[a-z0-9_-]{1,20}$/), label: z.string().trim().min(1).max(20),
@@ -91,6 +92,7 @@ export const SETTING_LABELS: Record<ToggleKey, [string, string]> = {
   quoteFollowUp2: ["Second quote follow-up", "One more reminder later on. Both stop once the client answers or the quote expires."],
   visitReminders: ["Visit reminders", "Reminder before scheduled visits (not snow), by email and text. Clients can confirm with a tap or by replying YES."],
   clientReschedule: ["Clients can reschedule themselves", "The “confirm or change” link in reminders lets a client pick another open day and arrival window (when the people on the visit are free). You get a notice. Off: they can only ask."],
+  clientRedo: ["Clients can book a free redo", "Someone who isn’t happy can pick a time for us to come back, from their visit page or with the assistant, up to 24 hours after the visit. Never charged. You get a notice. Staff can book one any time."],
   reminderMorningOf: ["Morning-of reminder", "A second reminder at 7 a.m. on the day of the visit."],
   assignmentAlerts: ["Assignment alerts to the team", "Emails the person you assign or move work for (and texts them, if their team record has a phone): what, where, when and a link to their route. Never prices."],
   reviewFollowUp: ["Review request reminder", "One reminder a few days later if they haven’t rated (days and who gets asked: Marketing)."],
@@ -105,7 +107,7 @@ export const SETTING_LABELS: Record<ToggleKey, [string, string]> = {
 
 // The automation switches, grouped by what they affect (Settings → Automations, on the web and in the phone app).
 const AUTOMATION_GROUPS: { title: string; keys: ToggleKey[] }[] = [
-  { title: "Visits", keys: ["visitReminders", "reminderMorningOf", "clientReschedule", "onMyWayEmail", "visitDoneEmail", "smsUpdates", "skipNotice", "stormHeadsUp"] },
+  { title: "Visits", keys: ["visitReminders", "reminderMorningOf", "clientReschedule", "clientRedo", "onMyWayEmail", "visitDoneEmail", "smsUpdates", "skipNotice", "stormHeadsUp"] },
   { title: "Quotes", keys: ["quoteFollowUp", "quoteFollowUp2"] },
   { title: "Invoices & payments", keys: ["autoSendVisitInvoices", "allowPartialPayments", "tipsEnabled", "autoPay", "lateFee"] },
   { title: "Reviews & marketing", keys: ["reviewRequests", "reviewFollowUp", "missedCallText"] },

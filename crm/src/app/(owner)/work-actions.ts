@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { SkipReason, VisitState } from "@/generated/prisma/client";
 import { requireOwner } from "@/server/auth";
+import { bookRedo } from "@/server/ops/redo";
 import { addReturnVisit, addVisit, deleteVisit, scheduleVisit, setIceMeltBags, transitionVisit } from "@/server/ops/visits";
 import { createSnowPlan, renewalCandidates, renewalSeason, setJobClosed, setPlanPaused, updatePlan, type PlanBilling } from "@/server/ops/jobs";
 import { db } from "@/server/db";
@@ -63,6 +64,12 @@ export async function visitTransition(f: FormData) {
 export async function visitReturn(f: FormData) {
   const user = await requireOwner();
   await run(f, () => addReturnVisit(user, str(f, "id"), str(f, "billable") === "1"));
+}
+
+/** A free redo of a finished visit. Past the client's window it still goes through, once confirmed. */
+export async function visitRedo(f: FormData) {
+  const user = await requireOwner();
+  await run(f, () => bookRedo({ businessId: user.businessId, visitId: str(f, "id"), reason: str(f, "reason"), date: str(f, "date") || null, by: "staff", userId: user.id, confirmLate: f.get("late") === "on" }));
 }
 
 /** How much ice melt went down on a finished visit; blank clears it. */

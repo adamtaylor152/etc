@@ -10,7 +10,7 @@ import { JOB_STATUS_LABEL, type JobStatus } from "@/server/status/job";
 
 export const metadata = { title: "Jobs" };
 const KIND: Record<JobKind, string> = { ONE_OFF: "One-off", RECURRING: "Recurring", SNOW_PLAN: "Every snowfall" };
-const STATUSES: JobStatus[] = ["LATE", "TODAY", "UNSCHEDULED", "UPCOMING", "REQUIRES_INVOICING", "ACTION_REQUIRED", "ON_PLAN", "PAUSED", "ARCHIVED"];
+const STATUSES: JobStatus[] = ["REDO", "LATE", "TODAY", "UNSCHEDULED", "UPCOMING", "REQUIRES_INVOICING", "ACTION_REQUIRED", "ON_PLAN", "PAUSED", "ARCHIVED"];
 
 export default async function Jobs({ searchParams }: PageProps<"/jobs">) {
   await requireOwner();
@@ -45,7 +45,7 @@ export default async function Jobs({ searchParams }: PageProps<"/jobs">) {
   return (
     <ListPage
       title="Jobs" base="/jobs" params={params} at={at} newHref="/jobs/new" newLabel="New job" searchPlaceholder="Search jobs, clients, addresses"
-      overview={["LATE", "TODAY", "UNSCHEDULED", "REQUIRES_INVOICING", "ACTION_REQUIRED", "UPCOMING", "ON_PLAN"].map((s) => ({
+      overview={["REDO", "LATE", "TODAY", "UNSCHEDULED", "REQUIRES_INVOICING", "ACTION_REQUIRED", "UPCOMING", "ON_PLAN"].map((s) => ({
         label: JOB_STATUS_LABEL[s as JobStatus], count: count(s as JobStatus), dot: JOB_DOT[s as JobStatus], active: status === s,
         href: listHref("/jobs", params, { status: s, q: undefined }),
       }))}
@@ -66,7 +66,7 @@ export default async function Jobs({ searchParams }: PageProps<"/jobs">) {
         { key: "status", label: "Status", sortable: true },
       ]}
       rows={rows.map((j) => {
-        const nv = nextVisit({ visits: j.visits.map((v) => ({ state: v.state, scheduledDate: dateOnly(v.scheduledDate) })) });
+        const nv = nextVisit({ visits: j.visits.map((v) => ({ state: v.state, scheduledDate: dateOnly(v.scheduledDate), isRedo: v.isRedo })) });
         return {
           id: j.id, href: `/jobs/${j.id}`,
           cells: {

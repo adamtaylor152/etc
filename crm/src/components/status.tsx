@@ -3,7 +3,7 @@ import { JOB_STATUS_LABEL, VISIT_STATUS_LABEL, type JobStatus, type VisitStatus 
 import { Badge, DOT, type Tone } from "./ui";
 
 const JOB_TONE: Record<JobStatus, Tone> = {
-  ARCHIVED: "gray", LATE: "red", TODAY: "blue", REQUIRES_INVOICING: "amber", UPCOMING: "blue",
+  ARCHIVED: "gray", REDO: "red", LATE: "red", TODAY: "blue", REQUIRES_INVOICING: "amber", UPCOMING: "blue",
   ON_PLAN: "green", PAUSED: "gray", UNSCHEDULED: "amber", ACTION_REQUIRED: "amber",
 };
 const VISIT_TONE: Record<VisitStatus, Tone> = {

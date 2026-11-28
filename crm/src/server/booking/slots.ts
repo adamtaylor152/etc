@@ -94,6 +94,19 @@ export async function claimReschedule(businessId: string, visit: { id: string; a
   return w && freeInWindow(await visitAvailability(businessId, visit, date, date), date, w) ? w : null;
 }
 
+/** Open days and windows for a redo: anyone free will do (the same people first, when it's booked). */
+export const redoTimes = (businessId: string) => rescheduleTimes(businessId, { id: "", assignees: [] });
+/** Re-checks a picked redo time against live availability: who takes it (the same person if they're free), or null if it's gone. */
+export async function claimRedoSlot(businessId: string, prefer: string[], date: string, windowKey: string) {
+  const first = addDays(todayLocal(), LEAD_DAYS);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < first || date > addDays(first, WINDOW_DAYS)) return null;
+  const w = windowOf((await getSettings(db, businessId)).arrivalWindows, windowKey);
+  if (!w) return null;
+  const av = await loadAvailability(businessId, date, date);
+  const hit = freeInWindow({ ...av, people: av.people.filter((p) => prefer.includes(p.id)) }, date, w) ?? freeInWindow(av, date, w);
+  return hit ? { w, userId: hit.userId } : null;
+}
+
 type MovableVisit = {
   id: string; businessId: string; jobId: string; scheduledDate: Date | null; recurrenceDate: Date | null; assignees: { userId: string }[];
   job: { title: string; clientId: string; client: { firstName: string; lastName: string; companyName?: string | null; email: string; emailBouncedAt: Date | null } };

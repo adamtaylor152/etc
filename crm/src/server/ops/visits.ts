@@ -57,6 +57,8 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     if (to === "SKIPPED") Object.assign(data, { skippedAt: now, skipReason: extra.skipReason ?? "OTHER", skipNote: extra.skipNote || null });
     if (to === "SCHEDULED") Object.assign(data, { completedAt: null, skippedAt: null, skipReason: null, skipNote: null, enRouteAt: null, arrivedAt: null, iceMeltBags: null });
     const updated = await tx.visit.update({ where: { id: visitId }, data });
+    // A redo that reopened a closed job closes it again, unless something else is planned on it.
+    if ((to === "COMPLETED" || to === "CANCELLED") && v.isRedo && v.redoReopenedJob && !(await tx.visit.count({ where: { jobId: v.jobId, state: { in: ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"] } } }))) await tx.job.update({ where: { id: v.jobId }, data: { closedAt: now } });
     // This push carried the once-per-storm charge and is no longer done: the charge moves to another completed push.
     if ((to === "SCHEDULED" || to === "CANCELLED") && v.snowEventId && v.charges.some((c) => !c.invoiceLineItemId && c.name.startsWith(STORM_CHARGE))) await rebuildStormCharges(tx, v.snowEventId, v.jobId);
 
@@ -139,7 +141,7 @@ export async function addVisitExtra(client: { id: string; businessId: string }, 
   return db.$transaction(async (tx) => {
     const service = (await addOnServices(client.businessId)).find((s) => s.id === serviceId);
     // Locks the visit row, so this can't slip in while the visit is being completed (see transitionTx).
-    const locked = await tx.visit.updateMany({ where: { id: visitId, businessId: client.businessId, state: "SCHEDULED", job: { clientId: client.id, closedAt: null, sizeHoldAt: null } }, data: { state: "SCHEDULED" } });
+    const locked = await tx.visit.updateMany({ where: { id: visitId, businessId: client.businessId, state: "SCHEDULED", isRedo: false, job: { clientId: client.id, closedAt: null, sizeHoldAt: null } }, data: { state: "SCHEDULED" } });
     if (!service || locked.count !== 1) throw new TransitionError("That can't be added to this visit any more");
     const v = await tx.visit.findUniqueOrThrow({ where: { id: visitId }, include: { job: { include: { lineItems: true } }, extras: true } });
     if (!extrasOffered([service], v.job, v.extras).length) throw new TransitionError("That's already part of this visit");
@@ -246,7 +248,7 @@ export async function setIceMeltBags(user: Actor, visitId: string, bags: number 
 export async function setVisitLines(user: Actor, visitId: string, lines: OverrideLine[] | null) {
   await db.$transaction(async (tx) => {
     const v = await tx.visit.findFirstOrThrow({ where: { id: visitId, businessId: user.businessId }, include: { job: true, charges: true } });
-    const lock = visitLinesLock({ state: v.state, invoiced: v.charges.some((c) => c.invoiceLineItemId), kind: v.job.kind, billingType: v.job.billingType, closedAt: v.job.closedAt });
+    const lock = visitLinesLock({ isRedo: v.isRedo, state: v.state, invoiced: v.charges.some((c) => c.invoiceLineItemId), kind: v.job.kind, billingType: v.job.billingType, closedAt: v.job.closedAt });
     if (lock) throw new TransitionError(lock);
     const next = lines?.length ? lines.map((l) => ({ name: l.name, ...(l.description ? { description: l.description } : {}), quantity: l.quantity, unitPriceCents: l.unitPriceCents })) : null;
     await tx.visit.update({ where: { id: visitId }, data: { lineOverrides: next ?? Prisma.DbNull } });

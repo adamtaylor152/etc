@@ -190,6 +190,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
               </ul>
             </div>
           )}
+          {cur.isRedo && <p className="mt-3 rounded-xl border border-sky/40 bg-sky/10 p-3 text-sm font-medium">Redo: the client wasn’t happy last time.{cur.redoReason ? ` ${cur.redoReason}` : ""}</p>}
           {cur.isReturn && <p className="mt-3 rounded-xl border border-sky/40 bg-sky/10 p-3 text-sm font-medium">Return visit: we’ve already been here this storm. Clear what came back (usually the driveway end).</p>}
           {cur.extras?.length > 0 && <p className="mt-3 rounded-xl border border-sky/40 bg-sky/10 p-3 text-sm font-medium">Also this visit: {cur.extras.join(", ")}</p>}
 

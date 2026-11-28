@@ -165,7 +165,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
                               <span className="mt-1 flex flex-wrap gap-1.5">{v.property.routePriority && <Badge tone="blue">Do first</Badge>}{unchecked && <Badge tone="amber">Size not checked</Badge>}</span>
                             )}
                             <span className="mt-0.5 block text-sm text-ink-soft">
-                              {clientName(v.job.client)} · {v.isReturn ? <span className="font-semibold text-navy">Return visit</span> : v.job.kind === "SNOW_PLAN" ? "Every snowfall" : v.job.title}
+                              {clientName(v.job.client)} · {v.isRedo ? <span className="font-semibold text-red-700">Redo</span> : v.isReturn ? <span className="font-semibold text-navy">Return visit</span> : v.job.kind === "SNOW_PLAN" ? "Every snowfall" : v.job.title}
                               {v.iceMeltApplied || v.job.iceMelt ? " · ice melt" : ""}{v.pushNumber && v.pushNumber > 1 ? ` · push ${v.pushNumber}` : ""}
                               {times.usual.has(v.id) && ` · usually ${times.usual.get(v.id)} min`}
                             </span>
