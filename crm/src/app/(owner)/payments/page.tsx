@@ -34,7 +34,7 @@ export default async function Payments({ searchParams }: PageProps<"/payments">)
         </>} />
       {toMatch > 0 && (
         <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          <p><span className="font-semibold">{toMatch.toLocaleString("en-CA")} e-Transfer{toMatch === 1 ? "" : "s"} to match.</span> Money arrived that we couldn&apos;t tie to an invoice automatically.</p>
+          <p><span className="font-semibold">{toMatch.toLocaleString("en-CA")} e-Transfer{toMatch === 1 ? "" : "s"} to match.</span> Money arrived that we couldn’t tie to an invoice automatically.</p>
           <ButtonLink href="/payments/unmatched" variant="primary">Match payments</ButtonLink>
         </div>
       )}

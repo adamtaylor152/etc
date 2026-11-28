@@ -127,7 +127,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
                 <Field label="Billing" hint="How the job is invoiced"><select name="billingType" className={inputCls} defaultValue="FIXED_PRICE"><option value="FIXED_PRICE">Fixed price (the quote)</option><option value="PER_VISIT">Per visit</option></select></Field>
                 <div className="sm:pb-5"><Button className="w-full">Convert to job</Button></div>
                 {q.depositRequired && deposit && deposit.status !== "PAID" && deposit.status !== "VOID" && (
-                  <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 sm:col-span-3"><input type="checkbox" name="skipDeposit" className="mt-0.5 size-4 shrink-0" /> The required deposit isn&apos;t paid yet. Book without the deposit.</label>
+                  <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 sm:col-span-3"><input type="checkbox" name="skipDeposit" className="mt-0.5 size-4 shrink-0" /> The required deposit isn’t paid yet. Book without the deposit.</label>
                 )}
               </form>
             </Card>
@@ -213,7 +213,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
             {deposit && <p className="mb-2 rounded-lg bg-tint px-3 py-2.5 text-sm">Deposit <span className="tabular-nums">{cad(depositCents(q.totalCents, q.depositType, q.depositValue))}</span>{q.depositRequired && " (required)"}: {deposit.status === "PAID" ? <span className="font-semibold text-emerald-700">paid</span> : deposit.status === "VOID" ? <>not needed, <Link href={`/invoices/${deposit.id}`} className={link}>invoice #{deposit.number}</Link> was voided{deposit.voidReason ? ` (${deposit.voidReason.charAt(0).toLowerCase()}${deposit.voidReason.slice(1)})` : ""}</> : <><Link href={`/invoices/${deposit.id}`} className={link}>invoice #{deposit.number}</Link> · <Link href={`/clients/${q.clientId}/collect?invoice=${deposit.id}`} className={link}>record deposit</Link></>}{deposit.appliedToInvoiceId && deposit.status !== "VOID" && " · applied to the job invoice"}</p>}
             {!deposit && q.depositType !== "NONE" && <p className="mb-2 text-sm text-ink-soft">Deposit <span className="tabular-nums">{cad(depositCents(q.totalCents, q.depositType, q.depositValue))}</span>{q.depositRequired && " (required)"}: invoiced when the client approves.</p>}
             <Dl rows={[["Sent", q.sentAt ? `${prettyDateTime(q.lastSentAt ?? q.sentAt)} by ${q.lastSentVia === "SMS" ? "text" : "email"}` : "Not yet"], ["Good until", prettyDate(dateOnly(q.validUntil))], ["Approved", q.approvedAt ? `${prettyDateTime(q.approvedAt)} by ${q.approvedByName}` : null], ["Option chosen", chosen?.name ?? null]]} />
-            {awaiting && !textable && <p className="mt-2 text-xs text-ink-soft">Send by text is offered when texting is set up and the client has a mobile number, said yes to text updates and hasn&apos;t texted STOP.</p>}
+            {awaiting && !textable && <p className="mt-2 text-xs text-ink-soft">Send by text is offered when texting is set up and the client has a mobile number, said yes to text updates and hasn’t texted STOP.</p>}
             <div className="mt-3 space-y-3 border-t border-line-soft pt-3">
               {awaiting && (
                 <details>

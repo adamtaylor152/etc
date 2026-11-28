@@ -24,7 +24,7 @@ export function NotesCard({ notes, target, path, title = "Internal notes", isCli
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <FilePicker name="file" multiple label="Attach files" aria-label="Attach photos or files" />
           {isClient && <label className={check}><input type="checkbox" name="pinned" className="size-4" />Pin to top</label>}
-          {isClient && <label className={check} title="Also show this note on the client's requests, quotes and jobs"><input type="checkbox" name="linkDownstream" value="on" defaultChecked className="size-4" />Show on their work</label>}
+          {isClient && <label className={check} title="Also show this note on the client’s requests, quotes and jobs"><input type="checkbox" name="linkDownstream" value="on" defaultChecked className="size-4" />Show on their work</label>}
           <Button variant="secondary" className="ml-auto">Save note</Button>
         </div>
       </form>

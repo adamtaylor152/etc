@@ -14,7 +14,7 @@ export const metadata = { title: { absolute: "Your job report · etc." } };
 export default async function VisitReport({ params }: PageProps<"/v/[token]">) {
   const { token } = await params;
   const t = await peekToken(db, token, ["VISIT_REPORT"]);
-  if (!t.ok || !t.token.visitId) return <LinkProblem title="This link has expired">Get in touch and we&apos;ll send your photos again.</LinkProblem>;
+  if (!t.ok || !t.token.visitId) return <LinkProblem title="This link has expired">Get in touch and we’ll send your photos again.</LinkProblem>;
   const v = await db.visit.findUniqueOrThrow({
     where: { id: t.token.visitId },
     include: { property: true, job: true, attachments: { where: { deletedAt: null, sharedWithClient: true }, orderBy: { createdAt: "asc" } } },

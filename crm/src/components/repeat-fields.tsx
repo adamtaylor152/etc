@@ -38,7 +38,7 @@ export function RepeatFields({ freq: freq0 = "WEEKLY", interval = 1, byDay = [],
               </label>
             ))}
           </div>
-          <p className="mt-1.5 text-xs text-ink-soft">None ticked = the start date&apos;s weekday.</p>
+          <p className="mt-1.5 text-xs text-ink-soft">None ticked = the start date’s weekday.</p>
         </fieldset>
       )}
       {freq === "MONTHLY" && (

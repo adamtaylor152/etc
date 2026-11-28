@@ -44,14 +44,14 @@ export async function Gallery({ photos, back, controls = true }: { photos: Attac
                 {(p.kind === "BEFORE" || p.kind === "AFTER") && (
                   <form action={photoShowcase}>
                     <input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} /><input type="hidden" name="on" value={p.showcase ? "0" : "1"} />
-                    <button aria-pressed={p.showcase} title="Show on etccrew.ca (only with the client's OK)" className={`${ctl} ${p.showcase ? "text-blue" : "text-ink-soft"}`}>
+                    <button aria-pressed={p.showcase} title="Show on etccrew.ca (only with the client’s OK)" className={`${ctl} ${p.showcase ? "text-blue" : "text-ink-soft"}`}>
                       <Star className={`size-3.5 ${p.showcase ? "fill-current" : ""}`} aria-hidden />{p.showcase ? "On website" : "Website"}
                     </button>
                   </form>
                 )}
                 <form action={photoDelete}>
                   <input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={back} />
-                  <ConfirmButton message="Delete this photo? This can't be undone." className="inline-flex min-h-8 items-center rounded-md px-1 font-medium text-ink-soft hover:bg-red-50 hover:text-red-700" aria-label="Delete photo">Delete</ConfirmButton>
+                  <ConfirmButton message="Delete this photo? This can’t be undone." className="inline-flex min-h-8 items-center rounded-md px-1 font-medium text-ink-soft hover:bg-red-50 hover:text-red-700" aria-label="Delete photo">Delete</ConfirmButton>
                 </form>
               </div>
             )}

@@ -46,7 +46,7 @@ export function CampaignBlocks({ initial, disabled }: { initial: Block[]; disabl
             ))}
           </div>
         )}
-        <p className="text-xs text-ink-soft">Use {FIRST_NAME} for the client&apos;s first name. Your mailing address and an unsubscribe link are added automatically.</p>
+        <p className="text-xs text-ink-soft">Use {FIRST_NAME} for the client’s first name. Your mailing address and an unsubscribe link are added automatically.</p>
       </div>
 
       <div>

@@ -20,7 +20,7 @@ export async function signInPerson(f: FormData) {
     : await db.visit.findFirst({ where: { id, businessId: user.businessId }, include: { job: true } }).then((v) => v && { clientId: v.job.clientId });
   if (!target) redirect("/");
   const back = kind === "quote" ? `/quotes/${id}` : kind === "invoice" ? `/invoices/${id}` : `/visits/${id}`;
-  if ("closed" in target && target.closed) redirect(`${back}?error=${encodeURIComponent("This invoice is closed, so it can't be signed.")}`);
+  if ("closed" in target && target.closed) redirect(`${back}?error=${encodeURIComponent("This invoice is closed, so it can’t be signed.")}`);
   try {
     await saveSignature({
       businessId: user.businessId, kind: kind === "quote" ? "QUOTE" : kind === "invoice" ? "INVOICE" : "VISIT",

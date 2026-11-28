@@ -31,7 +31,7 @@ function Vars({ k }: { k: string }) {
 }
 const Unknown = ({ names }: { names: string[] }) => names.length === 0 ? null : (
   <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-950">
-    {names.map((n) => `{{${n}}}`).join(", ")} {names.length === 1 ? "isn't" : "aren't"} on the list for this message, so {names.length === 1 ? "it" : "they"} will send as nothing. Check the spelling.
+    {names.map((n) => `{{${n}}}`).join(", ")} {names.length === 1 ? "isn’t" : "aren’t"} on the list for this message, so {names.length === 1 ? "it" : "they"} will send as nothing. Check the spelling.
   </p>
 );
 
@@ -88,7 +88,7 @@ export function SmsEditor({ k, saved }: { k: SmsKey; saved: string | null }) {
         <div className="space-y-3">
           <Textarea name="body" rows={4} value={body} onChange={(e) => setBody(e.target.value)} maxLength={600} aria-label={`${meta.label} text`} />
           <Unknown names={unknownVars(body, allowedVars(k))} />
-          {body.trim() && final.added.length > 0 && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-950">This text has to say {final.added.join(" and ")}, so we&apos;ll add it to the end.</p>}
+          {body.trim() && final.added.length > 0 && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-950">This text has to say {final.added.join(" and ")}, so we’ll add it to the end.</p>}
           <div className="rounded-lg bg-tint p-3">
             <p className="mb-2 text-xs font-medium text-ink-soft">What the client gets</p>
             <p className="ml-auto w-fit max-w-[min(22rem,100%)] whitespace-pre-line [overflow-wrap:anywhere] rounded-2xl rounded-br-md bg-blue px-3.5 py-2 text-[15px] leading-snug text-white">{body.trim() ? sample : fill(meta.text, meta.sample)}</p>

@@ -15,7 +15,7 @@ export function DepthTierFields({ tiers, hint }: { tiers: DepthTier[]; hint?: st
           </span>
         ))}
       </div>
-      <p className="mt-2 text-xs text-ink-soft">{hint ?? "Added to the per push / per storm price when the snow is deeper than that (the depth entered on the visit, else the storm's). The deepest row that applies is used. Blank = one flat price. A seasonal price ignores these."}</p>
+      <p className="mt-2 text-xs text-ink-soft">{hint ?? "Added to the per push / per storm price when the snow is deeper than that (the depth entered on the visit, else the storm’s). The deepest row that applies is used. Blank = one flat price. A seasonal price ignores these."}</p>
     </fieldset>
   );
 }

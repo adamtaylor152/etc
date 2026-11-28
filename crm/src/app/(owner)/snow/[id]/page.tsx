@@ -147,15 +147,15 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
               </Card>
             );
           })}
-          {!visits.length && <Empty>{ev.status === "FORECAST" ? "No visits yet. Start the storm to create today's visits." : "No plans met the trigger, so this storm has no visits."}</Empty>}
+          {!visits.length && <Empty>{ev.status === "FORECAST" ? "No visits yet. Start the storm to create today’s visits." : "No plans met the trigger, so this storm has no visits."}</Empty>}
         </div>
 
         {/* The one destructive control sits by itself, after everything routine. */}
         {(ev.status === "FORECAST" || live) && (
           <section className="rounded-xl border border-line bg-white p-4 shadow-card sm:p-5 lg:col-start-3 lg:row-start-2" aria-label="Cancel storm">
             <h2 className="font-display text-[0.95rem] font-semibold">Forecast bust?</h2>
-            <p className="mt-1 text-sm text-ink-soft">Cancelling the storm cancels every visit on it that isn&apos;t done yet. Visits already done are kept.</p>
-            <form action={stormCancel} className="mt-3">{hidden}<ConfirmButton message="Cancel this storm? Every visit on it that isn't done yet is cancelled." className={btn("danger", "w-full")}>Cancel storm</ConfirmButton></form>
+            <p className="mt-1 text-sm text-ink-soft">Cancelling the storm cancels every visit on it that isn’t done yet. Visits already done are kept.</p>
+            <form action={stormCancel} className="mt-3">{hidden}<ConfirmButton message="Cancel this storm? Every visit on it that isn’t done yet is cancelled." className={btn("danger", "w-full")}>Cancel storm</ConfirmButton></form>
           </section>
         )}
       </div>

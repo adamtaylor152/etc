@@ -84,8 +84,8 @@ async function seasonPlans(businessId: string, seasonId?: string) {
     }),
   }));
   const from = plans.reduce((a, p) => ({ timers: a.timers + p.labourFrom.timers, onSite: a.onSite + p.labourFrom.onSite, none: a.none + p.labourFrom.none }), { timers: 0, onSite: 0, none: 0 });
-  const note = `${season.name}. Revenue = invoiced (void and written-off invoices left out) + charges not invoiced yet. Labour = time entries × each person's hourly cost (${from.timers.toLocaleString("en-CA")} visit${from.timers === 1 ? "" : "s"} had a timer); `
-    + `visits nobody timed use minutes on site, Arrived to Done, × the hourly cost of whoever completed them (${from.onSite.toLocaleString("en-CA")}); ${from.none.toLocaleString("en-CA")} had neither and count no labour. Expenses are the ones linked to the plan's job.`;
+  const note = `${season.name}. Revenue = invoiced (void and written-off invoices left out) + charges not invoiced yet. Labour = time entries × each person’s hourly cost (${from.timers.toLocaleString("en-CA")} visit${from.timers === 1 ? "" : "s"} had a timer); `
+    + `visits nobody timed use minutes on site, Arrived to Done, × the hourly cost of whoever completed them (${from.onSite.toLocaleString("en-CA")}); ${from.none.toLocaleString("en-CA")} had neither and count no labour. Expenses are the ones linked to the plan’s job.`;
   return { plans, note };
 }
 
@@ -182,7 +182,7 @@ export const REPORTS: Record<string, Report> = {
     },
   },
   "community-profit": {
-    title: "Snow profit by community", sub: "The season's every-snowfall plans rolled up by community: where the route makes money and where it doesn't.", ranged: false, seasonal: true,
+    title: "Snow profit by community", sub: "The season’s every-snowfall plans rolled up by community: where the route makes money and where it doesn’t.", ranged: false, seasonal: true,
     async run(businessId, r) {
       const { plans, note } = await seasonPlans(businessId, r.season);
       const by = new Map<string, number[]>(); // plans, losing, visits, invoiced, unbilled, labour, expenses, profit

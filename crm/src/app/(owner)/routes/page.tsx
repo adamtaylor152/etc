@@ -94,13 +94,13 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
                       <div className="min-w-0 flex-1"><Field label="Set off at"><Input key={`${day}-${setOff}`} type="time" name="start" defaultValue={setOff ?? (day === todayLocal() ? "" : "08:00")} /></Field></div>
                       <Button variant="secondary">Update times</Button>
                     </div>
-                    <p className="mt-1.5 text-xs text-ink-soft">Arrival times are worked out from this. Left blank, today&apos;s route runs from now and other days from 8:00 a.m.</p>
+                    <p className="mt-1.5 text-xs text-ink-soft">Arrival times are worked out from this. Left blank, today’s route runs from now and other days from 8:00 a.m.</p>
                   </form>
                 )}
                 <form action={routeAutoOrder}>
                   <input type="hidden" name="back" value={here} />
                   <div className="flex flex-wrap items-center gap-2">
-                    {starters.length > 0 && <select name="from" aria-label="Auto-order starting from" className={`${inputCls} w-auto min-w-44 flex-1`}><option value="">From the depot</option>{starters.map((u) => <option key={u.id} value={u.id}>From {who(u)}&apos;s start</option>)}</select>}
+                    {starters.length > 0 && <select name="from" aria-label="Auto-order starting from" className={`${inputCls} w-auto min-w-44 flex-1`}><option value="">From the depot</option>{starters.map((u) => <option key={u.id} value={u.id}>From {who(u)}’s start</option>)}</select>}
                     <Button variant="secondary">Auto-order</Button>
                   </div>
                   <p className="mt-1.5 text-xs text-ink-soft">Re-plans the standing route for every day by drive time, and clears any day-only orders.</p>
@@ -112,7 +112,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
                       <input type="hidden" name="back" value={here} />{storm ? <input type="hidden" name="storm" value={storm.id} /> : <input type="hidden" name="date" value={day} />}
                       <PeopleChips people={team.map((u) => ({ id: u.id, name: who(u) }))} checked label="Split between" />
                       <Button variant="secondary" className="mt-3">Split route</Button>
-                      <p className="mt-2 text-xs text-ink-soft">Keeps each community together and evens out the estimated time (driving plus {times.serviceMin} min a stop). Replaces who&apos;s assigned to open stops.</p>
+                      <p className="mt-2 text-xs text-ink-soft">Keeps each community together and evens out the estimated time (driving plus {times.serviceMin} min a stop). Replaces who’s assigned to open stops.</p>
                     </form>
                   </details>
                 )}
@@ -149,7 +149,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
                 <div className="-my-1">
                   <RouteReorder action={routeReorder} hidden={{ back: here }} start={stopNo.get(g.visits[0]?.id) ?? 1}
                     saves={[
-                      { label: storm ? "This storm only" : "This day only", scope: "day", hint: storm ? "Only this storm's visits move. The standing route stays as it is." : `Only ${prettyDate(day)} changes. The standing route stays as it is.`, primary: true },
+                      { label: storm ? "This storm only" : "This day only", scope: "day", hint: storm ? "Only this storm’s visits move. The standing route stays as it is." : `Only ${prettyDate(day)} changes. The standing route stays as it is.`, primary: true },
                       { label: "Every time", scope: "always", hint: "Becomes the standing route, used for every day and storm from now on." },
                     ]}
                     items={g.visits.map((v) => {

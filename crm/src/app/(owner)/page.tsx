@@ -153,14 +153,14 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         <h1 className="font-display text-[1.7rem] font-semibold leading-tight sm:text-[2rem]">Good {hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}</h1>
         <div className="mt-5 grid gap-x-8 gap-y-6 border-t border-white/12 pt-5 lg:has-[[data-snow]]:grid-cols-2">
           <Suspense fallback={null}><SnowBanner businessId={bid} /></Suspense>
-          <section aria-label="Today's route" className="@container flex min-w-0 flex-col max-lg:[[data-snow]+&]:border-t max-lg:[[data-snow]+&]:border-white/12 max-lg:[[data-snow]+&]:pt-5 lg:[[data-snow]+&]:border-l lg:[[data-snow]+&]:border-white/12 lg:[[data-snow]+&]:pl-8">
+          <section aria-label="Today’s route" className="@container flex min-w-0 flex-col max-lg:[[data-snow]+&]:border-t max-lg:[[data-snow]+&]:border-white/12 max-lg:[[data-snow]+&]:pt-5 lg:[[data-snow]+&]:border-l lg:[[data-snow]+&]:border-white/12 lg:[[data-snow]+&]:pl-8">
             <div className="grid gap-x-10 gap-y-4 @2xl:grid-cols-2">
               <div>
-                <p className="text-sm font-medium text-sky">Today&apos;s route</p>
+                <p className="text-sm font-medium text-sky">Today’s route</p>
                 {route.total ? (
                   <>
                     <p className="mt-2 font-display text-[1.7rem] font-semibold leading-none tabular-nums">{figure(route.done)} of {figure(route.total)} <span className="text-base font-medium text-white/70">done{route.skipped > 0 && <> · {figure(route.skipped)} skipped</>} · {figure(route.open)} to go</span></p>
-                    <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-label="Today's progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={route.pct}>
+                    <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-label="Today’s progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={route.pct}>
                       <div className="h-full rounded-full bg-emerald-400" style={{ width: `${route.pct}%` }} />
                     </div>
                   </>
@@ -235,7 +235,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       </div>
 
       <div className="grid items-start gap-5 lg:grid-cols-3 [&>*]:min-w-0">{/* min-w-0: cut-off rows must shrink, not widen the page */}
-        <Card className="lg:col-span-2" title="Today's appointments" actions={
+        <Card className="lg:col-span-2" title="Today’s appointments" actions={
           <div className="flex gap-1 rounded-lg bg-tint p-1" role="group" aria-label="Group by">
             <Link href="/" aria-current={!byPerson ? "true" : undefined} className={`${seg} ${!byPerson ? "bg-white text-navy shadow-sm" : "text-ink-soft hover:text-navy"}`}>Visits</Link>
             <Link href="/?view=people" aria-current={byPerson ? "true" : undefined} className={`${seg} ${byPerson ? "bg-white text-navy shadow-sm" : "text-ink-soft hover:text-navy"}`}>People</Link>

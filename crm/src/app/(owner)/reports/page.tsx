@@ -99,7 +99,7 @@ export default async function Reports({ searchParams }: PageProps<"/reports">) {
 
   return (
     <>
-      <PageHeader title="Reports" sub={`${period}, unless a card says otherwise. Card fees aren't subtracted.`} />
+      <PageHeader title="Reports" sub={`${period}, unless a card says otherwise. Card fees aren’t subtracted.`} />
       <RangeBar base="/reports" presets={PRESETS} range={r} />
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Money in" value={cad(total)} sub="payments received, after refunds" />

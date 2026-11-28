@@ -59,7 +59,7 @@ export default async function SizeCheck({ searchParams }: PageProps<"/snow/sizes
                     </div>
                     <p className={`mt-1 text-ink-soft ${row}`}><Link href={`/clients/${p.clientId}`} className={rowLink}>{clientName(p.client)}</Link> <span>· booked as <span className="font-semibold text-navy">{SIZES[size].short}</span>{p.extraWalk ? " + extra sidewalk" : ""}</span></p>
                     <ul className="mt-1 space-y-0.5 text-ink-soft">
-                      {p.jobs.map((j) => { const c = currentCharge(j.lineItems); return <li key={j.id} className={row}><Link href={`/jobs/${j.id}`} className={`${rowLink} shrink-0`}>Job #{j.number}</Link> <span>· {j.kind === "SNOW_PLAN" ? "every snowfall" : "one-time"} · <span className="tabular-nums">{j.snowBillingMode === "SEASONAL" ? "flat season price (size won't change it)" : cad(c.base + c.walk)}</span></span></li>; })}
+                      {p.jobs.map((j) => { const c = currentCharge(j.lineItems); return <li key={j.id} className={row}><Link href={`/jobs/${j.id}`} className={`${rowLink} shrink-0`}>Job #{j.number}</Link> <span>· {j.kind === "SNOW_PLAN" ? "every snowfall" : "one-time"} · <span className="tabular-nums">{j.snowBillingMode === "SEASONAL" ? "flat season price (size won’t change it)" : cad(c.base + c.walk)}</span></span></li>; })}
                     </ul>
                     {p.lat != null && p.lng != null && <a href={`https://www.google.com/maps/@${p.lat},${p.lng},40m/data=!3m1!1e3`} target="_blank" rel="noreferrer" className={`mt-2 inline-flex min-h-8 items-center gap-1.5 text-xs ${link}`}><ExternalLink className="size-3.5" aria-hidden />Open in Google Maps (measure distance)</a>}
                     {held && pend && (

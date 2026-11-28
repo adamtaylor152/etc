@@ -43,7 +43,7 @@ export async function SnowBanner({ businessId }: { businessId: string }) {
           <li key={d.day} className="rounded-lg bg-white/10 px-3 py-2 text-sm tabular-nums"><span className="font-semibold">{d.day === today ? "Today" : prettyDate(d.day)}</span> · {d.cm < 1 ? "<1" : `~${Math.round(d.cm)}`} cm{d.lo != null && ` · ${Math.round(d.lo)}° to ${Math.round(d.hi!)}°`}</li>
         ))}
       </ul>
-      <p className="mt-3 text-sm text-white/80">{hit ? <><span className="font-semibold text-white">{figure(hit)} plan{hit === 1 ? "" : "s"}</span> would trigger at ~{Math.round(peak)} cm.</> : "Below every plan's trigger so far."}</p>
+      <p className="mt-3 text-sm text-white/80">{hit ? <><span className="font-semibold text-white">{figure(hit)} plan{hit === 1 ? "" : "s"}</span> would trigger at ~{Math.round(peak)} cm.</> : "Below every plan’s trigger so far."}</p>
       <p className="mt-1 text-xs text-white/60">Forecast: MET Norway, updated every 30 min. 1 mm of water ≈ 1 cm of snow.</p>
       <div className="mt-auto pt-4"><Link href="/snow" className={onDark}>Prepare for snow</Link></div>
     </section>

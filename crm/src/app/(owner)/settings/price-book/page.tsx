@@ -121,7 +121,7 @@ export default async function PriceBook({ searchParams }: PageProps<"/settings/p
         <div id="new">
           <Card title="New service"><ServiceForm checklists={checklists} /></Card>
         </div>
-        <p className="max-w-[70ch] text-xs text-ink-soft">Archived services drop out of pickers and the booking page but stay on past quotes, jobs and invoices; nothing is ever deleted. The tax-exempt flag, cost and usual time are recorded here but don&apos;t change invoices or scheduling yet.</p>
+        <p className="max-w-[70ch] text-xs text-ink-soft">Archived services drop out of pickers and the booking page but stay on past quotes, jobs and invoices; nothing is ever deleted. The tax-exempt flag, cost and usual time are recorded here but don’t change invoices or scheduling yet.</p>
       </div>
     </div>
   );

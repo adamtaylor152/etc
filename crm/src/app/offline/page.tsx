@@ -10,8 +10,8 @@ export default function Offline() {
       <div className="overflow-hidden rounded-xl border border-line bg-white shadow-card">
         <div className="bg-night px-6 py-5 text-white"><Logo className="text-3xl" /></div>
         <div className="p-6">
-        <h1 className="font-display text-xl font-semibold">You&apos;re offline</h1>
-        <p className="mt-2 text-sm text-ink-soft">This page isn&apos;t saved on this device yet. Pages you opened with signal, and your route, still open without it.</p>
+        <h1 className="font-display text-xl font-semibold">You’re offline</h1>
+        <p className="mt-2 text-sm text-ink-soft">This page isn’t saved on this device yet. Pages you opened with signal, and your route, still open without it.</p>
         <div className="mt-5 flex flex-wrap gap-2">
           {/* An empty href is the address this page stands in for, so "Try again" reloads what was asked for. */}
           <a href="" className={btn("primary")}>Try again</a>

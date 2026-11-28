@@ -16,7 +16,7 @@ const TARGETS = [
   { appliesTo: "CLIENT", title: "Client fields", none: "No client fields yet." },
   { appliesTo: "PROPERTY", title: "Property fields", none: "No property fields yet." },
 ] as const;
-const crewHint = "Shown with the stop's notes on the crew's route. Don't use it for prices or anything about money.";
+const crewHint = "Shown with the stop’s notes on the crew’s route. Don’t use it for prices or anything about money.";
 const choicesHint = "One per line";
 
 function Badges({ d }: { d: FieldDef }) {
@@ -38,7 +38,7 @@ function EditRow({ d, open }: { d: FieldDef; open: boolean }) {
           <Field label="Name"><Input name="name" required maxLength={60} defaultValue={d.name} /></Field>
           {d.type === "CHOICE" && <Field label="Choices" hint={`${choicesHint}. Anything already set to a choice you take off keeps it until someone changes it.`}><Textarea name="options" rows={4} defaultValue={d.options.join("\n")} /></Field>}
           <SwitchRow name="showCrew" defaultChecked={d.showCrew} label="Show to crew" description={crewHint} />
-          <p className="text-xs text-ink-soft">{typeLabel(d.type)} field. The type can&apos;t change once a field is made.</p>
+          <p className="text-xs text-ink-soft">{typeLabel(d.type)} field. The type can’t change once a field is made.</p>
           <Button variant="secondary" className={primaryWhenOpen}>Save field</Button>
         </form>
         <form action={fieldArchive} className="border-t border-line pt-3">
@@ -58,7 +58,7 @@ export default async function CustomFields({ searchParams }: PageProps<"/setting
   const archived = all.filter((d) => d.archivedAt);
   return (
     <>
-      <DetailHeader back={{ href: "/settings", label: "Settings" }} title="Custom fields" sub="Your own details to keep on each client or property, like a lockbox number or the best time to call. They show on the client's page and in the client export." />
+      <DetailHeader back={{ href: "/settings", label: "Settings" }} title="Custom fields" sub="Your own details to keep on each client or property, like a lockbox number or the best time to call. They show on the client’s page and in the client export." />
       <Flash error={sp.error} />
       <Saved when={!!sp.saved}>{sp.saved === "archived" ? "Field archived. Restore it from the list below." : "Saved."}</Saved>
       <div className="grid items-start gap-5 lg:grid-cols-2">

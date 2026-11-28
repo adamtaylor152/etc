@@ -104,7 +104,7 @@ export default async function RequestPage({ params, searchParams }: PageProps<"/
             <Card title="Not going ahead?">
               <form action={setRequestArchived} className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="id" value={r.id} /><input type="hidden" name="archive" value="1" />
-                <label className="min-w-0 flex-1 basis-56"><span className="mb-1 block text-sm font-semibold">Why? (optional)</span><Input name="reason" maxLength={200} placeholder="Too far, went with someone else…" aria-label="Reason it didn't go ahead" /></label>
+                <label className="min-w-0 flex-1 basis-56"><span className="mb-1 block text-sm font-semibold">Why? (optional)</span><Input name="reason" maxLength={200} placeholder="Too far, went with someone else…" aria-label="Reason it didn’t go ahead" /></label>
                 <Button variant="danger">Archive request</Button>
               </form>
               <p className="mt-2 text-xs text-ink-soft">Archiving takes it off the open list and counts it as lost in the pipeline. You can unarchive it later.</p>
