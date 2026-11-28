@@ -280,8 +280,25 @@ model User {
   visitAssignments VisitAssignee[]
   taskAssignments  TaskAssignee[]
   timeEntries      TimeEntry[]
+  pushSubscriptions PushSubscription[]
 
   @@unique([businessId, email])
+}
+
+// A browser that turned on notifications (src/server/push.ts). One row per device: a shared phone moves to whoever
+// turns them on there next. Removed when the push service says the device is gone.
+model PushSubscription {
+  id         String   @id @default(cuid())
+  businessId String
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint   String   @unique
+  p256dh     String
+  auth       String
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
 }
 
 model Session {

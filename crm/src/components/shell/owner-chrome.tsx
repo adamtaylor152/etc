@@ -4,6 +4,7 @@ import { CalendarDays, Home, MessageSquare, Snowflake, Users } from "lucide-reac
 import { signOutAction } from "@/app/auth/go/actions";
 import { ServiceWorker } from "@/components/sw-register";
 import { db } from "@/server/db";
+import { pushPublicKey } from "@/server/push";
 import { AppShell } from "./app-shell";
 
 // Phone bottom bar: the five things you need in a cold driveway. Everything else is in the menu drawer.
@@ -23,7 +24,7 @@ export async function OwnerChrome({ user, children }: { user: { businessId: stri
   ]);
   return (
     <>
-      <AppShell counts={{ unread, toMatch }} email={user.email} signOut={signOutAction}>{children}</AppShell>
+      <AppShell counts={{ unread, toMatch }} email={user.email} signOut={signOutAction} pushKey={pushPublicKey()}>{children}</AppShell>
       <ServiceWorker />
       <nav className="no-print fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden" aria-label="Quick">
         {PHONE_NAV.map((n) => (

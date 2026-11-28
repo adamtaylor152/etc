@@ -1,11 +1,13 @@
 // Assignment alerts: when an owner puts work on someone else's day, or moves work they're on, that person gets one
-// short email (and a text if their user record has a phone and texting is set up). Every path that changes who is
+// short email (and a text if their user record has a phone and texting is set up, and a push on any device where
+// they turned notifications on). Every path that changes who is
 // on a visit or task, or when it happens, goes through here. The message is built at send time from their day as
 // it stands then (src/server/runner.ts dayLines: what, where, when; never prices), and the outbox dedupe key is per
 // person per day, so a bulk reschedule or a route split sends one message, not one per visit.
 import { todayLocal } from "../dates";
 import { db, type Db } from "../db";
 import { enqueue, enqueueStaffSms } from "../email/outbox";
+import { pushAssignment } from "../push";
 import { getSettings } from "../settings";
 
 type Actor = { id: string; businessId: string };
@@ -34,6 +36,7 @@ export async function alertAssigned(tx: Db, businessId: string, actorId: string 
     const dedupeKey = alertKey(u.id, date), props = { userId: u.id, date };
     await enqueue(tx, { businessId, template: "crew.assignment", to: u.email, priority: 3, props, dedupeKey, entityType: "User", entityId: u.id, sendAfter });
     await enqueueStaffSms(tx, { businessId, template: "sms.crew_assignment", user: u, props, dedupeKey: `${dedupeKey}:sms`, sendAfter });
+    await pushAssignment(tx, { businessId, user: u, date, dedupeKey: `${dedupeKey}:push`, sendAfter });
   }
 }
 
