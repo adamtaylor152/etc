@@ -37,11 +37,12 @@ function text(d: Record<string, unknown>, key: string, limit: number, required =
 const inCalgary = (lat: number, lng: number) => lat > 50.7 && lat < 51.4 && lng > -114.5 && lng < -113.7;
 
 /** todayLocal = Calgary's YYYY-MM-DD. Python allowed 1 day of slack for timezones; we keep it. allowed = bookingLabels(...),
- *  prices = bookingPrices(...) (the price book), so the estimate says what the job will charge. */
-export function validate(d: Record<string, unknown>, todayLocal: string, allowed: readonly string[], prices: EstimatePrices = SEED_PRICES): Booking {
+ *  prices = bookingPrices(...) (the price book), so the estimate says what the job will charge.
+ *  known = a client ordering from their own page: one added by phone may have no email, and that form has no field for it. */
+export function validate(d: Record<string, unknown>, todayLocal: string, allowed: readonly string[], prices: EstimatePrices = SEED_PRICES, known = false): Booking {
   const b = {
     name: text(d, "name", 100, true),
-    email: text(d, "email", 200, true),
+    email: text(d, "email", 200, !known),
     phone: text(d, "phone", 40),
     address: text(d, "address", 300, true),
     access: text(d, "access", 300),
@@ -52,7 +53,7 @@ export function validate(d: Record<string, unknown>, todayLocal: string, allowed
     placeId: text(d, "placeId", 300),
     postalCode: text(d, "postalCode", 10),
   };
-  if (!EMAIL_RE.test(b.email)) throw new BookingError("email doesn't look right");
+  if ((b.email || !known) && !EMAIL_RE.test(b.email)) throw new BookingError("email doesn't look right");
   const services = d.services;
   if (!Array.isArray(services) || !services.length || !services.every((s) => (allowed as readonly unknown[]).includes(s)))
     throw new BookingError("pick at least one service");

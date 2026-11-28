@@ -108,7 +108,8 @@ export function OwnerNewBooking(p: OwnerBookingProps) {
   const reply = `mailto:${p.email}?subject=${encodeURIComponent(`Your etc. booking #${p.number}`)}`;
   const buttons: [string, string][] = [["Open in etc. CRM", p.crmUrl]];
   if (p.phone) buttons.push([`Call ${firstName(p.name)}`, "tel:" + p.phone.replace(/[^\d+]/g, "")]);
-  buttons.push(["Email customer", reply], ["Open in Maps", maps]);
+  if (p.email) buttons.push(["Email customer", reply]);
+  buttons.push(["Open in Maps", maps]);
 
   const rows: [string, React.ReactNode][] = [
     ["Services", <Lines key="s" text={p.serviceLines} />],
@@ -116,7 +117,7 @@ export function OwnerNewBooking(p: OwnerBookingProps) {
     ["Address", <a key="a" href={maps} style={{ color: NAVY }}>{p.address}</a>],
   ];
   if (p.access) rows.push(["Access", p.access]);
-  rows.push(["Email", <a key="e" href={reply} style={{ color: BLUE }}>{p.email}</a>]);
+  if (p.email) rows.push(["Email", <a key="e" href={reply} style={{ color: BLUE }}>{p.email}</a>]);
   if (p.phone) rows.push(["Phone", p.phone]);
   rows.push(["Payment", p.payment]);
 
@@ -174,7 +175,7 @@ export function OwnerNewBooking(p: OwnerBookingProps) {
       )}
       <tr>
         <td className="px" style={{ padding: "0 40px 28px", fontFamily: BODY_FONT, fontSize: 13, lineHeight: 1.6, color: INK_SOFT }}>
-          Reply to this email to answer {firstName(p.name)} directly. They&apos;ve been told Silas will be in touch to confirm a time.
+          {p.email ? <>Reply to this email to answer {firstName(p.name)} directly. </> : <>{firstName(p.name)} has no email on file, so call or text them. </>}They&apos;ve been told Silas will be in touch to confirm a time.
         </td>
       </tr>
       <tr>

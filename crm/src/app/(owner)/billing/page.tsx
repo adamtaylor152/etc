@@ -112,7 +112,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
       <PageHeader title="Billing run" sub="Turn finished work into invoices: see what is unbilled, review the drafts, then send them."
         actions={<ButtonLink href="/invoices">All invoices</ButtonLink>} />
       <Flash error={sp.error} />
-      {sp.made && <Notice tone="good">{String(sp.made) === "1" ? "1 draft invoice created." : `${Number(sp.made).toLocaleString("en-CA")} draft invoices created.`} Review below, then send.</Notice>}
+      {sp.made === "0" ? <Notice>Nothing new to invoice.</Notice> : sp.made && <Notice tone="good">{String(sp.made) === "1" ? "1 draft invoice created." : `${Number(sp.made).toLocaleString("en-CA")} draft invoices created.`} Review below, then send.</Notice>}
       {sp.sent && <Notice tone="good">{String(sp.sent) === "1" ? "1 invoice sent." : `${Number(sp.sent).toLocaleString("en-CA")} invoices sent.`}</Notice>}
       <Steps steps={[
         { title: "Unbilled work", state: step1, href: "#unbilled", detail: waiting ? <>{byClient.size > 0 && <>{plural(byClient.size, "client")} · {cad(unbilled)}</>}{byClient.size > 0 && fixedDone.length > 0 && " · "}{fixedDone.length > 0 && plural(fixedDone.length, "fixed-price job")}</> : "Nothing waiting" },

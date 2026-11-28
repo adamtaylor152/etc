@@ -8,12 +8,13 @@ import { notFound } from "next/navigation";
 import { Flash } from "@/components/flash";
 import { Gallery } from "@/components/gallery";
 import { PhotoUploader } from "@/components/photo-uploader";
-import { JobBadge, VisitBadge } from "@/components/status";
+import { INVOICE_LABEL, JobBadge, VisitBadge } from "@/components/status";
 import { RecordPanel } from "@/components/record-panel";
 import { Badge, Button, ButtonLink, Card, Dl, Empty, Field, Input, btn, figure, inputCls, PeopleChips } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Copy, Lock, Pencil, Trash2 } from "lucide-react";
+import { invoiceView } from "@/server/billing/invoice";
 import { dateOnly, prettyDate, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
@@ -78,6 +79,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   // Snow plan billing: same lock rule as updatePlan; seasonal plans show their instalment schedule against the invoices made so far.
   const mode = job.snowBillingMode ?? "PER_PUSH";
   const tiers = parseTiers(job.depthTiers);
+  const invoiceWord = (i: (typeof job.invoices)[number]) => INVOICE_LABEL[invoiceView({ ...i, dueOn: dateOnly(i.dueOn) }, today)]; // the same word the invoice itself carries
   const instalmentInvoices = job.invoices.filter((i) => i.instalmentKey);
   const billingLocked = planBillingLocked({ visitCharges: charges.length, instalmentInvoices: instalmentInvoices.length });
   const instalments = plan && mode === "SEASONAL" && job.seasonalPriceCents && job.seasonalInstalments && job.seasonalFirstDueOn
@@ -231,7 +233,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                     {instalments.map((i) => (
                       <li key={i.n} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 py-2 tabular-nums">
                         <span>{prettyDate(i.dueOn)} · <span className="font-semibold">{cad(i.amountCents)}</span></span>
-                        {i.invoice ? <Link href={`/invoices/${i.invoice.id}`} className="font-semibold text-blue hover:text-blue-deep max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Invoice #{i.invoice.number} · {i.invoice.status === "PAID" ? "Paid" : i.invoice.status === "VOID" ? "Void" : "Unpaid"}</Link>
+                        {i.invoice ? <Link href={`/invoices/${i.invoice.id}`} className="font-semibold text-blue hover:text-blue-deep max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Invoice #{i.invoice.number} · {invoiceWord(i.invoice)}</Link>
                           : <span className="text-ink-soft">{closed ? "Not invoiced (plan ended)" : i.dueOn <= today ? "Invoicing within the hour" : "Not due yet"}</span>}
                       </li>
                     ))}
@@ -272,7 +274,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                 <h3 className="text-xs font-medium text-ink-soft">Invoices</h3>
                 <ul className="mb-4 mt-1 divide-y divide-line-soft">
                   {job.invoices.map((i) => (
-                    <li key={i.id}><Link href={`/invoices/${i.id}`} className="group -mx-2 flex min-h-10 items-center justify-between gap-2 rounded-lg px-2 py-2 text-sm hover:bg-tint"><span className="font-semibold tabular-nums group-hover:text-blue-deep">Invoice #{i.number}</span><span className="tabular-nums"><span className="font-semibold">{cad(i.totalCents)}</span> <span className="text-ink-soft">· {i.status === "PAID" ? "Paid" : i.status === "DRAFT" ? "Draft" : i.status === "VOID" ? "Void" : "Unpaid"}</span></span></Link></li>
+                    <li key={i.id}><Link href={`/invoices/${i.id}`} className="group -mx-2 flex min-h-10 items-center justify-between gap-2 rounded-lg px-2 py-2 text-sm hover:bg-tint"><span className="font-semibold tabular-nums group-hover:text-blue-deep">Invoice #{i.number}</span><span className="tabular-nums"><span className="font-semibold">{cad(i.totalCents)}</span> <span className="text-ink-soft">· {invoiceWord(i)}</span></span></Link></li>
                   ))}
                 </ul>
               </>

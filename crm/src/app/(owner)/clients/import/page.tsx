@@ -22,7 +22,7 @@ export default async function ImportClients({ searchParams }: PageProps<"/client
       <div className="max-w-2xl">
         <Flash error={sp.error} />
         {created != null && (
-          <Notice tone="good">
+          <Notice tone={created ? "good" : "info"}>
             Added {figure(created)} client{created === 1 ? "" : "s"}.{skipped ? ` Skipped ${figure(skipped)} already in your list.` : ""} <Link href="/clients" className="font-semibold underline underline-offset-2">View clients</Link>
           </Notice>
         )}

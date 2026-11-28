@@ -146,27 +146,39 @@ export async function bookSlot(f: FormData) {
 export async function bulkSchedule(f: FormData) {
   const user = await requireOwner();
   const items = f.getAll("item").map(String).map((x) => x.split(":") as ["visit" | "task", string]);
-  const moveTo = str(f, "moveTo"), shift = Number(str(f, "shift")) || 0, assign = str(f, "assign"), notify = f.get("notify") === "on";
-  const target = (d: string) => (moveTo && /^\d{4}-\d{2}-\d{2}$/.test(moveTo) ? moveTo : shift ? addDays(d, shift) : d);
+  const moveTo = str(f, "moveTo"), shift = Number(str(f, "shift") || 0), assign = str(f, "assign") || "keep", notify = f.get("notify") === "on";
+  const back = str(f, "back").startsWith("/schedule/bulk") ? str(f, "back") : "/schedule/bulk";
+  const to = (q: string) => `${back}${back.includes("?") ? "&" : "?"}${q}`;
+  // Everything is checked before anything changes.
+  const refuse = !items.length ? "Tick at least one item first."
+    : (moveTo && !z.iso.date().safeParse(moveTo).success) || !Number.isInteger(shift) || Math.abs(shift) > 366 ? "Check the day."
+    : moveTo && shift ? "Choose a day to move to or a number of days to shift by, not both."
+    : !moveTo && !shift && assign === "keep" ? "Choose a day or a person first."
+    : assign !== "keep" && assign !== "none" && !(await db.user.count({ where: { id: assign, businessId: user.businessId, active: true } })) ? "That person isn't on the team any more. Choose someone else."
+    : "";
+  if (refuse) redirect(to(`error=${encodeURIComponent(refuse)}`));
+  const target = (d: string) => moveTo || (shift ? addDays(d, shift) : d);
   const who = assign === "keep" ? null : assign === "none" ? [] : [assign]; // null = leave people as they are
-  let n = 0;
+  const same = (l: { userId: string }[]) => !who || (l.length === who.length && l.every((a) => who.includes(a.userId)));
+  let n = 0; // items that really changed
   for (const [kind, id] of items) {
     if (kind === "visit") {
-      const v = await db.visit.findFirst({ where: { id, businessId: user.businessId, state: "SCHEDULED", snowEventId: null } });
+      const v = await db.visit.findFirst({ where: { id, businessId: user.businessId, state: "SCHEDULED", snowEventId: null }, include: { assignees: true } });
       if (!v || !v.scheduledDate) continue;
       const from = v.scheduledDate.toISOString().slice(0, 10), date = target(from);
+      if (date === from && same(v.assignees)) continue;
       const t = hhmm(v.anytime ? null : v.startAt), e = hhmm(v.anytime ? null : v.endAt);
       await moveVisit(user, id, date !== from ? { date, startAt: t ? fromLocalInput(`${date}T${t}`) : null, endAt: e ? fromLocalInput(`${date}T${e}`) : null } : null, who, { notify });
     } else {
-      const t0 = await db.task.findFirst({ where: { id, businessId: user.businessId } });
+      const t0 = await db.task.findFirst({ where: { id, businessId: user.businessId }, include: { assignees: true } });
       if (!t0 || !t0.date) continue;
       const from = t0.date.toISOString().slice(0, 10), date = target(from);
+      if (date === from && same(t0.assignees)) continue;
       const t = hhmm(t0.allDay ? null : t0.startAt), e = hhmm(t0.allDay ? null : t0.endAt);
       await moveTask(user, id, date !== from ? { date, allDay: !t, startAt: t ? fromLocalInput(`${date}T${t}`) : null, endAt: e ? fromLocalInput(`${date}T${e}`) : null } : null, who);
     }
     n++;
   }
   revalidatePath("/schedule", "layout");
-  const back = str(f, "back");
-  redirect(`${back.startsWith("/schedule/bulk") ? back : "/schedule/bulk"}&done=${n}`.replace("bulk&", "bulk?"));
+  redirect(to(`done=${n}`));
 }

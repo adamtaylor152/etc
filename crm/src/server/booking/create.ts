@@ -196,7 +196,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
       const cc = env.ownerCc.filter((e) => !owners.includes(e.toLowerCase()));
       for (const to of [...owners, ...cc]) {
         await enqueue(tx, {
-          businessId, template: "owner.new_booking", to, replyTo: b.email, priority: 2, props: { requestId: request.id, badge, booking: props },
+          businessId, template: "owner.new_booking", to, replyTo: b.email || undefined, priority: 2, props: { requestId: request.id, badge, booking: props },
           dedupeKey: `request:${request.id}:owner:${to}`, clientId: client.id, entityType: "Request", entityId: request.id,
         });
       }

@@ -7,6 +7,7 @@ import { ChevronRight } from "lucide-react";
 import { todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
+import { ON_ROUTE, depthWords, visitProgress } from "@/server/progress";
 import { clientName } from "@/server/queries";
 import { renewalCandidates, renewalSeason } from "@/server/ops/jobs";
 import { DepthTierFields } from "@/components/depth-tier-fields";
@@ -29,7 +30,7 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
   const [storms, plans] = await Promise.all([
     db.snowEvent.findMany({
       where: { businessId: bid, ...(season ? { seasonId: season.id } : {}) }, orderBy: { number: "desc" },
-      include: { _count: { select: { visits: true } }, visits: { where: { state: "COMPLETED" }, select: { id: true } } },
+      include: { visits: { where: ON_ROUTE, select: { state: true } } },
     }),
     season ? db.job.findMany({
       where: { businessId: bid, kind: "SNOW_PLAN", seasonId: season.id, closedAt: null },
@@ -71,15 +72,15 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
           <Card title="Storms" actions={storms.length > 0 && <span className="text-xs font-medium tabular-nums text-ink-soft">{figure(storms.length)} storm{storms.length === 1 ? "" : "s"}</span>}>
             {storms.length ? (
               <ul className="-my-1 divide-y divide-line-soft">
-                {shownStorms.map((s) => (
+                {shownStorms.map((s) => { const p = visitProgress(s.visits); return (
                   <li key={s.id}>
                     <Link href={`/snow/${s.id}`} className={row}>
                       <span className="min-w-0"><span className="font-semibold group-hover:text-blue-deep">{s.name}</span>
-                        <span className="block text-sm tabular-nums text-ink-soft">{(s.measuredCm ?? s.forecastCm) != null ? `${s.measuredCm ?? s.forecastCm} cm` : "Depth not measured"} · {figure(s.visits.length)} of {figure(s._count.visits)} done{s.pushCount > 1 ? ` · ${s.pushCount} pushes` : ""}</span></span>
+                        <span className="block text-sm tabular-nums text-ink-soft">{depthWords(s)} · {figure(p.done)} of {figure(p.total)} done{s.pushCount > 1 ? ` · ${s.pushCount} pushes` : ""}</span></span>
                       <Badge tone={STORM[s.status][1]}>{STORM[s.status][0]}</Badge>
                     </Link>
                   </li>
-                ))}
+                ); })}
               </ul>
             ) : <Empty>No storms yet this season. When it snows, enter the depth under “It&apos;s snowing” to start one.</Empty>}
             {storms.length > CAP && <Link href={listHref({ all: !allStorms })} scroll={false} className={moreCls}>{allStorms ? "Show the latest 10" : <span className="tabular-nums">Show all {figure(storms.length)} storms</span>}</Link>}
@@ -118,7 +119,8 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
             </form>
           </Card>
           <Card title="Plan renewals">
-            {sp.renewals != null && <Notice tone="good"><span className="tabular-nums">{figure(Number(sp.renewals))}</span> renewal email{sp.renewals === "1" ? "" : "s"} queued.</Notice>}
+            {sp.renewals === "0" ? <Notice>No new renewal emails to send: everyone here has already been asked, opted out, or has no working email.</Notice>
+              : sp.renewals != null && <Notice tone="good"><span className="tabular-nums">{figure(Number(sp.renewals))}</span> renewal email{sp.renewals === "1" ? "" : "s"} queued.</Notice>}
             <p className="text-sm text-ink-soft">{renewTarget ? <>Email everyone who had a plan before but isn&apos;t on <span className="font-semibold text-navy">{renewTarget.name}</span> yet (<span className="tabular-nums">{figure(renewCount)}</span>). They renew in one tap from their page.</> : "Set up next season in Settings first."}</p>
             {renewTarget && renewCount > 0 && <form action={sendRenewals} className="mt-3"><Button variant="secondary" className="w-full">Send renewal emails</Button></form>}
           </Card>

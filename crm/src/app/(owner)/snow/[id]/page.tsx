@@ -12,6 +12,7 @@ import { prettyDateTime, toLocalInput } from "@/server/dates";
 import { bylawStatus } from "@/server/snow/bylaw";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
+import { depthWords, visitProgress } from "@/server/progress";
 import { routeVisits } from "@/server/routing";
 import { stormCancel, stormDepth, stormSnowEnded, stormFinish, stormPush, stormStart } from "../../work-actions";
 
@@ -32,19 +33,14 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
     routeVisits(bid, { snowEventId: id }),
     db.visitCharge.aggregate({ where: { visit: { snowEventId: id } }, _sum: { totalCents: true } }),
   ]);
-  const count = (s: string[]) => visits.filter((v) => s.includes(v.state)).length;
-  const open = count(["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"]);
-  const done = count(["COMPLETED"]);
+  const { open, done, skipped, total, pct } = visitProgress(visits);
   const live = ev.status === "ACTIVE";
   const here = `/snow/${id}`;
   const bylaw = bylawStatus(ev.snowEndedAt, visits);
   const hrs = (h: number) => (Math.abs(h) < 1 ? `${Math.round(Math.abs(h) * 60)} min` : `${Math.round(Math.abs(h))} h`);
-  const cm = ev.measuredCm ?? ev.forecastCm;
-  const depth = cm == null ? "Depth not measured" : `${cm} cm`;
+  const depth = depthWords(ev);
   const hidden = <><input type="hidden" name="id" value={ev.id} /><input type="hidden" name="back" value={here} /></>;
 
-  const pct = visits.length ? Math.round((100 * done) / visits.length) : 0;
-  const skipped = count(["SKIPPED"]);
   // The deadline card is calm until it matters: amber under six hours with stops left, red once the deadline has passed.
   const tone = bylaw?.level === "over" ? { box: "border-red-300 bg-red-50", text: "text-red-800", icon: TriangleAlert, word: "Past the deadline" }
     : bylaw?.level === "soon" ? { box: "border-amber-300 bg-amber-50", text: "text-amber-900", icon: TriangleAlert, word: "Under 6 hours left" }
@@ -71,12 +67,12 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
         <Stat label="Skipped" value={skipped} />
         <Stat label="Billed so far" value={cad(charges._sum.totalCents ?? 0)} />
       </div>
-      {visits.length > 0 && (
+      {total > 0 && (
         <div className="mb-6 flex items-center gap-3">
-          <div className="h-2 flex-1 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Stops done" aria-valuemin={0} aria-valuemax={visits.length} aria-valuenow={done}>
+          <div className="h-2 flex-1 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Stops done" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
             <div className="h-full rounded-full bg-emerald-600" style={{ width: `${pct}%` }} />
           </div>
-          <span className="shrink-0 text-xs font-medium tabular-nums text-ink-soft">{figure(done)} of {figure(visits.length)} done · {pct}%</span>
+          <span className="shrink-0 text-xs font-medium tabular-nums text-ink-soft">{figure(done)} of {figure(total)} done · {pct}%</span>
         </div>
       )}
       <div className="grid items-start gap-5 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
