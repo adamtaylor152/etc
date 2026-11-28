@@ -6,7 +6,7 @@ import { moreSettings } from "@/server/ops/app-settings";
 import { archiveField, createField, orderFields, updateField } from "@/server/ops/fields";
 import { patchSettings, saveAutomations, saveBrandColor, saveBusinessDetails, saveQuickReplies, saveSchedule, saveSnowPricing } from "@/server/ops/settings";
 import { saveCommunityOrder } from "@/server/ops/routes";
-import { resetWording, saveWording, sendWordingTest } from "@/server/ops/wording";
+import { previewWording, resetWording, saveWording, sendWordingTest } from "@/server/ops/wording";
 import { QUICK_REPLIES } from "@/server/settings";
 import { SMS_META } from "@/server/email/wording";
 import { TransitionError } from "@/server/status/visit";
@@ -63,6 +63,10 @@ describe("app settings: the rest", () => {
     const msg = async (k: string) => (await view()).messages.find((m) => m.key === k)!;
     expect(await saveWording(user, "quote.sent", { subject: " Your\n quote ", intro: "Hi {{first_name}}, {{nope}}", closing: "not kept" })).toEqual(["nope"]);
     expect(await msg("quote.sent")).toMatchObject({ changed: true, subject: "Your quote", intro: "Hi {{first_name}}, {{nope}}", closingText: "" });
+    const p = await previewWording(user, "quote.sent", { subject: "Not saved", intro: "Only a look" });
+    expect(p.subject).toBe("Not saved");
+    expect(p.html).toContain("Only a look");
+    expect(await msg("quote.sent")).toMatchObject({ subject: "Your quote" }); // a preview saves nothing
     await resetWording(user, "quote.sent");
     expect(await msg("quote.sent")).toMatchObject({ changed: false, subject: "" });
 

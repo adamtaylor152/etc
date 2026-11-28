@@ -44,3 +44,15 @@ export async function appQuoteView(businessId: string, id: string) {
   const photo = new Map(q.lineItems.map((l) => [l.id, l.photoId]));
   return { ...d, lines: d.lines.map((l) => ({ ...l, photoId: photo.get(l.id) ?? null })), appCanEdit: appCanEditQuote(q), discount: { type: q.discountType === "PERCENT" ? "PERCENT" as const : "FIXED" as const, value: q.discountValue } };
 }
+
+/** The quote templates a new quote can start from, with what they fill in. */
+export async function appQuoteTemplates(businessId: string) {
+  const rows = await db.quoteTemplate.findMany({ where: { businessId }, orderBy: { name: "asc" } });
+  return rows.map((t) => ({
+    id: t.id, name: t.name, title: t.title ?? "", message: t.message ?? "", options: quoteOptions(t.options),
+    lines: z.array(z.object({
+      name: z.string(), description: z.string().nullish(), quantity: z.coerce.number(), unitPriceCents: z.number(), isOptional: z.boolean().default(false), isSelected: z.boolean().default(true), optionKey: z.string().nullish(),
+    })).catch([]).parse(t.lines),
+    discount: { type: t.discountType === "PERCENT" ? "PERCENT" as const : "FIXED" as const, value: t.discountValue },
+  }));
+}

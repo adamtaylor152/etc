@@ -116,4 +116,19 @@ describe("app quotes with options", () => {
     expect(r.lines[0]).toMatchObject({ unitPriceCents: 30500, photoId: photo.id });
     expect((await db.attachment.findUniqueOrThrow({ where: { id: photo.id } })).deletedAt).toBeNull();
   }, 30_000);
+
+  it("saves a quote as a template, and a new quote started from it gets its lines, options and deposit", async () => {
+    const made = await (await create({ lines: goodBetter, options: [{ key: "a", name: "Good" }, { key: "b", name: "Better", recommended: true }], discount: { type: "PERCENT", value: 1000 } })).json();
+    await db.quote.update({ where: { id: made.id }, data: { depositType: "PERCENT", depositValue: 2500, depositRequired: true } });
+    const name = `Tpl ${t}`;
+    expect((await one.POST(req({ action: "saveTemplate", name: "  " }), ctx(made.id))).status).toBe(400);
+    expect((await one.POST(req({ action: "saveTemplate", name }), ctx(made.id))).status).toBe(200);
+    const { templates } = await (await list.GET(new Request("http://test/api?templates=1"))).json();
+    const tpl = templates.find((x: { name: string }) => x.name === name);
+    expect(tpl).toMatchObject({ title: `Hedges ${t}`, discount: { type: "PERCENT", value: 1000 }, options: [{ key: "a", name: "Good" }, { key: "b", name: "Better", recommended: true }] });
+    expect(tpl.lines.map((l: { name: string }) => l.name)).toEqual(goodBetter.map((l) => l.name));
+    const next = await (await create({ lines: tpl.lines, options: tpl.options, discount: tpl.discount, templateId: tpl.id })).json();
+    expect(await db.quote.findUniqueOrThrow({ where: { id: next.id } })).toMatchObject({ depositType: "PERCENT", depositValue: 2500, depositRequired: true });
+    await db.quoteTemplate.delete({ where: { id: tpl.id } });
+  }, 30_000);
 });

@@ -8,7 +8,7 @@ import { archiveField, createField, orderFields, updateField } from "@/server/op
 import { deleteQuoteTemplate, renameQuoteTemplate } from "@/server/ops/quotes";
 import { saveCommunityOrder } from "@/server/ops/routes";
 import { patchSettings, saveAutomations, saveBrandColor, saveBusinessDetails, saveQuickReplies, saveSchedule, saveSnowPricing } from "@/server/ops/settings";
-import { resetWording, saveWording, sendWordingTest } from "@/server/ops/wording";
+import { previewWording, resetWording, saveWording, sendWordingTest } from "@/server/ops/wording";
 import { TransitionError } from "@/server/status/visit";
 
 export async function GET() {
@@ -44,6 +44,7 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("replies"), replies: z.array(z.string().max(300)).max(8) }),
   z.object({ action: z.literal("wording"), ...wording }),
   z.object({ action: z.literal("wordingTest"), ...wording }),
+  z.object({ action: z.literal("wordingPreview"), ...wording }),
   z.object({ action: z.literal("wordingReset"), key }),
 ]);
 
@@ -78,6 +79,7 @@ export async function POST(req: Request) {
       case "replies": await saveQuickReplies(user, b.replies); break;
       case "wording": unknown = await saveWording(user, b.key, b); break;
       case "wordingTest": await sendWordingTest(user, b.key, b); break;
+      case "wordingPreview": return Response.json(await previewWording(user, b.key, b)); // saves nothing
       case "wordingReset": await resetWording(user, b.key); break;
     }
   } catch (e) {

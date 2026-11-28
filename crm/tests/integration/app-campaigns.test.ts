@@ -135,6 +135,8 @@ describe("app campaigns", () => {
     const blocks = [{ type: "heading", text: "Spring", url: "" }, { type: "button", text: "Book", url: "https://example.test" }];
     expect((await act(c.id, { action: "save", blocks })).status).toBe(200);
     expect(await (await one.GET(new Request("http://test/api"), ctx(c.id))).json()).toMatchObject({ blocks });
+    const p = await (await act(c.id, { action: "preview" })).json();
+    expect(p.html).toContain("https://example.test");
     expect((await act(c.id, { action: "save", blocks: [{ type: "script", text: "x", url: "" }] })).status).toBe(400);
     expect((await one.GET(new Request("http://test/api"), ctx("nope"))).status).toBe(404);
   }, 30_000);

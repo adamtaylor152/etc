@@ -4,6 +4,7 @@
 // quiet hours and the daily email pacing are the web's. An email's body here is the web's plain "text" block.
 import { z } from "zod";
 import { db } from "@/server/db";
+import { renderMessage } from "@/server/email/outbox";
 import { env } from "@/server/env";
 import { smsEnabled } from "@/server/sms";
 import { TransitionError } from "@/server/status/visit";
@@ -84,6 +85,14 @@ export async function appSaveCampaign(user: Actor, id: string, f: CampaignFields
     throw new TransitionError("This email has headings or buttons: edit its content on the web");
   }
   await saveCampaignDraft(user, id, contentOf(c.channel, f));
+}
+
+/** An email campaign as a client would get it (as "send a test" does), without sending anything. */
+export async function appPreviewCampaign(user: Actor & { email: string }, id: string) {
+  const c = await db.campaign.findFirst({ where: { id, businessId: user.businessId, channel: "EMAIL" } });
+  if (!c) throw new TransitionError("That campaign is gone");
+  const m = await renderMessage({ template: "campaign.email", props: { campaignId: c.id, recipientId: "test", clientId: "" }, businessId: user.businessId, to: user.email });
+  return { html: m.html, subject: c.subject };
 }
 
 /**

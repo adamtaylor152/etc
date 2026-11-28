@@ -1,7 +1,7 @@
 // The owner's own wording for client emails and texts, shared by Settings › Messages (settings/messages/actions.ts) and
 // the phone app. Blank = the standard wording.
 import { db } from "../db";
-import { enqueue, kickOutbox } from "../email/outbox";
+import { enqueue, kickOutbox, renderMessage } from "../email/outbox";
 import { allowedVars, emailMeta, SMS_META, smsMeta, unknownVars, withRequired, type SmsKey } from "../email/wording";
 import { TransitionError } from "../status/visit";
 
@@ -34,6 +34,12 @@ export async function saveWording(user: { businessId: string }, key: string, w: 
 
 export async function resetWording(user: { businessId: string }, key: string) {
   await db.emailTemplateOverride.deleteMany({ where: { businessId: user.businessId, template: key } });
+}
+
+/** The email as a client would get it, made-up details, with this wording (saved or not). */
+export async function previewWording(user: Owner, key: string, w: WordingInput) {
+  const m = await renderMessage({ template: "owner.template_test", props: { template: key as never, wording: emailWording(key, w) }, businessId: user.businessId, to: user.email });
+  return { html: m.html, subject: m.subject?.replace(/^Test: /, "") ?? null };
 }
 
 /** Email it to the signed-in owner with made-up details, through the outbox like any other email. */

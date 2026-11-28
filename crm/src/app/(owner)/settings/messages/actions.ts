@@ -2,8 +2,6 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireOwner } from "@/server/auth";
-import { renderMessage } from "@/server/email/outbox";
-import type { EmailKey } from "@/server/email/wording";
 import { MediaError, saveLogo } from "@/server/media";
 import * as settingsOps from "@/server/ops/settings";
 import * as ops from "@/server/ops/wording";
@@ -38,10 +36,7 @@ export async function resetWording(f: FormData) {
 /** The email as a client would get it, made-up details, with what is in the editor right now (saved or not). */
 export async function previewWording(_prev: unknown, f: FormData) {
   const user = await requireOwner();
-  const key = s(f, "key") as EmailKey;
-  const w = ops.emailWording(key, typed(f));
-  const m = await renderMessage({ template: "owner.template_test", props: { template: key, wording: w }, businessId: user.businessId, to: user.email });
-  return { html: m.html, subject: m.subject?.replace(/^Test: /, "") };
+  return ok(ops.previewWording(user, s(f, "key"), typed(f)));
 }
 
 /** Email that same preview to the signed-in owner, through the outbox like any other email. No redirect: the editor keeps what was typed. */
