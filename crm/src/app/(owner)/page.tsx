@@ -230,7 +230,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           ]} />
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-3">
+      <div className="grid items-start gap-5 lg:grid-cols-3 [&>*]:min-w-0">{/* min-w-0: cut-off rows must shrink, not widen the page */}
         <Card className="lg:col-span-2" title="Today's appointments" actions={
           <div className="flex gap-1 rounded-lg bg-tint p-1" role="group" aria-label="Group by">
             <Link href="/" aria-current={!byPerson ? "true" : undefined} className={`${seg} ${!byPerson ? "bg-white text-navy shadow-sm" : "text-ink-soft hover:text-navy"}`}>Visits</Link>
