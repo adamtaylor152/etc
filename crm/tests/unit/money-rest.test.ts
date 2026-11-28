@@ -2,7 +2,7 @@
 // refunds the client keeps, one job-revenue rule, whole-percent deposits, part months, instalment tax, stored quantities,
 // ice melt on a visit's own lines, and reminders that survive a skipped hour.
 import { describe, expect, it } from "vitest";
-import { billsQuoteInFull, depositOnJobInvoice, depositRefundSplit, depositSettingProblem, invoiceTotals, jobRevenueCents, refundSettleCents, workNetCents } from "@/server/billing/invoice";
+import { depositOnJobInvoice, depositPastPrice, depositRefundSplit, depositSettingProblem, invoiceTotals, jobRevenueCents, refundSettleCents, workNetCents } from "@/server/billing/invoice";
 import { splitCents } from "@/server/billing/instalments";
 import { periodsDue, prorate } from "@/server/billing/periods";
 import { chargesForVisit } from "@/server/billing/charges";
@@ -16,8 +16,10 @@ describe("a deposit once the job's own invoice exists", () => {
   it("not billed in full yet (a visit, materials): left alone, still owed", () => {
     expect(depositOnJobInvoice(d, false)).toBeNull();
     expect(depositOnJobInvoice({ ...d, amountPaidCents: 20000 }, false)).toBeNull();
-    expect(billsQuoteInFull(2000, { subtotalCents: 100000, discountCents: 0 })).toBe(false);
-    expect(billsQuoteInFull(90000, { subtotalCents: 100000, discountCents: 10000 })).toBe(true);
+    expect(depositPastPrice(2000, 50000, 100000)).toBe(false); // $20 of materials: the $500 deposit is still owed
+    expect(depositPastPrice(50000, 50000, 100000)).toBe(false); // half billed: the deposit is the other half
+    expect(depositPastPrice(95000, 50000, 100000)).toBe(true); // nearly all of it on one invoice: the deposit stops
+    expect(depositPastPrice(100000, 45000, 90000)).toBe(true); // billed in full (before the $100 discount)
   });
   it("paid, void or already closed: left alone", () => {
     expect(depositOnJobInvoice({ ...d, status: "PAID", amountPaidCents: 50000 }, true)).toBeNull();

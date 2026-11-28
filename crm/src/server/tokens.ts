@@ -62,11 +62,15 @@ export async function childToken(db: Db, parent: Pick<LinkToken, "id" | "busines
   return raw;
 }
 
-/** Revoke links and every child link handed out under them (childToken), so none outlives a revoked hub link. */
+/** Revoke links and every link handed out under them, all the way down (a hub's quote's deposit link), so none outlives a revoked hub link. */
 export async function revokeTokens(db: Db, where: Prisma.LinkTokenWhereInput, now = new Date()) {
-  const ids = (await db.linkToken.findMany({ where: { ...where, revokedAt: null }, select: { id: true } })).map((t) => t.id);
-  if (!ids.length) return 0;
-  return (await db.linkToken.updateMany({ where: { OR: [{ id: { in: ids } }, { parentId: { in: ids } }], revokedAt: null }, data: { revokedAt: now } })).count;
+  const ids = new Set((await db.linkToken.findMany({ where: { ...where, revokedAt: null }, select: { id: true } })).map((t) => t.id));
+  for (let level = [...ids]; level.length; ) {
+    level = (await db.linkToken.findMany({ where: { parentId: { in: level } }, select: { id: true } })).map((t) => t.id).filter((id) => !ids.has(id));
+    for (const id of level) ids.add(id);
+  }
+  if (!ids.size) return 0;
+  return (await db.linkToken.updateMany({ where: { id: { in: [...ids] }, revokedAt: null }, data: { revokedAt: now } })).count;
 }
 
 /** Daily sweep: a link that expired more than a day ago can never work again and is deleted. */
