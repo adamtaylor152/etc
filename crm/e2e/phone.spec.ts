@@ -36,6 +36,28 @@ test("owner pages: clients, a client and an invoice", async ({ browser }) => {
   }
 });
 
+test("the phone menu takes the keyboard and gives it back", async ({ browser }) => {
+  const page = await onPhone(browser, STATE.owner, async () => {});
+  await page.goto("/");
+  const open = page.getByRole("button", { name: "Open menu" });
+  await open.click();
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  await expect(menu).toBeVisible();
+  expect(await menu.evaluate((d) => d.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(open).toBeFocused();
+  await open.click();
+  await menu.getByRole("button", { name: "Close menu" }).click();
+  await expect(menu).toBeHidden();
+  await open.click();
+  await menu.getByRole("link", { name: "Clients" }).click();
+  await page.waitForURL(/\/clients/);
+  await expect(menu).toBeHidden();
+  await page.getByRole("link", { name: "New client" }).click(); // the page behind is usable again
+  await page.waitForURL(/\/clients\/new/);
+});
+
 test("owner home with a visit today", async ({ browser }) => {
   const page = await onPhone(browser, STATE.owner, async (dp) => {
     await newJob(dp, (await newClient(dp, "Home")).id, { title: "Snow shovelling", start: "08:00", end: "09:00" });
