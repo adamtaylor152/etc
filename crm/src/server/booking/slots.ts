@@ -1,8 +1,12 @@
 // Online booking times: open start times anyone on the team can take (working hours, time off, their visits/tasks),
 // and booking the on-site assessment for a quote request into one of them.
 import { fmtMin, freeSlots, toMin, unavailable, weekday, type Busy, type TimeOffRow, type WorkHours } from "../availability";
-import { addDays, fromLocalInput, todayLocal, toDbDate } from "../dates";
+import { addDays, dateOnly, fromLocalInput, prettyDate, todayLocal, toDbDate } from "../dates";
 import { db } from "../db";
+import { enqueue, kickOutbox } from "../email/outbox";
+import { env } from "../env";
+import { alertAssigned } from "../ops/assign-alerts";
+import { clientName } from "../queries";
 import { logActivity } from "../records";
 import { loadAvailability } from "../schedule-data";
 import { getSettings } from "../settings";
@@ -88,6 +92,26 @@ export async function claimReschedule(businessId: string, visit: { id: string; a
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < first || date > addDays(first, WINDOW_DAYS)) return null;
   const w = windowOf((await getSettings(db, businessId)).arrivalWindows, windowKey);
   return w && freeInWindow(await visitAvailability(businessId, visit, date, date), date, w) ? w : null;
+}
+
+type MovableVisit = {
+  id: string; businessId: string; jobId: string; scheduledDate: Date | null; recurrenceDate: Date | null; assignees: { userId: string }[];
+  job: { title: string; clientId: string; client: { firstName: string; lastName: string; companyName?: string | null; email: string; emailBouncedAt: Date | null } };
+};
+/** The client moves their own visit to a claimed day + window (reminder link or phone assistant): owner notice, client email, crew alert. */
+export async function clientMovesVisit(v: MovableVisit, date: string, w: Win, via: "link" | "phone") {
+  await db.$transaction(async (tx) => {
+    await tx.visit.update({
+      where: { id: v.id },
+      data: { scheduledDate: toDbDate(date), startAt: fromLocalInput(`${date}T${w.from}`), endAt: fromLocalInput(`${date}T${w.to}`), anytime: false, confirmedAt: new Date(), rescheduleRequest: null, rescheduleRequestedAt: null, ...(v.recurrenceDate ? { detachedFromRecurrence: true } : {}) },
+    });
+    await logActivity(tx, { businessId: v.businessId, type: "visit.rescheduled_by_client", entityType: "Visit", entityId: v.id, actorType: "CLIENT", actorClientId: v.job.clientId, clientId: v.job.clientId, jobId: v.jobId, data: { from: dateOnly(v.scheduledDate), date, window: w.label, via } });
+    const body = `${v.job.title}: moved from ${prettyDate(dateOnly(v.scheduledDate))} to ${prettyDate(date)}, ${w.label} (${windowHint(w)})${via === "phone" ? ", by phone with the assistant" : ""}.`;
+    for (const to of env.ownerEmails) await enqueue(tx, { businessId: v.businessId, template: "owner.notice", to, priority: 2, props: { title: `${clientName(v.job.client)} moved their visit`, body, path: `/visits/${v.id}` } });
+    if (!v.job.client.emailBouncedAt) await enqueue(tx, { businessId: v.businessId, template: "visit.scheduled", to: v.job.client.email, replyTo: env.helpEmail, priority: 4, props: { visitId: v.id }, dedupeKey: `visit:${v.id}:scheduled:${date}:client`, clientId: v.job.clientId, entityType: "Visit", entityId: v.id });
+    await alertAssigned(tx, v.businessId, null, v.assignees.map((x) => x.userId), date); // tell the crew their day changed
+  });
+  kickOutbox();
 }
 
 /** What the client is told: "Monday, November 30, Early (6–11 a.m.)" or "... at 10:00 a.m.". */

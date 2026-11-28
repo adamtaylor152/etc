@@ -72,8 +72,10 @@ type PendingMedia = { url: string; contentType: string; attempts?: number }[];
 /** A one-word yes to a reminder text. Pure, unit-tested. */
 export const isConfirm = (text: string) => ["YES", "Y", "C", "CONFIRM", "CONFIRMED", "OUI"].includes(text.trim().toUpperCase().replace(/[.!]+$/, ""));
 
+/** Saves an inbound text. True when it's new and nothing here answered it (so the assistant may). */
 export async function receiveText(businessId: string, e: { id: string; from: string; to: string; text: string; type?: string; media?: { url: string; contentType: string }[] }) {
-  if (await db.textMessage.findUnique({ where: { providerId: e.id } })) return;
+  if (await db.textMessage.findUnique({ where: { providerId: e.id } })) return false;
+  let answered = false;
   const client = await clientByPhone(businessId, e.from);
   const media = (e.media ?? []).slice(0, 10);
   const msg = await db.textMessage.create({
@@ -99,6 +101,7 @@ export async function receiveText(businessId: string, e: { id: string; from: str
     if (v && (await db.emailMessage.count({ where: { businessId, template: "sms.visit_reminder", entityId: v.id, status: "SENT" } }))) {
       await db.visit.update({ where: { id: v.id }, data: { confirmedAt: new Date(), rescheduleRequest: null, rescheduleRequestedAt: null } });
       await autoReply(businessId, client.id, e.from, `Thanks ${client.firstName}, you're confirmed for ${dayWord(dateOnly(v.scheduledDate)!, today)}. - etc.`);
+      answered = true;
     }
   }
   // Tell the owners (at most one email per conversation every 15 minutes).
@@ -112,6 +115,7 @@ export async function receiveText(businessId: string, e: { id: string; from: str
     });
   }
   kickOutbox();
+  return !answered;
 }
 
 /**
@@ -214,7 +218,7 @@ export async function linkTextPhotos(user: Actor, input: { messageId: string; at
   await db.attachment.updateMany({ where: { id: { in: ids }, businessId: user.businessId }, data });
 }
 
-async function autoReply(businessId: string, clientId: string | null, to: string, body: string) {
+export async function autoReply(businessId: string, clientId: string | null, to: string, body: string) {
   if (!smsEnabled()) return;
   const msg = await db.textMessage.create({ data: { businessId, clientId, direction: "OUT", from: smsFrom(), to, body } });
   try {

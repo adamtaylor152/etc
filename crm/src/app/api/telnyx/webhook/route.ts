@@ -1,5 +1,6 @@
 // Telnyx messaging webhook: inbound texts and delivery receipts. Verified with Telnyx's ed25519 signature.
 import { businessId } from "@/server/db";
+import { answerText } from "@/server/ops/text-assistant";
 import { receiveText, textStatus } from "@/server/ops/texts";
 import { parseTelnyxEvent, verifyTelnyx } from "@/server/sms";
 
@@ -11,7 +12,10 @@ export async function POST(req: Request) {
     return new Response("bad signature", { status: 401 });
   }
   const event = parseTelnyxEvent(JSON.parse(raw));
-  if (event.kind === "received") await receiveText(await businessId(), event);
+  if (event.kind === "received") {
+    const bid = await businessId();
+    if (await receiveText(bid, event)) void answerText(bid, event.from); // after we answer Telnyx; off unless turned on
+  }
   if (event.kind === "status") await textStatus(event);
   return Response.json({ ok: true });
 }
