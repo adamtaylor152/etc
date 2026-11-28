@@ -1,10 +1,11 @@
 // Business-wide settings writes, shared by the web's Settings page (settings/actions.ts) and the phone app
-// (/api/app/owner/settings): the business details, the automation switches, tax and terms, and snow seasons.
+// (/api/app/owner/settings): the business details, the automation switches, tax and terms, snow seasons,
+// reminder timing and arrival windows, the time at a stop, and quick replies.
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { toDbDate } from "../dates";
 import { db } from "../db";
-import { SETTING_DAYS, SETTING_LABELS, SettingsSchema, type ToggleKey } from "../settings";
+import { SETTING_DAYS, SETTING_LABELS, SettingsSchema, type Settings, type ToggleKey } from "../settings";
 import { TransitionError } from "../status/visit";
 
 type Owner = { businessId: string };
@@ -67,3 +68,25 @@ export async function saveSeason(user: Owner, s: z.infer<typeof SeasonInput>) {
   if (d.id) await db.season.updateMany({ where: { id: d.id, businessId: user.businessId }, data });
   else await db.season.create({ data: { ...data, businessId: user.businessId } });
 }
+
+/** Merge a patch into the settings JSON; the first thing wrong with it comes back in plain words. */
+export async function patchSettings(user: Owner, patch: Partial<Record<keyof Settings, unknown>>) {
+  const biz = await db.business.findUniqueOrThrow({ where: { id: user.businessId } });
+  const next = SettingsSchema.safeParse({ ...(biz.settings as object), ...patch });
+  if (!next.success) throw new TransitionError(next.error.issues[0].message);
+  await db.business.update({ where: { id: biz.id }, data: { settings: next.data as Prisma.InputJsonValue } });
+}
+
+/** Reminder timing and the arrival windows. A window with no name is dropped; a new one (no key) gets a key. */
+export async function saveSchedule(user: Owner, d: { reminderDaysBefore: string | number; reminderHour: string | number; windows: { key?: string; label: string; from: string; to: string }[] }) {
+  const arrivalWindows = d.windows
+    .map((w, i) => ({ key: w.key || `w${i}-${w.label.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 12)}`, label: w.label.trim(), from: w.from, to: w.to }))
+    .filter((w) => w.label);
+  await patchSettings(user, { reminderDaysBefore: d.reminderDaysBefore, reminderHour: d.reminderHour, arrivalWindows });
+}
+
+/** None left = back to the built-in four. */
+export const saveQuickReplies = (user: Owner, replies: string[]) => {
+  const quickReplies = replies.map((r) => r.trim()).filter(Boolean);
+  return patchSettings(user, { quickReplies: quickReplies.length ? quickReplies : undefined });
+};

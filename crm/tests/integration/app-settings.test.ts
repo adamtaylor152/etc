@@ -1,0 +1,78 @@
+// The phone app's further Settings screens against a real database: the numbers beside the switches, the schedule,
+// custom fields, message wording and quick replies. Its own business: settings change under other test files otherwise.
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { db } from "@/server/db";
+import { moreSettings } from "@/server/ops/app-settings";
+import { archiveField, createField, updateField } from "@/server/ops/fields";
+import { patchSettings, saveAutomations, saveQuickReplies, saveSchedule } from "@/server/ops/settings";
+import { resetWording, saveWording, sendWordingTest } from "@/server/ops/wording";
+import { QUICK_REPLIES } from "@/server/settings";
+import { SMS_META } from "@/server/email/wording";
+import { TransitionError } from "@/server/status/visit";
+
+const user = { businessId: "", email: "owner@example.test" };
+const view = () => moreSettings(user.businessId);
+beforeAll(async () => {
+  const t = Math.random().toString(36).slice(2, 10);
+  user.businessId = (await db.business.create({ data: { slug: `more-${t}`, name: `More ${t}` } })).id;
+});
+afterAll(async () => {
+  const where = { businessId: user.businessId };
+  await db.emailTemplateOverride.deleteMany({ where });
+  await db.customField.deleteMany({ where });
+  await db.business.delete({ where: { id: user.businessId } });
+});
+
+describe("app settings: the rest", () => {
+  it("saves the numbers and the schedule; a bad window or number is refused and changes nothing", async () => {
+    await saveAutomations(user, { toggles: {}, days: { quoteFollowUpDays: "4", quoteFollowUp2Days: "9", lateFeeDays: "30" }, lateFee: { lateFeeCents: 2550, lateFeeBps: 150 }, autoPayGraceDays: 5 });
+    expect((await view()).numbers).toEqual({ quoteFollowUpDays: 4, quoteFollowUp2Days: 9, lateFeeDays: 30, lateFeeCents: 2550, lateFeeBps: 150, autoPayGraceDays: 5 });
+
+    const windows = [{ key: "am", label: "Morning", from: "08:00", to: "12:00" }, { label: " After lunch ", from: "13:00", to: "16:00" }, { label: "  ", from: "", to: "" }];
+    await saveSchedule(user, { reminderDaysBefore: 2, reminderHour: 18, windows });
+    const s = (await view()).schedule;
+    expect(s).toMatchObject({ reminderDaysBefore: 2, reminderHour: 18, windows: [windows[0], { label: "After lunch", from: "13:00", to: "16:00" }] });
+    expect(s.windows[1].key).toBe("w1-after-lunch");
+    await expect(saveSchedule(user, { reminderDaysBefore: 2, reminderHour: 18, windows: [{ label: "Backwards", from: "12:00", to: "08:00" }] })).rejects.toThrow("end after it starts");
+    await expect(patchSettings(user, { serviceMinutes: 999 })).rejects.toBeInstanceOf(TransitionError);
+    await patchSettings(user, { serviceMinutes: 20 });
+    expect(await view()).toMatchObject({ schedule: s, route: { serviceMinutes: 20 }, numbers: { lateFeeDays: 30 } });
+  });
+
+  it("makes, edits and archives custom fields; the type stays, and another business can't touch them", async () => {
+    await expect(createField(user, { name: "Gate", appliesTo: "PROPERTY", type: "CHOICE", options: "Front", showCrew: false })).rejects.toThrow("at least two choices");
+    await createField(user, { name: "Gate", appliesTo: "PROPERTY", type: "CHOICE", options: "Front\nBack", showCrew: false });
+    const [f] = (await view()).fields;
+    expect(f).toMatchObject({ name: "Gate", type: "CHOICE", options: ["Front", "Back"], archived: false });
+    await updateField(user, f.id, { name: "Gate side", options: "Front\nBack\nSide", showCrew: true });
+    await expect(updateField({ businessId: "someone-else" }, f.id, { name: "x", options: "a\nb", showCrew: true })).rejects.toBeInstanceOf(TransitionError);
+    await archiveField({ businessId: "someone-else" }, f.id, true);
+    expect((await view()).fields).toEqual([{ ...f, name: "Gate side", options: ["Front", "Back", "Side"], showCrew: true }]);
+    await archiveField(user, f.id, true);
+    expect((await view()).fields[0].archived).toBe(true);
+  });
+
+  it("saves and resets wording, says which fill-ins won't work, keeps a text's required parts, and refuses other emails", async () => {
+    const msg = async (k: string) => (await view()).messages.find((m) => m.key === k)!;
+    expect(await saveWording(user, "quote.sent", { subject: " Your\n quote ", intro: "Hi {{first_name}}, {{nope}}", closing: "not kept" })).toEqual(["nope"]);
+    expect(await msg("quote.sent")).toMatchObject({ changed: true, subject: "Your quote", intro: "Hi {{first_name}}, {{nope}}", closingText: "" });
+    await resetWording(user, "quote.sent");
+    expect(await msg("quote.sent")).toMatchObject({ changed: false, subject: "" });
+
+    const sms = (Object.keys(SMS_META) as (keyof typeof SMS_META)[]).find((k) => SMS_META[k].text.includes("{{link}}"))!;
+    await saveWording(user, sms, { body: "Short one" });
+    expect((await msg(sms)).body).toMatch(/Short one[\s\S]*\{\{link\}\}/);
+    await saveWording(user, sms, { body: SMS_META[sms].text }); // the standard text again = no override
+    expect((await msg(sms)).changed).toBe(false);
+
+    await expect(saveWording(user, "team.app_code", { intro: "x" })).rejects.toBeInstanceOf(TransitionError);
+    await expect(sendWordingTest(user, "team.app_code", { intro: "x" })).rejects.toBeInstanceOf(TransitionError);
+  });
+
+  it("saves quick replies; clearing them brings the standard four back", async () => {
+    await saveQuickReplies(user, [" On it ", "", "Thanks"]);
+    expect((await view()).quickReplies).toEqual(["On it", "Thanks"]);
+    await saveQuickReplies(user, []);
+    expect((await view()).quickReplies).toEqual(QUICK_REPLIES);
+  });
+});

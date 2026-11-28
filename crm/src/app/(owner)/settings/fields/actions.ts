@@ -5,38 +5,35 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireOwner } from "@/server/auth";
-import { FieldDefInput } from "@/server/custom-fields";
 import { db } from "@/server/db";
+import { archiveField, createField, updateField } from "@/server/ops/fields";
+import { TransitionError } from "@/server/status/visit";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "");
 const PATH = "/settings/fields";
-const parse = (raw: unknown, open?: string) => {
-  const r = FieldDefInput.safeParse(raw);
-  if (!r.success) redirect(`${PATH}?error=${encodeURIComponent(r.error.issues[0].message)}${open ? `&open=${open}` : ""}`);
-  return r.data;
+const guarded = async (fn: () => Promise<void>, open?: string) => {
+  let error = "";
+  try { await fn(); } catch (e) { if (!(e instanceof TransitionError)) throw e; error = e.message; }
+  if (error) redirect(`${PATH}?error=${encodeURIComponent(error)}${open ? `&open=${open}` : ""}`);
 };
 const done = (saved = "1") => { revalidatePath("/", "layout"); redirect(`${PATH}?saved=${saved}`); };
 
 export async function fieldCreate(f: FormData) {
   const user = await requireOwner();
-  const d = parse({ name: s(f, "name"), appliesTo: s(f, "appliesTo"), type: s(f, "type"), options: s(f, "options"), showCrew: f.get("showCrew") === "on" });
-  const last = await db.customField.aggregate({ where: { businessId: user.businessId, appliesTo: d.appliesTo }, _max: { sortOrder: true } });
-  await db.customField.create({ data: { ...d, businessId: user.businessId, sortOrder: (last._max.sortOrder ?? -1) + 1 } });
+  await guarded(() => createField(user, { name: s(f, "name"), appliesTo: s(f, "appliesTo"), type: s(f, "type"), options: s(f, "options"), showCrew: f.get("showCrew") === "on" }));
   done();
 }
 
 export async function fieldUpdate(f: FormData) {
   const user = await requireOwner();
-  const old = await db.customField.findFirstOrThrow({ where: { id: s(f, "id"), businessId: user.businessId } });
-  const d = parse({ name: s(f, "name"), appliesTo: old.appliesTo, type: old.type, options: s(f, "options"), showCrew: f.get("showCrew") === "on" }, old.id);
-  await db.customField.update({ where: { id: old.id }, data: { name: d.name, options: d.options, showCrew: d.showCrew } });
+  await guarded(() => updateField(user, s(f, "id"), { name: s(f, "name"), options: s(f, "options"), showCrew: f.get("showCrew") === "on" }), s(f, "id"));
   done();
 }
 
 /** Archive ("1") or bring back ("0"). */
 export async function fieldArchive(f: FormData) {
   const user = await requireOwner();
-  await db.customField.updateMany({ where: { id: s(f, "id"), businessId: user.businessId }, data: { archivedAt: s(f, "archive") === "1" ? new Date() : null } });
+  await archiveField(user, s(f, "id"), s(f, "archive") === "1");
   done(s(f, "archive") === "1" ? "archived" : "1");
 }
 
