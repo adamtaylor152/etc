@@ -23,12 +23,12 @@ async function setup() {
 }
 
 describe("app sales", () => {
-  it("edits only a draft (or changes-requested) quote with at most one option", async () => {
+  it("edits only a draft (or changes-requested) quote, options or not", async () => {
     const { owner, clientId } = await setup();
     const q = await createQuote(owner, { clientId, title: "Fence", lines: [{ name: "Stain", quantity: 1, unitPriceCents: 40000, isOptional: false, isSelected: true }] });
     const row = () => db.quote.findUniqueOrThrow({ where: { id: q.id }, select: { status: true, options: true } });
     expect(appCanEditQuote(await row())).toBe(true);
-    expect(appCanEditQuote({ status: "DRAFT", options: [{ key: "a", name: "A" }, { key: "b", name: "B" }] })).toBe(false);
+    expect(appCanEditQuote({ status: "CHANGES_REQUESTED" })).toBe(true); // options are edited in the app too (app-quotes2.test.ts)
     await sendQuote(owner, q.id);
     expect(appCanEditQuote(await row())).toBe(false); // awaiting the client
   }, 30_000);

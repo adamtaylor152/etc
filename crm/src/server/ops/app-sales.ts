@@ -1,21 +1,22 @@
-// The phone app's sales screens (owners): writing and editing a single-option quote, and jobs (list, detail). Every
-// change goes through the existing ops (ops/quotes.ts, ops/jobs.ts, ops/invoices.ts); this file only shapes data and
-// checks what the app may do. A quote with several options is still edited on the web.
+// The phone app's sales screens (owners): writing and editing quotes, and jobs (list, detail). Every change goes through
+// the existing ops (ops/quotes.ts, ops/jobs.ts, ops/invoices.ts); this file only shapes data and checks what the app may
+// do. Quotes with options are shaped in app-quotes2.ts.
 import { z } from "zod";
 import { dateOnly, todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
 import { invoiceView } from "@/server/billing/invoice";
 import { clientName, jobsWithStatus } from "@/server/queries";
-import { quoteOptions, quoteEditable } from "@/server/status/quote";
+import { quoteEditable } from "@/server/status/quote";
+import { jobSetup } from "./app-plans";
 
-/** A quote line as the app sends it (single option, so no option key). */
+/** A quote line as the app sends it for a single-option quote (no option key; see app-quotes2.ts for options). */
 export const QuoteLine = z.object({
   name: z.string().trim().min(1).max(200), description: z.string().max(1000).default(""), quantity: z.number().positive().max(10_000),
   unitPriceCents: z.number().int().min(0).max(10_000_000), isOptional: z.boolean().default(false), isSelected: z.boolean().default(true),
 });
 
-/** The app edits a quote only while it's editable and has one option (or none). Pure. */
-export const appCanEditQuote = (q: { status: Parameters<typeof quoteEditable>[0]; options: unknown }) => quoteEditable(q.status) && quoteOptions(q.options).length <= 1;
+/** The app edits a quote whenever the web would: a draft, or one the client asked to change (options or not). Pure. */
+export const appCanEditQuote = (q: { status: Parameters<typeof quoteEditable>[0] }) => quoteEditable(q.status);
 
 export const JOB_FILTERS = ["open", "closed", "all"] as const;
 export type JobFilter = (typeof JOB_FILTERS)[number];
@@ -49,5 +50,7 @@ export async function jobDetail(businessId: string, id: string, today = todayLoc
     unbilledCents: unbilled._sum.totalCents ?? 0, unbilledCharges: unbilled._count,
     // What "Invoice" does here: a fixed-price one-off with no invoice yet bills its price; otherwise its unbilled visit charges.
     canInvoiceFixed: j.billingType === "FIXED_PRICE" && j.kind !== "RECURRING" && j.invoices.length === 0 && j.lineItems.length > 0,
+    // The repeat rule and invoicing of a recurring job, or a snow plan's terms (app-plans.ts); null for the other kinds.
+    ...(await jobSetup(j, today)),
   };
 }

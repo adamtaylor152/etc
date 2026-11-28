@@ -1,23 +1,17 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import type { Prisma } from "@/generated/prisma/client";
 import { requireOwner } from "@/server/auth";
 import { toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
+import { saveWorkHours } from "@/server/ops/team";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
-const hm = /^\d{2}:\d{2}$/;
 
 export async function hoursSave(f: FormData) {
   const user = await requireOwner();
   const id = str(f, "userId");
-  const hours: Record<string, [string, string]> = {};
-  for (let d = 0; d < 7; d++) {
-    const s = str(f, `s${d}`), e = str(f, `e${d}`);
-    if (f.get(`on${d}`) === "on" && hm.test(s) && hm.test(e) && s < e) hours[String(d)] = [s, e];
-  }
-  await db.user.updateMany({ where: { id, businessId: user.businessId }, data: { workHours: hours as Prisma.InputJsonValue } });
+  await saveWorkHours(user, id, Array.from({ length: 7 }, (_, d) => ({ on: f.get(`on${d}`) === "on", start: str(f, `s${d}`), end: str(f, `e${d}`) })));
   revalidatePath("/settings/team");
   redirect("/settings/team?saved=1#hours");
 }
