@@ -52,7 +52,7 @@ export async function refunds(businessId: string, r: Range) {
 // ---- Import files -------------------------------------------------------------------------------------------------
 
 export type ExportLine = { name: string; description: string | null; quantity: number; unitPriceCents: number; totalCents: number; serviceDate: string | null };
-export type ExportInvoice = { number: number; client: string; email: string; issuedOn: string; dueOn: string | null; subject: string | null; discountCents: number; taxCents: number; lines: ExportLine[] };
+export type ExportInvoice = { number: number; kind?: "STANDARD" | "DEPOSIT"; client: string; email: string; issuedOn: string; dueOn: string | null; subject: string | null; discountCents: number; taxCents: number; lines: ExportLine[] };
 export type ExportTax = { taxName: string };
 
 /** Split `cents` over `weights` in proportion, whole cents, adding up exactly (largest remainder). Pure. */
@@ -95,14 +95,29 @@ const taxCode = (t: ExportTax, taxCents: number, exempt: string) => (taxCents > 
 /**
  * QuickBooks Online (Canada) invoice import: Settings > Import data > Invoices. One row per line; rows with the same
  * invoice number make one invoice. Required: invoice number, customer, invoice date, due date, item amount, item tax
- * code (the columns are matched by hand on import, the date format is picked there: D/M/YYYY). No negative lines,
- * so a deposit or credit used is named in the memo instead. The tax amount column overrides QuickBooks' own sum.
+ * code (the columns are matched by hand on import, the date format is picked there: D/M/YYYY). The tax amount column
+ * overrides QuickBooks' own sum. It takes no negative lines and no invoice discount, so:
+ * - deposit invoices are left out: the job's own invoice is the sale, and the deposit payment (a bank line naming that
+ *   invoice, quickbooksBankRows) is applied to it, so the deposit is neither counted twice nor left owing;
+ * - a deposit used on the invoice stays out of the lines and is named in the memo (that payment covers it);
+ * - any other credit (referral, overpayment, goodwill, a refund not owed) comes off the line amounts like the discount,
+ *   so QuickBooks asks for what the invoice asks for. Tax stays as charged (credits come off after tax, as in Xero).
  * https://quickbooks.intuit.com/learn-support/en-ca/help-article/import-export-files/import-multiple-invoices/L7E9Xrd8l_CA_en_CA
  */
 export const QBO_INVOICE_COLUMNS = ["Invoice number", "Customer", "Invoice date", "Due date", "Memo", "Product/Service", "Item description", "Item quantity", "Item rate", "Item amount", "Item tax code", "Item tax amount", "Service date"];
+/** The credit lines that are a deposit's money (createDraft and voidInvoice write these names). */
+export const isDepositCredit = (name: string) => /^(Less deposit|Rest of deposit|Deposit returned)\b/.test(name);
 export function quickbooksInvoiceRows(inv: ExportInvoice, t: ExportTax) {
-  const { lines, credits } = importLines(inv);
-  const memo = [inv.subject, ...credits.map((c) => `${c.name}: $${dollars(-c.cents)} already paid, record it against this invoice`)].filter(Boolean).join(". ");
+  if (inv.kind === "DEPOSIT") return [];
+  const other = inv.lines.filter((l) => l.totalCents < 0 && !isDepositCredit(l.name));
+  // ponytail: a credit bigger than the work before tax can't all come off the lines; the memo names what is left over.
+  let room = Math.max(0, inv.lines.reduce((n, l) => n + Math.max(0, l.totalCents), 0) - inv.discountCents);
+  const folded = other.map((l) => { const c = Math.min(-l.totalCents, room); room -= c; return c; });
+  const { lines, credits } = importLines({ ...inv, discountCents: inv.discountCents + folded.reduce((n, c) => n + c, 0), lines: inv.lines.filter((l) => l.totalCents >= 0 || isDepositCredit(l.name)) });
+  const memo = [inv.subject,
+    ...credits.map((c) => `${c.name}: $${dollars(-c.cents)} paid as a deposit; apply that payment to this invoice`),
+    ...other.map((l, i) => `${l.name}: $${dollars(folded[i])} taken off the lines${folded[i] < -l.totalCents ? `, $${dollars(-l.totalCents - folded[i])} to record by hand` : ""}`),
+  ].filter(Boolean).join(". ");
   return lines.map((l) => [String(inv.number), inv.client, dmy(inv.issuedOn), dmy(inv.dueOn ?? inv.issuedOn), memo, l.item, l.description, String(l.quantity), dollars(l.rateCents), dollars(l.amountCents), taxCode(t, l.taxCents, "Exempt"), dollars(l.taxCents), l.serviceDate ? dmy(l.serviceDate) : ""]);
 }
 
@@ -124,14 +139,21 @@ export function xeroInvoiceRows(inv: ExportInvoice, t: ExportTax) {
   return [...lines.map((l) => row(l.description, String(l.quantity), l.rateCents, taxCode(t, l.taxCents, "Tax Exempt"), l.taxCents)), ...credits.map((c) => row(c.name, "1", c.cents, "Tax Exempt", 0))];
 }
 
-/** A payment or refund as one bank-statement line (both apps match these to open invoices). Refunds are negative. */
-export type BankLine = { date: string; cents: number; client: string; invoice: number | null; what: string };
+/**
+ * A payment or refund as one bank-statement line (both apps match these to open invoices). Refunds are negative.
+ * `depositFor`: on a deposit invoice's money, the job invoice it was used on (null until there is one).
+ */
+export type BankLine = { date: string; cents: number; client: string; invoice: number | null; depositFor?: number | null; what: string };
 /**
  * QuickBooks Online takes no payment import; money in arrives as bank transactions (Banking > Upload from file), which
- * it then matches to open invoices. Three-column layout: Date, Description, Amount (money out negative).
+ * it then matches to open invoices. Three-column layout: Date, Description, Amount (money out negative). Deposit
+ * invoices aren't in its invoice file, so a deposit's line names the job invoice it went toward, or none yet.
  * https://quickbooks.intuit.com/learn-support/en-us/help-article/bank-transactions/format-csv-files-excel-bank-transactions-quickbooks/L4BjLWckq_US_en_US
  */
-export const quickbooksBankRows = (rows: BankLine[]) => [["Date", "Description", "Amount"], ...rows.map((b) => [dmy(b.date), `${b.what} ${b.client}${b.invoice ? ` invoice ${b.invoice}` : ""}`, b.cents])];
+export const quickbooksBankRows = (rows: BankLine[]) => [["Date", "Description", "Amount"], ...rows.map((b) => {
+  const n = b.depositFor !== undefined ? b.depositFor : b.invoice;
+  return [dmy(b.date), `${b.what} ${b.client}${n ? ` invoice ${n}` : b.depositFor === null ? ", no invoice yet" : ""}`, b.cents];
+})];
 /**
  * Xero's invoice import takes no payments either; they come in as a bank statement (Bank account > Import a
  * statement), to reconcile against the imported invoices. https://central.xero.com/s/article/Import-a-bank-statement
@@ -149,7 +171,7 @@ export async function exportInvoices(businessId: string, r: Range) {
   ]);
   const tax: ExportTax = { taxName: biz.taxName };
   const list: ExportInvoice[] = invs.map((i) => ({
-    number: i.number, client: clientName(i.client), email: i.client.email, issuedOn: dateOnly(i.issuedOn)!, dueOn: dateOnly(i.dueOn), subject: i.subject, discountCents: i.discountCents, taxCents: i.taxCents,
+    number: i.number, kind: i.kind, client: clientName(i.client), email: i.client.email, issuedOn: dateOnly(i.issuedOn)!, dueOn: dateOnly(i.dueOn), subject: i.subject, discountCents: i.discountCents, taxCents: i.taxCents,
     lines: i.lineItems.map((l) => ({ name: l.name, description: l.description, quantity: Number(l.quantity), unitPriceCents: l.unitPriceCents, totalCents: l.totalCents, serviceDate: dateOnly(l.serviceDate) })),
   }));
   return { list, tax, pricesIncludeTax: biz.pricesIncludeTax };
@@ -159,11 +181,14 @@ const METHOD: Record<string, string> = { CASH: "cash", ETRANSFER: "e-Transfer", 
 /** The month's payments (invoice money only: tips and card fees are in the payments file) and refunds, by date. */
 export async function bankLines(businessId: string, r: Range): Promise<BankLine[]> {
   const [pays, refs] = await Promise.all([
-    db.payment.findMany({ where: { businessId, receivedAt: instants(r) }, include: { client: true, invoice: { select: { number: true } } }, orderBy: { receivedAt: "asc" } }),
+    db.payment.findMany({ where: { businessId, receivedAt: instants(r) }, include: { client: true, invoice: { select: { number: true, kind: true } } }, orderBy: { receivedAt: "asc" } }),
     refunds(businessId, r),
   ]);
+  const deposits = await db.invoice.findMany({ where: { businessId, kind: "DEPOSIT", number: { in: [...pays.map((p) => p.invoice.number), ...refs.flatMap((x) => (x.invoice ? [x.invoice] : []))] } }, select: { number: true, appliedToInvoiceId: true } });
+  const usedOn = await db.invoice.findMany({ where: { id: { in: deposits.flatMap((d) => (d.appliedToInvoiceId ? [d.appliedToInvoiceId] : [])) }, status: { not: "VOID" } }, select: { id: true, number: true } });
+  const depositFor = (n: number | null) => { const d = deposits.find((x) => x.number === n); return d ? { depositFor: usedOn.find((u) => u.id === d.appliedToInvoiceId)?.number ?? null } : {}; };
   return [
-    ...pays.map((p) => ({ date: p.receivedAt.toLocaleDateString("en-CA", { timeZone: TZ }), cents: p.amountCents, client: clientName(p.client), invoice: p.invoice.number, what: `Payment (${METHOD[p.method] ?? p.method}) from` })),
-    ...refs.filter((x) => !x.tip).map((x) => ({ date: x.date, cents: -x.cents, client: x.client, invoice: x.invoice, what: `Refund (${METHOD[x.method] ?? x.method}) to` })),
+    ...pays.map((p) => ({ date: p.receivedAt.toLocaleDateString("en-CA", { timeZone: TZ }), cents: p.amountCents, client: clientName(p.client), invoice: p.invoice.number, ...depositFor(p.invoice.number), what: `${p.invoice.kind === "DEPOSIT" ? "Deposit" : "Payment"} (${METHOD[p.method] ?? p.method}) from` })),
+    ...refs.filter((x) => !x.tip).map((x) => ({ date: x.date, cents: -x.cents, client: x.client, invoice: x.invoice, ...depositFor(x.invoice), what: `Refund (${METHOD[x.method] ?? x.method}) to` })),
   ].sort((a, b) => a.date.localeCompare(b.date));
 }

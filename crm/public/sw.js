@@ -7,7 +7,8 @@
 //   "You're offline" banner, with every form and button switched off. Only pages in the owner frame are kept.
 // - Notifications (src/server/push.ts): shows a push, and a tap opens its page, in an open tab when there is one.
 // Never cached: API responses (the runner keeps its own stops and queued actions on the phone). Everything saved is
-// dropped on any /login request (signed out, or the session ended), so the next person on a shared phone sees none of it.
+// dropped on any /login request (signed out, or the session ended) and on signing in from an emailed link, so the next
+// person on a shared phone sees none of it.
 // ponytail: the saved route is as of the last online load; a background refresh of the day's stops if crews start
 // their day without signal.
 const V = new URL(location.href).searchParams.get("v") || "0"; // the build: a deploy registers a new one (sw-register.tsx)
@@ -39,9 +40,11 @@ async function keepAssets(text, only = () => true) {
 }
 
 /** Keep a /run page and make sure every asset it names is saved too (the first visit loads them before this worker is in charge). */
-async function saveRun(key, res) {
+async function saveRun(key, res, at = epoch) {
   const text = await res.clone().text();
-  await (await caches.open(PAGES)).put(key, res);
+  const cache = await caches.open(PAGES);
+  if (at !== epoch) return; // signed out (or in) while it loaded: not this person's route any more
+  await cache.put(key, res);
   await keepAssets(text);
 }
 
@@ -62,13 +65,18 @@ async function saveShell() {
 const offline = async () => (await caches.match("/offline", { cacheName: SHELL })) ?? bare();
 
 const saved = new Map(); // path -> when this worker last saved it, so a full load and the shell's message don't both fetch
+// Bumped by forget(). A page still being fetched when someone signs out (or in) was asked for by the person before, so
+// its copy is dropped: each save checks the count it started with, right after opening the cache (a cache opened before
+// forget() deleted it is an orphan nobody reads).
+let epoch = 0;
 /** Keep an owner page (only one drawn in the owner frame, never a redirect) for when there is no signal. */
-async function saveCopy(key, res) {
+async function saveCopy(key, res, at = epoch) {
   if (!res.ok || res.redirected || !(res.headers.get("Content-Type") || "").includes("text/html")) return;
   const text = await res.text();
   if (!text.includes("data-owner-shell")) return;
-  saved.set(key, Date.now());
   const cache = await caches.open(OWNER);
+  if (at !== epoch) return;
+  saved.set(key, Date.now());
   await cache.delete(key); // re-added at the end: the oldest copy goes first
   await cache.put(key, new Response(text, { headers: { "Content-Type": "text/html; charset=utf-8", "X-Saved-At": String(Date.now()) } }));
   const keys = await cache.keys();
@@ -100,6 +108,7 @@ async function readOnly(res) {
 
 /** Forget everything this device saved for whoever was signed in: pages, copies, and this browser's notifications. */
 async function forget() {
+  epoch++;
   await Promise.all([caches.delete(PAGES), caches.delete(OWNER)]);
   saved.clear();
   const pm = self.registration.pushManager;
@@ -128,13 +137,18 @@ self.addEventListener("message", (e) => {
   const key = e.data && e.data.saveCopy;
   if (typeof key !== "string" || !key.startsWith("/") || key.startsWith("//") || key.startsWith("/login") || Date.now() - (saved.get(key) || 0) < 60_000) return;
   saved.set(key, Date.now());
-  e.waitUntil(fetch(key, { credentials: "same-origin" }).then((res) => saveCopy(key, res)).catch(() => {}));
+  const at = epoch;
+  e.waitUntil(fetch(key, { credentials: "same-origin" }).then((res) => saveCopy(key, res, at)).catch(() => {}));
 });
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   const url = new URL(req.url);
-  if (req.method !== "GET" || url.origin !== location.origin) return;
+  if (url.origin !== location.origin) return;
+  // Signing in from an emailed link (the Continue button on /auth/go posts; a GET there only redirects someone already
+  // signed in) never passes /login, so it forgets the last person's pages and notifications here.
+  if (req.method === "POST" && url.pathname === "/auth/go") { e.waitUntil(forget()); return; }
+  if (req.method !== "GET") return;
 
   // Built assets have their hash in the name, so a saved copy is always right: cache first.
   if (url.pathname.startsWith("/_next/static/")) {
@@ -163,9 +177,9 @@ self.addEventListener("fetch", (e) => {
   if (url.pathname === "/run" || url.pathname === "/") {
     e.respondWith((async () => {
       try {
-        const res = await fetch(req); // network first: always fresh with signal
-        if (res.ok && !res.redirected && url.pathname === "/run") e.waitUntil(saveRun(key, res.clone()));
-        if (url.pathname === "/") e.waitUntil(saveCopy(key, res.clone()));
+        const at = epoch, res = await fetch(req); // network first: always fresh with signal
+        if (res.ok && !res.redirected && url.pathname === "/run") e.waitUntil(saveRun(key, res.clone(), at));
+        if (url.pathname === "/") e.waitUntil(saveCopy(key, res.clone(), at));
         return res;
       } catch {
         const cache = await caches.open(PAGES);
@@ -182,8 +196,8 @@ self.addEventListener("fetch", (e) => {
   saved.set(key, Date.now());
   e.respondWith((async () => {
     try {
-      const res = await fetch(req);
-      e.waitUntil(saveCopy(key, res.clone()));
+      const at = epoch, res = await fetch(req);
+      e.waitUntil(saveCopy(key, res.clone(), at));
       return res;
     } catch {
       const copy = await caches.match(key, { cacheName: OWNER });

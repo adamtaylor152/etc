@@ -73,12 +73,35 @@ describe("import mapping: two lines, a discount, GST and a partial payment", () 
     expect(x[2][XERO_INVOICE_COLUMNS.indexOf("*TaxType")]).toBe("Tax Exempt");
     const q = quickbooksInvoiceRows(plain, tax);
     expect(q).toHaveLength(2);
-    expect(q[0][QBO_INVOICE_COLUMNS.indexOf("Memo")]).toBe("Fall cleanup. Less deposit: $20.00 already paid, record it against this invoice");
+    expect(q[0][QBO_INVOICE_COLUMNS.indexOf("Memo")]).toBe("Fall cleanup. Less deposit: $20.00 paid as a deposit; apply that payment to this invoice");
   });
 
   it("no GST on the invoice: exempt codes, no tax", () => {
     const q = quickbooksInvoiceRows({ ...inv, taxCents: 0 }, tax);
     expect(q.map((r) => r[QBO_INVOICE_COLUMNS.indexOf("Item tax code")])).toEqual(["Exempt", "Exempt"]);
+  });
+
+  it("QuickBooks: deposit invoices are left out (the job's invoice is the sale), so the deposit isn't counted twice", () => {
+    const dep: ExportInvoice = { ...inv, number: 1040, kind: "DEPOSIT", discountCents: 0, taxCents: 0, lines: [{ name: "Deposit for quote #12", description: null, quantity: 1, unitPriceCents: 5000, totalCents: 5000, serviceDate: null }] };
+    expect(quickbooksInvoiceRows(dep, tax)).toEqual([]);
+    expect(xeroInvoiceRows(dep, tax)).toHaveLength(1); // Xero takes the job invoice's negative "Less deposit" line instead
+  });
+
+  it("QuickBooks: a referral or overpayment credit comes off the line amounts (no receivable left open); a deposit used stays in the memo", () => {
+    const withCredits = { ...inv, discountCents: 0, taxCents: 650, lines: [...inv.lines,
+      { name: "Less deposit (invoice #1040)", description: null, quantity: 1, unitPriceCents: -2000, totalCents: -2000, serviceDate: null },
+      { name: "Referral reward for Sam Lee", description: null, quantity: 1, unitPriceCents: -2500, totalCents: -2500, serviceDate: null }] };
+    const q = quickbooksInvoiceRows(withCredits, tax);
+    const amount = (c: string) => q.reduce((n, r) => n + Math.round(Number(r[QBO_INVOICE_COLUMNS.indexOf(c)]) * 100), 0);
+    expect([amount("Item amount"), amount("Item tax amount")]).toEqual([13000 - 2500, 650]); // + $6.50 GST, less the $20 deposit paid = what the invoice asks
+    expect(q[0][QBO_INVOICE_COLUMNS.indexOf("Memo")]).toBe("Fall cleanup. Less deposit (invoice #1040): $20.00 paid as a deposit; apply that payment to this invoice. Referral reward for Sam Lee: $25.00 taken off the lines");
+    expect(q.every((r) => !r[QBO_INVOICE_COLUMNS.indexOf("Item amount")].startsWith("-"))).toBe(true);
+  });
+
+  it("QuickBooks: a deposit payment's bank line names the job invoice it went toward", () => {
+    const lines = [{ date: "2026-10-05", cents: 5000, client: "Jane Doe", invoice: 1040, depositFor: 1042, what: "Deposit (e-Transfer) from" }, { date: "2026-10-06", cents: 5000, client: "Jane Doe", invoice: 1041, depositFor: null, what: "Deposit (e-Transfer) from" }];
+    expect(csvRows(quickbooksBankRows(lines)).slice(1).map((r) => r[1])).toEqual(["Deposit (e-Transfer) from Jane Doe invoice 1042", "Deposit (e-Transfer) from Jane Doe, no invoice yet"]);
+    expect(csvRows(xeroBankRows(lines))[1][4]).toBe("INV-1040");
   });
 
   it("the partial payment and a refund become bank lines; amounts stay numbers, text can't run as a formula", () => {
