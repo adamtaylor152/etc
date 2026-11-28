@@ -63,7 +63,7 @@ export function QuoteLinesEditor({ lines, services = [], options = [], quoteId }
             ))}
           </div>
           <label className={tick}><input type="radio" name="opt_recommended" value="" checked={!recommended} onChange={() => setRecommended("")} className="size-4" />Recommend none</label>
-          <p className="max-w-[70ch] text-xs text-ink-soft">Name two to four options, then pick an option on each line below. Lines left on &quot;Every option&quot; are part of all of them. The client must choose exactly one; until they do, the quote is valued at the recommended option (else the cheapest).</p>
+          <p className="max-w-[70ch] text-xs text-ink-soft">Name two to four options, then pick an option on each line below. Lines left on “Every option” are part of all of them. The client must choose exactly one; until they do, the quote is valued at the recommended option (else the cheapest).</p>
         </fieldset>
       )}
       <LineColumns />

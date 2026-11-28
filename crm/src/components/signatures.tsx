@@ -15,7 +15,7 @@ export async function SignatureCard({ where, signHref, title = "Signatures" }: {
             <li key={s.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
               {/* eslint-disable-next-line @next/next/no-img-element -- private media */}
               <img src={`/api/media/${s.attachmentId}/sm`} alt={`Signature of ${s.signerName}`} className="h-14 w-32 shrink-0 rounded-lg border border-line bg-white object-contain" />
-              <span className="min-w-0 text-sm"><span className="font-semibold">{s.signerName}</span><span className="block text-xs text-ink-soft tabular-nums">{prettyDateTime(s.signedAt)} · {s.inPerson ? "in person" : "online"}{s.docHash && ` · doc ${s.docHash.slice(0, 8)}`}</span></span>
+              <span className="min-w-0 text-sm"><span className="font-semibold">{s.signerName}</span><span className="block text-xs text-ink-soft tabular-nums">{prettyDateTime(s.signedAt)} · {s.inPerson ? "in person" : "online"}</span></span>
             </li>
           ))}
         </ul>

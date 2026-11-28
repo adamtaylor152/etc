@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { moveStatus } from "@/components/move-status";
 import { prettyPhone } from "@/components/phone";
+import { cleanContactPoints } from "@/server/clients";
 import { dateLabel, dateOnly, localDayStart, paidWhen, prettyDate, prettyDateTime, toDbDate } from "@/server/dates";
+import { toE164 } from "@/server/sms";
 
 describe("prettyPhone", () => {
   it("shows every ten-digit number the same way", () => {
@@ -11,6 +13,13 @@ describe("prettyPhone", () => {
     expect(prettyPhone("403-555-9876 x12")).toBe("403-555-9876 x12");
     expect(prettyPhone("+44 20 7946 0958")).toBe("+44 20 7946 0958");
     expect(prettyPhone(null)).toBe("");
+  });
+  it("saves back as the same number (the edit client form shows prettyPhone and posts it)", () => {
+    for (const raw of ["+14035559876", "403-555-9876", "4035559876", "1 403 555 9876", "403-555-9876 x12", "+44 20 7946 0958", "555-9876", ""]) {
+      expect(toE164(prettyPhone(raw)) ?? prettyPhone(raw)).toBe(toE164(raw) ?? raw);
+    }
+    const stored = [{ number: "+14035559876", label: "Mobile", sms: true }];
+    expect(cleanContactPoints({ phones: stored.map((p) => ({ ...p, number: prettyPhone(p.number) })), emails: [] }).phones).toEqual(stored);
   });
 });
 
