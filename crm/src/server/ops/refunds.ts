@@ -46,7 +46,8 @@ async function applyRefund(tx: Tx, p: Payment, cents: number, by: { userId?: str
 export async function refundPayment(user: { id: string; businessId: string }, input: { paymentId: string; amountCents: number; expectRefundedCents: number; reason?: string }, refund: Refunder = refundCharge) {
   await db.$transaction(async (tx) => {
     await lock(tx, [input.paymentId]);
-    const p = await tx.payment.findFirstOrThrow({ where: { id: input.paymentId, businessId: user.businessId } });
+    const p = await tx.payment.findFirst({ where: { id: input.paymentId, businessId: user.businessId } });
+    if (!p) throw new TransitionError("This payment was removed. Refresh the invoice.");
     if (p.refundedCents !== input.expectRefundedCents) throw new TransitionError("This payment changed. Check it and try again.");
     const problem = refundProblem(p, input.amountCents);
     if (problem) throw new TransitionError(problem);

@@ -112,7 +112,7 @@ describe("money races", () => {
     const next = await invoice(s, 10000, "Next").catch((e: unknown) => e);
     expect((await db.clientCredit.aggregate({ where: { paymentId: p.id }, _sum: { amountCents: true } }))._sum.amountCents).toBe(3000); // $50 - $20, not $50 again
     await creditLinesBacked(s.clientId);
-    expect(String(next)).toMatch(/just used on another invoice/); // "try again": the owner makes it again, from the $30 left
+    expect(String(next)).toMatch(/deposit or account credit just changed/); // "try again": the owner makes it again, from the $30 left
   }, 30_000);
 
   it("2: a deposit refund lowering the deposit's rest credit can't hit a credit another invoice just used", async () => {
@@ -132,7 +132,7 @@ describe("money races", () => {
     await depositLedger(s.clientId);
     await creditLinesBacked(s.clientId);
     // It waited for the refund, then found the $480 brought down to $380: "try again".
-    expect(other?.ok ? null : String(other?.e)).toMatch(/just used on another invoice/);
+    expect(other?.ok ? null : String(other?.e)).toMatch(/deposit or account credit just changed/);
   }, 30_000);
 
   it("3a: sending a draft while it is voided leaves it void, not awaiting payment", async () => {
@@ -191,5 +191,29 @@ describe("money races", () => {
     expect([refund, m?.ok ? null : String(m?.e)]).toEqual([null, null]);
     expect((await db.payment.findUniqueOrThrow({ where: { id: pay.id } })).refundedCents).toBe(4000);
     expect((await db.invoice.findUniqueOrThrow({ where: { id: inv.id } })).clientId).toBe(s.clientId);
+  }, 30_000);
+});
+
+describe("refunds and the invoice's paid amount", () => {
+  it("a refund racing a payment on the same invoice keeps the paid amount right", async () => {
+    const s = await setup();
+    const inv = await invoice(s, 10000);
+    await markSent(s.owner, inv.id);
+    const a = (await recordPayment({ id: null, businessId: s.bid }, { invoiceId: inv.id, method: "CASH", amountCents: 4000, reference: "a" }))!;
+    let other: Promise<Outcome> | undefined;
+    // The refund stops right after it adds up the invoice's payments; a $60 e-Transfer lands on the same invoice.
+    pauseNextTransaction(async (pid) => { other = (await runAgainst(pid, () => recordPayment({ id: null, businessId: s.bid }, { invoiceId: inv.id, method: "ETRANSFER", amountCents: 6000, reference: "b" }))).outcome; }, { model: "payment", method: "aggregate" });
+    await refundPayment({ id: s.owner.id, businessId: s.bid }, { paymentId: a.id, amountCents: 1000, expectRefundedCents: 0 }, async () => { throw new Error("no Stripe for cash"); });
+    expect((await other!).ok).toBe(true);
+    expect(await db.invoice.findUniqueOrThrow({ where: { id: inv.id } })).toMatchObject({ amountPaidCents: 9000, status: "AWAITING_PAYMENT" });
+  }, 60_000);
+
+  it("refunding a payment that was just removed says so plainly", async () => {
+    const s = await setup();
+    const inv = await invoice(s, 10000);
+    await markSent(s.owner, inv.id);
+    const a = (await recordPayment({ id: null, businessId: s.bid }, { invoiceId: inv.id, method: "CASH", amountCents: 4000, reference: "a" }))!;
+    await db.payment.delete({ where: { id: a.id } });
+    await expect(refundPayment({ id: s.owner.id, businessId: s.bid }, { paymentId: a.id, amountCents: 1000, expectRefundedCents: 0 }, async () => { throw new Error("no"); })).rejects.toThrow(/removed/);
   }, 30_000);
 });
