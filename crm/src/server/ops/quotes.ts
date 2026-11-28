@@ -117,7 +117,7 @@ export async function sendQuote(user: Actor, quoteId: string, via: "EMAIL" | "SM
     } else {
       await enqueue(tx, {
         businessId: user.businessId, template: "quote.sent", to: q.client.email, replyTo: env.helpEmail, priority: 3, props: { quoteId },
-        dedupeKey: `quote:${quoteId}:sent:${Date.now()}`, clientId: q.clientId, entityType: "Quote", entityId: quoteId,
+        dedupeKey: `quote:${quoteId}:sent:${Math.floor(Date.now() / 60_000)}`, clientId: q.clientId, entityType: "Quote", entityId: quoteId,
       });
     }
     await logActivity(tx, { businessId: user.businessId, type: "quote.sent", entityType: "Quote", entityId: quoteId, actorType: "USER", actorUserId: user.id, clientId: q.clientId, data: { via } });
