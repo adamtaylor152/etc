@@ -10,6 +10,7 @@ import { myWeek, stopChecklist, stopDetail, stopSignature } from "@/server/ops/a
 import { clockIn, clockOut } from "@/server/ops/costing";
 import { recordPaymentKeepingExtra } from "@/server/ops/credits";
 import { createCustomInvoice, invoiceUnbilled, markSent } from "@/server/ops/invoices";
+import { nextNumber } from "@/server/records";
 
 const tag = () => Math.random().toString(36).slice(2, 10);
 
@@ -25,7 +26,7 @@ async function setup() {
   });
   const property = await db.property.findFirstOrThrow({ where: { clientId } });
   const template = await db.checklistTemplate.create({ data: { businessId: bid, name: "Walk-through", items: [{ id: "gate", label: "Gate closed", type: "CHECKBOX", required: true, showClient: false }] } });
-  const number = ((await db.job.aggregate({ where: { businessId: bid }, _max: { number: true } }))._max.number ?? 0) + 1000;
+  const number = await nextNumber(db, bid, "JOB"); // the shared counter: a made-up number can collide with jobs other tests make
   const job = await db.job.create({ data: { businessId: bid, number, clientId, propertyId: property.id, kind: "ONE_OFF", title: "Clean-up", checklistTemplateId: template.id, requireSignature: true, instructions: "Side gate sticks" } });
   const visit = await db.visit.create({ data: { businessId: bid, jobId: job.id, propertyId: property.id, scheduledDate: toDbDate(todayLocal()), assignees: { create: { userId: crew.id } } } });
   return { bid, owner, crew, other, clientId, t, visit };
