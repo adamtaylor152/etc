@@ -36,8 +36,7 @@ test("owner pages: clients, a client and an invoice", async ({ browser }) => {
   }
 });
 
-// App bug: one ordinary visit in "Today's appointments" widens its card (truncated rows in a grid cell without min-w-0) and the page scrolls ~70px sideways.
-test.fixme("owner home with a visit today", async ({ browser }) => {
+test("owner home with a visit today", async ({ browser }) => {
   const page = await onPhone(browser, STATE.owner, async (dp) => {
     await newJob(dp, (await newClient(dp, "Home")).id, { title: "Snow shovelling", start: "08:00", end: "09:00" });
   });
