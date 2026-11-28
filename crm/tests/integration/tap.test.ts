@@ -3,12 +3,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const pis = new Map<string, unknown>();
-vi.mock("@/server/stripe", async (orig) => ({ ...(await orig<typeof import("@/server/stripe")>()), tapPi: async (id: string) => pis.get(id) }));
+const keys: string[] = [];
+// A fake Stripe: one intent per idempotency key, like the real one; its status is whatever pis holds for its id.
+vi.mock("@/server/stripe", async (orig) => ({
+  ...(await orig<typeof import("@/server/stripe")>()),
+  tapPi: async (id: string) => pis.get(id),
+  tapIntent: async (inv: { balanceCents: number }, key: string) => {
+    keys.push(key);
+    const id = `pi_${key.replace(/\W/g, "_")}`;
+    return { id, client_secret: `${id}_secret`, amount: inv.balanceCents, amount_received: 0, status: "requires_payment_method", ...(pis.get(id) as object) };
+  },
+}));
 
 const { saveClient } = await import("@/server/clients");
 const { businessId, db } = await import("@/server/db");
 const { createCustomInvoice } = await import("@/server/ops/invoices");
-const { openInvoices, settleTap, tapLabel } = await import("@/server/ops/tap");
+const { openInvoices, settleTap, startTap, tapIntentKey, tapLabel } = await import("@/server/ops/tap");
 
 const tag = () => Math.random().toString(36).slice(2, 10);
 const pi = (id: string, invoiceId: string, bid: string, over: Record<string, unknown> = {}) => ({
@@ -28,7 +38,7 @@ async function setup() {
   return { bid, inv, t };
 }
 
-beforeEach(() => pis.clear());
+beforeEach(() => { pis.clear(); keys.length = 0; });
 
 describe("Tap to Pay", () => {
   it("lists the open invoice, records the tap once, and drops it from the list", async () => {
@@ -54,6 +64,25 @@ describe("Tap to Pay", () => {
     for (const id of ["pi_wait", "pi_web", "pi_other"]) expect(await settleTap(id)).toBeNull();
     expect(await db.payment.count({ where: { invoiceId: inv.id } })).toBe(0);
     expect(t).toBeTruthy();
+  }, 30_000);
+
+  it("one intent per invoice balance: asked again (another phone, a restart) it's the same one, and one that went through is recorded, not charged again", async () => {
+    const { bid, inv } = await setup();
+    const a = await startTap(bid, inv.id), b = await startTap(bid, inv.id);
+    expect(a).toMatchObject({ ok: true, amountCents: 4500 });
+    expect(b).toEqual(a);
+    expect(new Set(keys)).toEqual(new Set([tapIntentKey(inv)]));
+
+    // The tap went through but nothing recorded it yet (no signal, webhook late): the next ask records it instead.
+    const id = (a as { id: string }).id;
+    pis.set(id, pi(id, inv.id, bid));
+    expect(await startTap(bid, inv.id)).toMatchObject({ ok: true, paid: true, number: inv.number, recorded: true });
+    expect(await db.payment.count({ where: { invoiceId: inv.id } })).toBe(1);
+    expect(await startTap(bid, inv.id)).toMatchObject({ ok: false, status: 409 }); // nothing owing now
+
+    const paid = await db.invoice.findUniqueOrThrow({ where: { id: inv.id } });
+    expect(tapIntentKey(paid)).not.toBe(tapIntentKey(inv)); // a new balance gets a new intent
+    expect(await startTap(bid, "nope")).toMatchObject({ ok: false, status: 404 });
   }, 30_000);
 
   it("labels card brands", () => {

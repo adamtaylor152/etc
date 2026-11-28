@@ -15,7 +15,7 @@ const parse = (raw: unknown, open?: string) => {
   if (!r.success) redirect(`${PATH}?error=${encodeURIComponent(r.error.issues[0].message)}${open ? `&open=${open}` : ""}`);
   return r.data;
 };
-const done = () => { revalidatePath("/", "layout"); redirect(`${PATH}?saved=1`); };
+const done = (saved = "1") => { revalidatePath("/", "layout"); redirect(`${PATH}?saved=${saved}`); };
 
 export async function fieldCreate(f: FormData) {
   const user = await requireOwner();
@@ -37,7 +37,7 @@ export async function fieldUpdate(f: FormData) {
 export async function fieldArchive(f: FormData) {
   const user = await requireOwner();
   await db.customField.updateMany({ where: { id: s(f, "id"), businessId: user.businessId }, data: { archivedAt: s(f, "archive") === "1" ? new Date() : null } });
-  done();
+  done(s(f, "archive") === "1" ? "archived" : "1");
 }
 
 /** New order from the reorder list: ids top to bottom. */

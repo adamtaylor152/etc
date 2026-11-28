@@ -351,6 +351,7 @@ model LinkToken {
   jobId        String?
   visitId      String?
   redirectPath String?
+  parentId     String? // the link a child link was handed out under (childToken): revoked with it
   expiresAt    DateTime
   maxUses      Int?
   useCount     Int          @default(0)
@@ -359,6 +360,7 @@ model LinkToken {
   createdAt    DateTime     @default(now())
 
   @@index([businessId, purpose])
+  @@index([parentId])
 }
 
 // ---------- clients & places ----------

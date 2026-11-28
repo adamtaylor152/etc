@@ -10,7 +10,7 @@ import { ActivityIndicator, FlatList, Platform, Pressable, SafeAreaView, StyleSh
 
 type Invoice = { id: string; number: number; clientName: string; balanceCents: number; draft: boolean };
 type Auth = { server: string; session: string };
-type Intent = { invoiceId: string; id: string; clientSecret: string; amountCents: number };
+type Start = { id: string; clientSecret: string; amountCents: number; paid?: undefined } | { paid: true; amountCents: number; recorded: boolean };
 // The CRM this build talks to. Fixed at build time, never taken from a link: a crafted link must not be able to point
 // the app (and its Stripe connection) at someone else's server.
 const SERVER = (process.env.EXPO_PUBLIC_CRM_URL ?? "https://app.etccrew.ca").replace(/\/$/, "");
@@ -98,9 +98,6 @@ function Payments({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void }
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [connecting, setConnecting] = useState(true);
-  // The PaymentIntent of a charge that didn't finish. Kept so the next try reuses it: after an unclear outcome (a
-  // timeout) the card may already be charged, and a second intent could charge it twice.
-  const [open, setOpen] = useState<Intent | null>(null);
   const searchSeq = useRef(0);
 
   const fail = useCallback((e: unknown) => {
@@ -138,32 +135,31 @@ function Payments({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void }
       if (seq === searchSeq.current) setList(r.invoices); // an older search finishing late doesn't replace a newer one
     } catch (e) { fail(e); }
   }, [auth, fail]);
-  useEffect(() => { const t = setTimeout(() => load(q), 250); return () => clearTimeout(t); }, [q, load]);
+  useEffect(() => {
+    searchSeq.current++; // typing makes any search still on its way stale at once, not only when the next one starts
+    const t = setTimeout(() => load(q), 250);
+    return () => clearTimeout(t);
+  }, [q, load]);
 
   const settle = (id: string) => api<{ number: number; recorded: boolean }>(auth, "/api/tap/settle", { paymentIntentId: id }).catch(() => null);
   const paid = (inv: Invoice, cents: number, settled: { recorded: boolean } | null) => {
-    setOpen(null);
     setResult({ ok: true, text: settled?.recorded === false ? `${money(cents)} taken, but invoice #${inv.number} is void. The owners have been emailed to refund it.` : `Paid ${money(cents)} on invoice #${inv.number}. The receipt is on its way.` });
     setPicked(null);
     load(q);
   };
 
+  // The CRM hands back the same PaymentIntent for the same invoice and balance every time (and records it instead if
+  // it already went through), so retrying after a failed or unclear tap never starts a second charge.
   const charge = async (inv: Invoice) => {
     setBusy(true);
     setResult(null);
     try {
-      let pi = open?.invoiceId === inv.id ? open : null;
-      if (pi) {
-        const settled = await settle(pi.id); // the last try may have gone through after all
-        if (settled) return paid(inv, pi.amountCents, settled);
-      } else {
-        pi = { invoiceId: inv.id, ...(await api<Omit<Intent, "invoiceId">>(auth, "/api/tap/intent", { invoiceId: inv.id })) };
-        setOpen(pi);
-        if (pi.amountCents !== inv.balanceCents) {
-          // The invoice changed since the list loaded (a draft repriced): show the real amount and ask again.
-          setPicked({ ...inv, balanceCents: pi.amountCents });
-          return setResult({ ok: false, text: `The amount owing is now ${money(pi.amountCents)}. Check it with the client, then charge again.` });
-        }
+      const pi = await api<Start>(auth, "/api/tap/intent", { invoiceId: inv.id });
+      if (pi.paid) return paid(inv, pi.amountCents, pi);
+      if (pi.amountCents !== inv.balanceCents) {
+        // The invoice changed since the list loaded (a draft repriced): show the real amount and ask again.
+        setPicked({ ...inv, balanceCents: pi.amountCents });
+        return setResult({ ok: false, text: `The amount owing is now ${money(pi.amountCents)}. Check it with the client, then charge again.` });
       }
       const got = await retrievePaymentIntent(pi.clientSecret);
       if (got.error) throw new Error(got.error.message);
@@ -193,7 +189,7 @@ function Payments({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void }
         <Text style={s.amount}>{money(picked.balanceCents)}</Text>
         {busy ? <ActivityIndicator /> : <Btn label={`Charge ${money(picked.balanceCents)}`} onPress={() => charge(picked)} />}
         {!!result && <Text style={result.ok ? s.ok : s.err}>{result.text}</Text>}
-        {!busy && <Pressable onPress={() => { setPicked(null); setResult(null); }}><Text style={s.link}>{open?.invoiceId === picked.id ? "Back (this charge is kept for the next try)" : "Back"}</Text></Pressable>}
+        {!busy && <Pressable onPress={() => { setPicked(null); setResult(null); }}><Text style={s.link}>Back</Text></Pressable>}
       </Center>
     );
   }

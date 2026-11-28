@@ -25,7 +25,8 @@ async function setup(tag: string, measuredCm: number | null) {
   const season = await db.$transaction((tx) => seasonFor(tx, bid, today));
   const storm = await db.snowEvent.create({ data: { businessId: bid, seasonId: season.id, number: 800000 + Math.floor(Math.random() * 99999), name: `Depth storm ${tag}`, status: "ACTIVE", pushCount: 3, measuredCm } });
   const push = (jobId: string, n: number) => db.visit.create({ data: { businessId: bid, jobId, propertyId: property.id, snowEventId: storm.id, pushNumber: n, scheduledDate: toDbDate(today), source: "SNOW_EVENT" } });
-  const charges = async (visitId: string) => (await db.visitCharge.findMany({ where: { visitId }, orderBy: { createdAt: "asc" } })).map((c) => [c.name, c.totalCents]);
+  // Charges written together share a timestamp, so order them by name, not by when they were made.
+  const charges = async (visitId: string) => (await db.visitCharge.findMany({ where: { visitId }, orderBy: [{ createdAt: "asc" }, { name: "asc" }] })).map((c) => [c.name, c.totalCents]);
   return { bid, owner, today, client, property, season, storm, push, charges };
 }
 const tag = (p: string) => `${p}${Date.now().toString(36)}`;
@@ -99,7 +100,8 @@ describe("return visits", () => {
     await transitionVisit(s.owner, ret.id, "SCHEDULED");
     await transitionVisit(s.owner, ret.id, "COMPLETED");
     expect(await s.charges(ret.id)).toEqual(price ? [["Return visit", price]] : []); // no clearing, no tier, no ice melt (none put down)
-    expect(await s.charges(p1.id)).toEqual([["Snow clearing (per push), 11–20 cm", 4500], ["Ice melt", expect.any(Number)]]);
+    expect(await s.charges(p1.id)).toEqual(expect.arrayContaining([["Snow clearing (per push), 11–20 cm", 4500], ["Ice melt", expect.any(Number)]]));
+    expect(await s.charges(p1.id)).toHaveLength(2);
 
     // Bags can be fixed afterwards on a visit that had ice melt, and nowhere else.
     await setIceMeltBags(s.owner, p1.id, 2);

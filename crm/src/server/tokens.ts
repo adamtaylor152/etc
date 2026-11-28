@@ -1,7 +1,7 @@
 // Link tokens: 32 random bytes (base64url) in the link, only the sha256 in the DB.
 // Used for owner login, owner deep links from emails, and every customer-facing page (quote, invoice, upload, hub).
 import { createHash, createHmac, randomBytes, randomInt } from "node:crypto";
-import type { LinkToken, TokenPurpose } from "@/generated/prisma/client";
+import type { LinkToken, Prisma, TokenPurpose } from "@/generated/prisma/client";
 import type { Db } from "./db";
 import { configuredSecret } from "./secret";
 
@@ -55,19 +55,34 @@ export const childRaw = (secret: string, parentId: string, purpose: TokenPurpose
 /**
  * A link a page hands out under the link it was opened with (the hub's quote, invoice and report links; a quote's
  * deposit invoice). The same link on every view, so viewing writes one row per document the first time and nothing
- * after, and it never outlives its parent. Only the hash is stored, as for every link. Without a signing secret
- * (local development) it falls back to a fresh link per view.
+ * after. It never outlives its parent, and revoking the parent (revokeTokens) revokes it. Only the hash is stored, as
+ * for every link. Without a signing secret (local development) it falls back to a fresh link per view.
  */
 export async function childToken(db: Db, parent: Pick<LinkToken, "id" | "businessId" | "expiresAt">, purpose: TokenPurpose, refs: Refs, now = new Date()) {
+  const expiresAt = new Date(Math.min(now.getTime() + TOKEN_RULES[purpose].ttlMs, parent.expiresAt.getTime()));
+  const fresh = async (raw: string) => {
+    await db.linkToken.create({ data: { businessId: parent.businessId, purpose, tokenHash: sha256(raw), expiresAt, maxUses: TOKEN_RULES[purpose].maxUses, parentId: parent.id, ...refs } });
+    return raw;
+  };
   const secret = configuredSecret();
-  if (!secret) return mintToken(db, parent.businessId, purpose, refs, now);
+  if (!secret) return fresh(newRawToken());
   const raw = childRaw(secret, parent.id, purpose, refs), tokenHash = sha256(raw);
   const row = await db.linkToken.findUnique({ where: { tokenHash } });
-  if (row) return checkToken(row, [purpose], now) ? mintToken(db, parent.businessId, purpose, refs, now) : raw; // revoked or run out: a fresh one
-  const expiresAt = new Date(Math.min(now.getTime() + TOKEN_RULES[purpose].ttlMs, parent.expiresAt.getTime()));
+  if (row) return checkToken(row, [purpose], now) ? fresh(newRawToken()) : raw; // revoked or run out: a fresh one, still within the parent's life
   // skipDuplicates: two views at once both find nothing and both insert; the second is a no-op.
-  await db.linkToken.createMany({ data: [{ businessId: parent.businessId, purpose, tokenHash, expiresAt, maxUses: TOKEN_RULES[purpose].maxUses, ...refs }], skipDuplicates: true });
+  await db.linkToken.createMany({ data: [{ businessId: parent.businessId, purpose, tokenHash, expiresAt, maxUses: TOKEN_RULES[purpose].maxUses, parentId: parent.id, ...refs }], skipDuplicates: true });
   return raw;
+}
+
+/** Revoke links and every link handed out under them, all the way down (a hub's quote's deposit link), so none outlives a revoked hub link. */
+export async function revokeTokens(db: Db, where: Prisma.LinkTokenWhereInput, now = new Date()) {
+  const ids = new Set((await db.linkToken.findMany({ where: { ...where, revokedAt: null }, select: { id: true } })).map((t) => t.id));
+  for (let level = [...ids]; level.length; ) {
+    level = (await db.linkToken.findMany({ where: { parentId: { in: level } }, select: { id: true } })).map((t) => t.id).filter((id) => !ids.has(id));
+    for (const id of level) ids.add(id);
+  }
+  if (!ids.size) return 0;
+  return (await db.linkToken.updateMany({ where: { id: { in: [...ids] }, revokedAt: null }, data: { revokedAt: now } })).count;
 }
 
 /** Daily sweep: a link that expired more than a day ago can never work again and is deleted. */

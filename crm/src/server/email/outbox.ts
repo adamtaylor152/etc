@@ -39,6 +39,13 @@ export async function enqueue<T extends TemplateName>(tx: Db, m: {
   return tx.emailMessage.upsert({ where: { businessId_dedupeKey: { businessId: m.businessId, dedupeKey: m.dedupeKey } }, create: data, update: {} });
 }
 
+/**
+ * The same email for the same thing to the same address in the last minute: a double click, even one either side of the
+ * minute in a send's dedupe key (which catches two clicks landing at once). A corrected address is a new recipient.
+ */
+export const queuedRecently = async (tx: Db, m: { businessId: string; template: TemplateName; entityId: string; to: string }) =>
+  (await tx.emailMessage.count({ where: { businessId: m.businessId, template: m.template, entityId: m.entityId, to: m.to, createdAt: { gte: new Date(Date.now() - 60_000) } } })) > 0;
+
 let transport: Transporter | null = null;
 function mailer() {
   if (!process.env.SMTP_HOST || !env.mailFrom) return null;
