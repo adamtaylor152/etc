@@ -35,5 +35,6 @@ describe("visit Done and a conflicting invoice", () => {
     expect(charges.length).toBeGreaterThan(0);
     expect(charges.every((c) => c.invoiceLineItemId === null)).toBe(true);
     expect(await db.invoice.count({ where: { jobId: job.id, kind: "STANDARD" } })).toBe(0);
+    expect(await db.activityEvent.count({ where: { entityId: visit.id, type: "invoice.deferred" } })).toBe(1); // the owner can see why
   }, 30_000);
 });

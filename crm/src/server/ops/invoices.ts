@@ -501,7 +501,9 @@ export async function updateDraftInvoice(user: Actor & { id: string }, invoiceId
     const inv = await tx.invoice.findFirstOrThrow({ where: { id: invoiceId, businessId: user.businessId }, include: { lineItems: { orderBy: { sortOrder: "asc" } } } });
     const locked = new TransitionError("Only draft invoices can be edited. Void a sent invoice and re-issue it.");
     if (inv.status !== "DRAFT" || inv.kind !== "STANDARD") throw locked;
-    const credits = inv.lineItems.filter(isCreditLine), editable = inv.lineItems.filter((l) => !isCreditLine(l));
+    const depositLine = (l: { name: string; totalCents: number }) => isCreditLine(l) && l.name.startsWith("Less deposit");
+    let credits = inv.lineItems.filter(isCreditLine);
+    const editable = inv.lineItems.filter((l) => !isCreditLine(l));
     const lines = input.lines.filter((l) => l.name.trim()).map((l) => ({ ...l, name: l.name.trim().slice(0, 200), totalCents: lineTotal(l.quantity, l.unitPriceCents) }));
     const ids = lines.flatMap((l) => (l.id ? [l.id] : []));
     if (new Set(ids).size !== ids.length || ids.some((id) => !editable.some((e) => e.id === id))) throw new TransitionError("This invoice changed. Refresh and try again.");
@@ -511,13 +513,22 @@ export async function updateDraftInvoice(user: Actor & { id: string }, invoiceId
     // leaves a deposit this draft already closed closed; void the draft and re-create it to have the deposit asked again.
     const jobOf = (l: { id?: string }) => (l.id ? editable.find((e) => e.id === l.id)!.jobId : inv.jobId);
     const jobIds = [...new Set([inv.jobId, ...lines.map(jobOf)].filter((x): x is string => !!x))];
+    const accountLines = credits.filter((l) => !depositLine(l));
+    const usedHere = accountLines.length ? await tx.clientCredit.findMany({ where: { appliedToInvoiceId: inv.id } }) : [];
+    if (accountLines.length && usedHere.reduce((n, c) => n + c.amountCents, 0) === -accountLines.reduce((n, l) => n + l.totalCents, 0)) {
+      await tx.clientCredit.updateMany({ where: { appliedToInvoiceId: inv.id }, data: { appliedToInvoiceId: null } });
+      const refIds = usedHere.flatMap((c) => (c.referralId ? [c.referralId] : []));
+      if (refIds.length) await tx.referral.updateMany({ where: { id: { in: refIds }, status: "REWARDED" }, data: { status: "QUALIFIED" } });
+      await tx.invoiceLineItem.deleteMany({ where: { id: { in: accountLines.map((l) => l.id) } } });
+      credits = credits.filter(depositLine);
+    }
     const plan = await depositPlan(tx, jobIds, lines.map((l) => ({ jobId: jobOf(l), totalCents: l.totalCents })), inv.id);
     const held = -credits.reduce((n, c) => n + c.totalCents, 0);
     const before = Math.max(0, invoiceTotals(lines.map((l) => l.totalCents), input.discountCents, biz).totalCents - held);
     const fresh = depositCredit(before, plan.deposits.map((d) => ({ id: d.id, paidCents: d.amountPaidCents })));
     const freshCents = fresh.reduce((n, c) => n + c.cents, 0);
     // Then the client's open account credit, as for a new invoice: an edit up must not ask for money they already have here.
-    const picked = await pickCredits(tx, inv.clientId, before - freshCents);
+    const picked = await pickCredits(tx, inv.clientId, Math.max(0, before - freshCents - inv.amountPaidCents));
     const creditCents = held + freshCents + picked.cents;
     const problem = draftEditProblem(lines.map((l) => l.totalCents), creditCents, input.discountCents, inv.amountPaidCents, biz);
     if (problem) throw new TransitionError(problem);
@@ -548,7 +559,7 @@ export async function updateDraftInvoice(user: Actor & { id: string }, invoiceId
 
 export async function setBadDebt(user: Actor, invoiceId: string, bad: boolean) {
   const inv = await db.invoice.findFirstOrThrow({ where: { id: invoiceId, businessId: user.businessId } });
-  if (bad && inv.kind === "DEPOSIT") throw new TransitionError("A deposit can't be written off. It closes when the job is invoiced, or void it if the work isn't going ahead.");
+  if (bad && inv.kind === "DEPOSIT") throw new TransitionError("A deposit can't be written off. It closes when the job is invoiced. If the work isn't going ahead, refund any payment on it, then void it.");
   if (bad && inv.status !== "AWAITING_PAYMENT") throw new TransitionError("Only unpaid invoices can be written off");
   if (!bad && inv.status !== "BAD_DEBT") return;
   await db.$transaction(async (tx) => {
