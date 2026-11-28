@@ -27,7 +27,7 @@ export default async function NewCall({ searchParams }: PageProps<"/calls/new">)
           <form action={callLog} className="space-y-3">
             <input type="hidden" name="back" value={back} />
             <Field label="Client">
-              <ClientSelect initial={client && { id: client.id, name: clientName(client) }} none="Not a client yet (enter the number below)" />
+              <ClientSelect initial={client && { id: client.id, name: clientName(client) }} />
             </Field>
             <Field label="Phone number (if not a client)"><Input name="number" type="tel" autoComplete="off" placeholder="403-555-0101" /></Field>
             <div className="grid gap-3 sm:grid-cols-3">
