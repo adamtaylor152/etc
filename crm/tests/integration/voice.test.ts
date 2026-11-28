@@ -3,7 +3,10 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { addDays, todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
+import { followUpMissed } from "@/server/ops/calls";
 import { callStart, recordCall, tools } from "@/server/ops/voice";
+import { parseSettings } from "@/server/settings";
+import type { Prisma } from "@/generated/prisma/client";
 
 // No network: a clear forecast (the snow wording is unit-tested in tests/unit/voice.test.ts).
 vi.mock("@/server/forecast", async (orig) => ({ ...(await orig<typeof import("@/server/forecast")>()), forecast: async () => [] }));
@@ -62,6 +65,25 @@ describe("call log", () => {
     expect(a?.id).toBe(b?.id);
     expect(await db.callLog.count({ where: { providerId: sid } })).toBe(1);
     await db.callLog.deleteMany({ where: { providerId: sid } });
+  });
+});
+
+describe("missed-call follow-up", () => {
+  it("two follow-ups for the same missed call at once make one text and one task", async () => {
+    const bid = await businessId(), biz = await db.business.findUniqueOrThrow({ where: { id: bid } });
+    await db.business.update({ where: { id: bid }, data: { settings: { ...parseSettings(biz.settings), missedCallText: true } } });
+    const from = `+1825${String(Date.now()).slice(-7)}`;
+    try {
+      const call = await db.callLog.create({ data: { businessId: bid, providerId: `test-missed-${from}`, direction: "IN", from, to: "+14036568200", status: "missed", startedAt: new Date() } });
+      await Promise.all([followUpMissed(bid, [call]), followUpMissed(bid, [call])]);
+      expect(await db.task.count({ where: { businessId: bid, title: `Call back ${from}`, completedAt: null } })).toBe(1);
+      expect(await db.emailMessage.count({ where: { businessId: bid, template: "sms.missed_call", to: from } })).toBe(1);
+    } finally {
+      await db.business.update({ where: { id: bid }, data: { settings: biz.settings as Prisma.InputJsonValue } });
+      await db.task.deleteMany({ where: { businessId: bid, title: `Call back ${from}` } });
+      await db.emailMessage.deleteMany({ where: { businessId: bid, to: from } });
+      await db.callLog.deleteMany({ where: { providerId: `test-missed-${from}` } });
+    }
   });
 });
 
