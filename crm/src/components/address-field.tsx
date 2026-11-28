@@ -5,9 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { inputCls } from "./ui";
 
-// The public booking form (no community pick) is phone-first: 16px type at every width, as its other fields have.
-const PUBLIC = "min-h-10 w-full rounded-lg border border-line bg-white px-3 py-2 text-base outline-none hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20";
-
 type Place = { formatted_address?: string; place_id?: string; geometry?: { location: { lat: () => number; lng: () => number } }; address_components?: { long_name: string; types: string[] }[] };
 type G = { maps: { places: { Autocomplete: new (el: HTMLInputElement, o: object) => { addListener: (e: string, f: () => void) => void; getPlace: () => Place } } } };
 declare global { interface Window { google?: G; __etcPlaces?: Promise<void> } }
@@ -23,8 +20,8 @@ function loadPlaces(key: string) {
   return window.__etcPlaces;
 }
 
-export function AddressField({ mapsKey, communities, defaults = {}, prefix = "", required = true }: {
-  mapsKey?: string; communities?: { code: string; name: string }[]; prefix?: string; required?: boolean; // no communities (public booking): no manual pick
+export function AddressField({ mapsKey, communities, defaults = {}, prefix = "", required = true, className = inputCls }: {
+  mapsKey?: string; communities?: { code: string; name: string }[]; prefix?: string; required?: boolean; className?: string; // no communities (public booking): no manual pick
   defaults?: { formatted?: string; communityCode?: string | null; lat?: number | null; lng?: number | null };
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -54,7 +51,7 @@ export function AddressField({ mapsKey, communities, defaults = {}, prefix = "",
     <div className="space-y-2">
       <input ref={input} name={n("formatted")} defaultValue={defaults.formatted ?? ""} required={required} autoComplete="off"
         placeholder={ready ? "Start typing an address…" : "Street address, Calgary"} onChange={() => setGeo(null)}
-        aria-label="Address" className={communities ? inputCls : PUBLIC} />
+        aria-label="Address" className={className} />
       {geo && <>
         <input type="hidden" name={n("lat")} value={geo.lat} /><input type="hidden" name={n("lng")} value={geo.lng} />
         <input type="hidden" name={n("placeId")} value={geo.placeId} /><input type="hidden" name={n("postalCode")} value={geo.postalCode} />

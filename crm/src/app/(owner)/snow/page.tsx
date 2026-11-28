@@ -1,7 +1,7 @@
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { STORM } from "@/components/status";
-import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader } from "@/components/ui";
+import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, figure } from "@/components/ui";
 import { ChevronRight } from "lucide-react";
 import { todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
@@ -66,23 +66,23 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
           </Card>
         </div>
         <div className="space-y-5 lg:col-span-2 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-          <Card title="Storms" actions={storms.length > 0 && <span className="text-xs font-medium tabular-nums text-ink-soft">{storms.length} storm{storms.length === 1 ? "" : "s"}</span>}>
+          <Card title="Storms" actions={storms.length > 0 && <span className="text-xs font-medium tabular-nums text-ink-soft">{figure(storms.length)} storm{storms.length === 1 ? "" : "s"}</span>}>
             {storms.length ? (
               <ul className="-my-1 divide-y divide-line-soft">
                 {shownStorms.map((s) => (
                   <li key={s.id}>
                     <Link href={`/snow/${s.id}`} className={row}>
                       <span className="min-w-0"><span className="font-semibold group-hover:text-blue-deep">{s.name}</span>
-                        <span className="block text-sm tabular-nums text-ink-soft">{(s.measuredCm ?? s.forecastCm) != null ? `${s.measuredCm ?? s.forecastCm} cm` : "Depth not measured"} · {s.visits.length} of {s._count.visits} done{s.pushCount > 1 ? ` · ${s.pushCount} pushes` : ""}</span></span>
+                        <span className="block text-sm tabular-nums text-ink-soft">{(s.measuredCm ?? s.forecastCm) != null ? `${s.measuredCm ?? s.forecastCm} cm` : "Depth not measured"} · {figure(s.visits.length)} of {figure(s._count.visits)} done{s.pushCount > 1 ? ` · ${s.pushCount} pushes` : ""}</span></span>
                       <Badge tone={STORM[s.status][1]}>{STORM[s.status][0]}</Badge>
                     </Link>
                   </li>
                 ))}
               </ul>
             ) : <Empty>No storms yet this season. When it snows, enter the depth under “It&apos;s snowing” to start one.</Empty>}
-            {storms.length > CAP && <Link href={listHref({ all: !allStorms })} scroll={false} className={moreCls}>{allStorms ? "Show the latest 10" : <span className="tabular-nums">Show all {storms.length} storms</span>}</Link>}
+            {storms.length > CAP && <Link href={listHref({ all: !allStorms })} scroll={false} className={moreCls}>{allStorms ? "Show the latest 10" : <span className="tabular-nums">Show all {figure(storms.length)} storms</span>}</Link>}
           </Card>
-          <Card title="Every-snowfall plans" actions={plans.length > 0 && <span className="text-xs font-medium tabular-nums text-ink-soft">{active.length} active{plans.length > active.length ? ` · ${plans.length - active.length} paused` : ""}</span>}>
+          <Card title="Every-snowfall plans" actions={plans.length > 0 && <span className="text-xs font-medium tabular-nums text-ink-soft">{figure(active.length)} active{plans.length > active.length ? ` · ${(plans.length - active.length).toLocaleString("en-CA")} paused` : ""}</span>}>
             {plans.length ? (
               <ul className="-my-1 divide-y divide-line-soft">
                 {shownPlans.map((p) => (
@@ -100,7 +100,7 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
                 ))}
               </ul>
             ) : <Empty>No plans yet. Every-snowfall bookings land here.</Empty>}
-            {plans.length > CAP && <Link href={listHref({ plans: !allPlans })} scroll={false} className={moreCls}>{allPlans ? "Show the first 10" : <span className="tabular-nums">Show all {plans.length} plans</span>}</Link>}
+            {plans.length > CAP && <Link href={listHref({ plans: !allPlans })} scroll={false} className={moreCls}>{allPlans ? "Show the first 10" : <span className="tabular-nums">Show all {figure(plans.length)} plans</span>}</Link>}
           </Card>
         </div>
         <div className="space-y-5 lg:col-start-3 lg:row-start-2">
@@ -118,7 +118,7 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
           </Card>
           <Card title="Plan renewals">
             {sp.renewals != null && <Notice tone="good"><span className="tabular-nums">{String(sp.renewals)}</span> renewal email(s) queued.</Notice>}
-            <p className="text-sm text-ink-soft">{renewTarget ? <>Email everyone who had a plan before but isn&apos;t on <span className="font-semibold text-navy">{renewTarget.name}</span> yet (<span className="tabular-nums">{renewCount}</span>). They renew in one tap from their page.</> : "Set up next season in Settings first."}</p>
+            <p className="text-sm text-ink-soft">{renewTarget ? <>Email everyone who had a plan before but isn&apos;t on <span className="font-semibold text-navy">{renewTarget.name}</span> yet (<span className="tabular-nums">{figure(renewCount)}</span>). They renew in one tap from their page.</> : "Set up next season in Settings first."}</p>
             {renewTarget && renewCount > 0 && <form action={sendRenewals} className="mt-3"><Button variant="secondary" className="w-full">Send renewal emails</Button></form>}
           </Card>
         </div>

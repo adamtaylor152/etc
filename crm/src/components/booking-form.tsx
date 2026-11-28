@@ -143,7 +143,7 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
           </label>
         ))}
         {where === "new" && <div className="space-y-3 pt-2">
-          <div><span className={labelCls}>Address</span><AddressField mapsKey={mapsKey} /></div>
+          <div><span className={labelCls}>Address</span><AddressField mapsKey={mapsKey} className={field} /></div>
           <label className="block"><span className={labelCls}>Access notes <span className="font-normal text-ink-soft">(optional)</span></span><input name="access" maxLength={300} placeholder="Side gate code, dog in the yard…" className={field} /></label>
         </div>}
       </div>
@@ -157,7 +157,7 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
           <label className="block"><span className={labelCls}>Phone <span className="font-normal text-ink-soft">(optional)</span></span><input name="phone" type="tel" autoComplete="tel" className={field} /></label>
           <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-3 text-ink-soft"><input type="checkbox" name="smsOptIn" className="size-5 shrink-0" /> Text me when you&apos;re on the way &amp; done</label>
         </div>
-        <div className="sm:col-span-2"><span className={labelCls}>Address</span><AddressField mapsKey={mapsKey} /></div>
+        <div className="sm:col-span-2"><span className={labelCls}>Address</span><AddressField mapsKey={mapsKey} className={field} /></div>
         <label className="block sm:col-span-2"><span className={labelCls}>Access notes <span className="font-normal text-ink-soft">(optional)</span></span><input name="access" maxLength={300} placeholder="Side gate code, dog in the yard…" className={field} /></label>
         <label className="flex min-h-11 cursor-pointer items-start gap-3 pt-1 text-ink-soft sm:col-span-2"><input type="checkbox" name="offers" className="mt-0.5 size-5 shrink-0" /> <span>Email me seasonal offers from etc. (a few a year; unsubscribe any time)</span></label>
       </div>

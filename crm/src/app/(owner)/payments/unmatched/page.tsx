@@ -3,11 +3,12 @@ import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { Flash } from "@/components/flash";
 import { Amount, cad } from "@/components/billing/money";
-import { Badge, Button, ButtonLink, Card, Empty, Notice, PageHeader, inputCls, type Tone } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, Empty, Notice, PageHeader, figure, inputCls, type Tone } from "@/components/ui";
 import { suggestInvoices, type OpenInvoice } from "@/server/billing/unmatched";
 import { dateOnly, prettyDateTime } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { clientName } from "@/server/queries";
+import { InvoiceChoices, InvoiceSelect, type Choice } from "./invoice-select";
 import { unmatchedApply, unmatchedDismiss } from "./actions";
 
 export const metadata = { title: "Payments to match" };
@@ -27,13 +28,15 @@ const why = (reasons: string[]) => {
   return text ? `${text[0].toUpperCase()}${text.slice(1)}.` : "";
 };
 
+const option = (o: OpenInvoice): Choice => [o.id, `#${o.number} ${o.clientName}: ${cad(o.balanceCents)} owing`];
+
 export default async function Unmatched({ searchParams }: PageProps<"/payments/unmatched">) {
   await requireOwner();
   const sp = await searchParams;
   const bid = await businessId();
   const [items, invoices, recent] = await Promise.all([
     db.unmatchedPayment.findMany({ where: { businessId: bid, status: "OPEN" }, include: { payments: { select: { amountCents: true, invoice: { select: { number: true } } } } }, orderBy: { receivedAt: "desc" } }),
-    db.invoice.findMany({ where: { businessId: bid, status: { in: ["DRAFT", "AWAITING_PAYMENT"] } }, include: { client: true }, orderBy: { number: "desc" } }),
+    db.invoice.findMany({ where: { businessId: bid, status: { in: ["DRAFT", "AWAITING_PAYMENT"] } }, select: { id: true, number: true, etransferRef: true, totalCents: true, amountPaidCents: true, issuedOn: true, client: { select: { firstName: true, lastName: true, companyName: true, email: true } } }, orderBy: { number: "desc" } }),
     db.unmatchedPayment.findMany({ where: { businessId: bid, status: { not: "OPEN" } }, include: { payments: { select: { invoice: { select: { id: true, number: true } } } } }, orderBy: { resolvedAt: "desc" }, take: 10 }),
   ]);
   const open: OpenInvoice[] = invoices.map((i) => ({
@@ -51,13 +54,13 @@ export default async function Unmatched({ searchParams }: PageProps<"/payments/u
       <PageHeader title="Payments to match" sub="e-Transfers we couldn't tie to an invoice automatically. Match each one to its invoice, split it across invoices, or dismiss it."
         actions={<ButtonLink href="/payments">All payments</ButtonLink>} />
       {items.length ? (
+        <InvoiceChoices all={open.map(option)}>
         <div className="space-y-5">
           {shown.map((u) => {
             const used = u.payments.reduce((a, p) => a + p.amountCents, 0);
             const remaining = u.amountCents - used;
             const sugg = suggestInvoices(u, open);
             const first = sugg[0]?.invoice;
-            const ordered = [...sugg.map((s) => s.invoice), ...open.filter((o) => !sugg.some((s) => s.invoice.id === o.id))];
             return (
               <Card key={u.id} className="scroll-mt-20">
                 <div id={`u-${u.id}`} className="flex scroll-mt-20 flex-wrap items-start justify-between gap-x-6 gap-y-2">
@@ -115,10 +118,8 @@ export default async function Unmatched({ searchParams }: PageProps<"/payments/u
                       <div className="space-y-2">
                         {[0, 1, 2].map((i) => (
                           <div key={i} className="grid grid-cols-[1fr_7rem] gap-2">
-                            <select name={`alloc_${i}_invoice`} defaultValue={i === 0 ? first?.id ?? "" : ""} className={inputCls} aria-label={`Invoice ${i + 1}`}>
-                              <option value="">{i === 0 ? "Choose an invoice…" : "Split: another invoice (optional)"}</option>
-                              {ordered.map((o) => <option key={o.id} value={o.id}>#{o.number} {o.clientName}: {cad(o.balanceCents)} owing</option>)}
-                            </select>
+                            <InvoiceSelect name={`alloc_${i}_invoice`} label={`Invoice ${i + 1}`} placeholder={i === 0 ? "Choose an invoice…" : "Split: another invoice (optional)"}
+                              value={i === 0 ? first?.id ?? "" : ""} suggested={sugg.map((s) => option(s.invoice))} />
                             <input name={`alloc_${i}_amount`} type="number" step="0.01" min="0" inputMode="decimal" aria-label={`Amount for invoice ${i + 1}`} placeholder="0.00"
                               defaultValue={i === 0 && first ? (Math.min(remaining, first.balanceCents) / 100).toFixed(2) : ""} className={`${inputCls} text-right tabular-nums`} />
                           </div>
@@ -144,11 +145,12 @@ export default async function Unmatched({ searchParams }: PageProps<"/payments/u
           })}
           {!all && (
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-line bg-white px-4 py-3 text-sm shadow-card">
-              <p className="tabular-nums text-ink-soft">Showing the newest {FIRST} of {items.length}.</p>
-              <ButtonLink href="/payments/unmatched?all=1">Show all {items.length}</ButtonLink>
+              <p className="tabular-nums text-ink-soft">Showing the newest {FIRST} of {figure(items.length)}.</p>
+              <ButtonLink href="/payments/unmatched?all=1">Show all {figure(items.length)}</ButtonLink>
             </div>
           )}
         </div>
+        </InvoiceChoices>
       ) : <div><Empty>Nothing to match. Every payment found its invoice. New e-Transfers that can&apos;t be tied to an invoice will wait here.</Empty></div>}
       {recent.length > 0 && (
         <Card title="Recently handled" className="mt-5">

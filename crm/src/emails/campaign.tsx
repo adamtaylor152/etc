@@ -1,5 +1,6 @@
 // Marketing email: the campaign's blocks in the etc. layout, with the CASL footer (who we are, mailing address, unsubscribe).
 import { Img, Link, Section, Text } from "@react-email/components";
+import { fillFirstName } from "@/components/marketing/first-name";
 import { BLUE, Button, EtcEmail, H1, INK_SOFT, LINE, P } from "./ui";
 
 type Block = { type: "heading" | "text" | "button" | "divider"; text: string; url: string };
@@ -7,7 +8,7 @@ type Block = { type: "heading" | "text" | "button" | "divider"; text: string; ur
 export function CampaignEmail({ title, name, blocks, unsubscribe, address, business, pixel }: {
   title: string; name: string; blocks: Block[]; unsubscribe: string; address: string; business: string; pixel: string | null;
 }) {
-  const fill = (s: string) => s.replaceAll("{first_name}", name);
+  const fill = (s: string) => fillFirstName(s, name);
   return (
     <EtcEmail title={title} preheader={fill(blocks.find((b) => b.type === "text")?.text ?? title).slice(0, 120)}>
       {blocks.map((b, i) =>

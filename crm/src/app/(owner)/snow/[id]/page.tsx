@@ -5,7 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Flash } from "@/components/flash";
 import { STORM } from "@/components/status";
-import { Badge, Button, ButtonLink, Card, Empty, Field, Input, Stat } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, Empty, Field, Input, Stat, figure } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
 import { Check, Clock, FileText, Route, TriangleAlert } from "lucide-react";
 import { prettyDateTime, toLocalInput } from "@/server/dates";
@@ -76,7 +76,7 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
           <div className="h-2 flex-1 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Stops done" aria-valuemin={0} aria-valuemax={visits.length} aria-valuenow={done}>
             <div className="h-full rounded-full bg-emerald-600" style={{ width: `${pct}%` }} />
           </div>
-          <span className="shrink-0 text-xs font-medium tabular-nums text-ink-soft">{done} of {visits.length} done · {pct}%</span>
+          <span className="shrink-0 text-xs font-medium tabular-nums text-ink-soft">{figure(done)} of {figure(visits.length)} done · {pct}%</span>
         </div>
       )}
       <div className="grid items-start gap-5 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
@@ -137,7 +137,7 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
           {groups.map((g) => {
             const left = g.visits.filter((v) => ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(v.state)).length;
             return (
-              <Card key={g.code ?? "none"} title={g.name} actions={<span className="text-xs font-medium tabular-nums text-ink-soft">{left ? `${left} of ${g.visits.length} to do` : `${g.visits.length} stop${g.visits.length === 1 ? "" : "s"}, none left`}</span>}>
+              <Card key={g.code ?? "none"} title={g.name} actions={<span className="text-xs font-medium tabular-nums text-ink-soft">{left ? `${left.toLocaleString("en-CA")} of ${g.visits.length.toLocaleString("en-CA")} to do` : `${g.visits.length} stop${g.visits.length === 1 ? "" : "s"}, none left`}</span>}>
                 <ul className="-my-1 divide-y divide-line-soft">
                   {g.visits.map((v) => (
                     <li key={v.id}>

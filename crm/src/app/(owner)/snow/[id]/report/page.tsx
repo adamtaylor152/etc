@@ -39,8 +39,8 @@ export default async function StormReport({ params }: PageProps<"/snow/[id]/repo
               <tbody>
                 {rows.map((r, i) => (
                   <tr key={r.id} className="break-inside-avoid border-b border-line-soft align-top">
-                    <td className="py-2.5 pr-3 text-right text-ink-soft">{i + 1}</td>
-                    <td className="py-2.5 pr-3"><span className="font-semibold">{r.address}</span><div className="text-xs text-ink-soft">{r.client} · {r.community}</div>
+                    <td className="py-2.5 pr-3 text-right text-ink-soft">{(i + 1).toLocaleString("en-CA")}</td>
+                    <td className="py-2.5 pr-3"><span className="font-semibold">{r.address}</span><div className="text-xs text-ink-soft">{[r.client, r.community].filter(Boolean).join(" · ")}</div>
                       {r.photos.length > 0 && (
                         <div className="mt-1.5 flex flex-wrap gap-1">
                           {/* eslint-disable-next-line @next/next/no-img-element -- private media, owner session */}
@@ -53,7 +53,7 @@ export default async function StormReport({ params }: PageProps<"/snow/[id]/repo
                     <td className="whitespace-nowrap py-2.5 pr-3">{r.arrived}</td>
                     <td className="whitespace-nowrap py-2.5 pr-3">{r.completed || r.skipped}</td>
                     <td className="whitespace-nowrap py-2.5 pr-3 text-right">{r.depthCm != null ? `${r.depthCm} cm` : ""}</td>
-                    <td className="py-2.5 pr-3">{r.iceMelt}</td>
+                    <td className="py-2.5 pr-3">{r.iceMelt && "Yes"}</td>
                     <td className="py-2.5 text-xs">{r.gps && <a className="font-medium text-blue hover:text-blue-deep" href={`https://www.google.com/maps/search/?api=1&query=${r.gps}`}>{r.gps}</a>}</td>
                   </tr>
                 ))}

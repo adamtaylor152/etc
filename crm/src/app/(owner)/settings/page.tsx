@@ -9,7 +9,7 @@ import { Flash } from "@/components/flash";
 import { InlineField, Saved, SwitchRow, inlineCls, inlineRow, numCls } from "@/components/settings/fields";
 import { SectionNav } from "@/components/settings/section-nav";
 import { Badge, Button, Card, Empty, Field, Input, PageHeader, btn, inputCls } from "@/components/ui";
-import { dateOnly } from "@/server/dates";
+import { clockTime, dateOnly } from "@/server/dates";
 import { business, businessId, db } from "@/server/db";
 import { automationGroups, parseSettings, SETTING_DAYS, SETTING_LABELS, settingDescription, type ToggleKey } from "@/server/settings";
 import { smsEnabled } from "@/server/sms";
@@ -149,7 +149,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
                   <div className={inlineRow}>
                     Remind clients <input name="reminderDaysBefore" type="number" min={1} max={7} defaultValue={settings.reminderDaysBefore} aria-label="Days before" className={`${inlineCls} w-16`} /> day(s) before, at
                     <select name="reminderHour" defaultValue={settings.reminderHour} aria-label="Hour" className={inlineCls}>
-                      {Array.from({ length: 16 }, (_, i) => i + 6).map((h) => <option key={h} value={h}>{h % 12 || 12} {h < 12 ? "a.m." : "p.m."}</option>)}
+                      {Array.from({ length: 16 }, (_, i) => i + 6).map((h) => <option key={h} value={h}>{clockTime(h)}</option>)}
                     </select>
                   </div>
                   <p className="text-xs text-ink-soft">Reminders are switched on and off under <a href="#automations" className="font-medium text-blue hover:underline">Automations</a>.</p>

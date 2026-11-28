@@ -111,7 +111,7 @@ export async function audienceClients(businessId: string, a: Audience, channel: 
 
 // ---------- drafts (the web's campaign editor and the phone app) ----------
 /** A new email starts with a greeting, an empty text block and a booking button, as on the web; a text starts empty. */
-export const starterBlocks = (): Block[] => [{ type: "heading", text: "Hi {first_name}!", url: "" }, { type: "text", text: "", url: "" }, { type: "button", text: "Book now", url: `${env.siteUrl}/book.html` }];
+export const starterBlocks = (): Block[] => [{ type: "heading", text: "Hi {{first_name}}!", url: "" }, { type: "text", text: "", url: "" }, { type: "button", text: "Book now", url: `${env.siteUrl}/book.html` }];
 
 /** A draft campaign (nothing is sent until sendCampaign). `blocks` defaults to starterBlocks() for an email. */
 export async function createCampaign(user: Actor, input: { name?: string; channel: "EMAIL" | "SMS"; blocks?: Block[] }) {

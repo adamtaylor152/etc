@@ -1,14 +1,15 @@
 "use client";
-// Email content blocks: heading, text, button (with link), divider. {first_name} is filled in per client.
+// Email content blocks: heading, text, button (with link), divider. {{first_name}} is filled in per client.
 // Two panes on a desk: the blocks you edit on the left, a sketch of the email they make on the right.
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { FIRST_NAME, fillFirstName } from "@/components/marketing/first-name";
 import { inputCls } from "@/components/ui";
 
 type Block = { type: "heading" | "text" | "button" | "divider"; text: string; url: string };
 const LABEL: Record<Block["type"], string> = { heading: "Heading", text: "Text", button: "Button", divider: "Divider" };
 const iconBtn = "grid size-8 place-items-center rounded-md border border-line bg-white text-ink-soft hover:border-ink-faint/60 hover:bg-tint hover:text-navy disabled:border-line-soft disabled:bg-transparent disabled:text-ink-faint/50";
-const sample = (t: string) => t.replaceAll("{first_name}", "Sam");
+const sample = (t: string) => fillFirstName(t, "Sam");
 
 export function CampaignBlocks({ initial, disabled }: { initial: Block[]; disabled?: boolean }) {
   const [blocks, setBlocks] = useState<Block[]>(initial);
@@ -45,7 +46,7 @@ export function CampaignBlocks({ initial, disabled }: { initial: Block[]; disabl
             ))}
           </div>
         )}
-        <p className="text-xs text-ink-soft">Use {"{first_name}"} for the client&apos;s first name. Your mailing address and an unsubscribe link are added automatically.</p>
+        <p className="text-xs text-ink-soft">Use {FIRST_NAME} for the client&apos;s first name. Your mailing address and an unsubscribe link are added automatically.</p>
       </div>
 
       <div>

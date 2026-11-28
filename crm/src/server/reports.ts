@@ -216,7 +216,7 @@ export const REPORTS: Record<string, Report> = {
     },
   },
   timesheets: {
-    title: "Timesheets", sub: "Every time entry in the period, with what it cost.", ranged: true,
+    title: "Time sheets", sub: "Every time entry in the period, with what it cost.", ranged: true,
     async run(businessId, r) {
       const entries = await db.timeEntry.findMany({ where: { businessId, userId: r.person || undefined, endedAt: { not: null }, startedAt: instants(r) }, include: { user: true }, orderBy: { startedAt: "asc" } });
       const jobs = await db.job.findMany({ where: { id: { in: [...new Set(entries.map((e) => e.jobId).filter((x): x is string => !!x))] } }, select: { id: true, number: true, title: true } });
