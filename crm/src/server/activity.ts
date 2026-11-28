@@ -106,7 +106,7 @@ export async function activityFeed(scope: FeedScope, opts: { types?: readonly Fe
     events.map((e): FeedItem => {
       const object = OBJECT_OF[e.entityType] ?? "client";
       const d = (e.data ?? {}) as Record<string, unknown>;
-      const isMoney = object === "payment" || e.type.startsWith("payment.") || e.type === "invoice.sent";
+      const isMoney = object === "payment" || e.type.startsWith("payment.") || e.type === "invoice.sent" || e.type === "invoice.deferred";
       const n = typeof d.number === "number" ? d.number : numbers.get(e.entityId);
       const num = n != null && !EVENT_TITLE[e.type]?.includes("#") ? ` · ${e.entityType === "Invoice" ? "Invoice" : e.entityType === "Quote" ? "Quote" : e.entityType === "Job" ? "Job" : "Request"} #${n}` : "";
       const amount = typeof d.amountCents === "number" ? cad(d.amountCents) : typeof d.totalCents === "number" ? cad(d.totalCents) : "";

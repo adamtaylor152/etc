@@ -386,3 +386,48 @@ describe("deposit rule: draft edits and account credit (fourth check)", () => {
     expect(await openCredit(s.clientId)).toBe(50000);
   }, 30_000);
 });
+
+describe("deposit rule: draft edits under load (fifth check)", () => {
+  const edit = async (s: S, invoiceId: string, cents: number) => {
+    const inv = await db.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { lineItems: true } });
+    const work = inv.lineItems.find((l) => l.totalCents > 0)!;
+    await updateDraftInvoice({ ...s.owner, id: s.owner.id }, invoiceId, { lines: [{ id: work.id, name: work.name, quantity: 1, unitPriceCents: cents }], discountCents: 0, paymentTerms: inv.paymentTerms, message: "" });
+  };
+  /** The draft's credit lines match the credit rows applied to it, and the client's credit adds up to what they were given. */
+  const consistent = async (clientId: string, invoiceId: string, given: number) => {
+    const lines = (await db.invoiceLineItem.findMany({ where: { invoiceId } })).filter((l) => l.totalCents < 0).reduce((n, l) => n - l.totalCents, 0);
+    const rows = await db.clientCredit.findMany({ where: { clientId } });
+    expect(rows.filter((r) => r.appliedToInvoiceId === invoiceId).reduce((n, r) => n + r.amountCents, 0)).toBe(lines);
+    expect(rows.reduce((n, r) => n + r.amountCents, 0)).toBe(given);
+  };
+
+  it("two saves of the same draft at once don't put its credit on twice", async () => {
+    const s = await setup();
+    await db.clientCredit.create({ data: { businessId: s.bid, clientId: s.clientId, amountCents: 10000, reason: "Goodwill" } });
+    const draft = await createCustomInvoice(s.owner, { clientId: s.clientId, subject: "Work", lines: [{ name: "Work", quantity: 1, unitPriceCents: 4000 }] });
+    for (let i = 0; i < 4; i++) {
+      await Promise.allSettled([edit(s, draft.id, 6000 + i * 100), edit(s, draft.id, 7000 + i * 100)]);
+      await consistent(s.clientId, draft.id, 10000);
+    }
+  }, 60_000);
+
+  it("editing a draft up and down many times doesn't leave a trail of small credit rows", async () => {
+    const s = await setup();
+    await db.clientCredit.create({ data: { businessId: s.bid, clientId: s.clientId, amountCents: 10000, reason: "Goodwill" } });
+    const draft = await createCustomInvoice(s.owner, { clientId: s.clientId, subject: "Work", lines: [{ name: "Work", quantity: 1, unitPriceCents: 4000 }] });
+    for (let i = 0; i < 12; i++) await edit(s, draft.id, i % 2 ? 1000 + i * 100 : 8000 - i * 100);
+    await consistent(s.clientId, draft.id, 10000);
+    expect(await db.clientCredit.count({ where: { clientId: s.clientId } })).toBeLessThanOrEqual(2); // what's on the draft, and the rest
+  }, 60_000);
+
+  it("a referral reward split by a partial use keeps its referral on both parts", async () => {
+    const s = await setup();
+    const other = await db.client.findFirstOrThrow({ where: { businessId: s.bid, id: { not: s.clientId } } });
+    const ref = await db.referral.create({ data: { businessId: s.bid, referrerId: s.clientId, refereeId: `${other.id}-${tag()}`, status: "QUALIFIED", rewardCents: 2500 } });
+    await db.clientCredit.create({ data: { businessId: s.bid, clientId: s.clientId, amountCents: 2500, reason: "Referral reward", referralId: ref.id } });
+    await createCustomInvoice(s.owner, { clientId: s.clientId, subject: "Work", lines: [{ name: "Work", quantity: 1, unitPriceCents: 1000 }] });
+    const rows = await db.clientCredit.findMany({ where: { clientId: s.clientId } });
+    expect(rows.map((r) => r.amountCents).sort((a, b) => a - b)).toEqual([1000, 1500]);
+    expect(rows.every((r) => r.referralId === ref.id)).toBe(true);
+  }, 30_000);
+});
