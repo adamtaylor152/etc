@@ -178,6 +178,9 @@ const ROUTES: Record<string, "owner" | "crew" | "public" | "owner-or-signed"> = 
   "app/invoices": "owner", "app/invoices/[id]": "owner", "app/invoices/[id]/payments": "owner", "app/payments": "owner", "app/payments/[id]": "owner",
   "app/owner/clients": "owner", "app/owner/clients/[id]": "owner", "app/owner/requests": "owner", "app/owner/requests/[id]": "owner",
   "app/owner/schedule": "owner", "app/owner/visits/[id]": "owner", "app/owner/quotes": "owner", "app/owner/quotes/[id]": "owner", "app/owner/snow": "owner",
+  "app/owner/jobs": "owner", "app/owner/jobs/[id]": "owner",
+  "app/owner/messages": "owner", "app/owner/messages/[id]": "owner", "app/owner/reports": "owner",
+  "app/owner/timesheets": "owner", "app/owner/timesheets/[id]": "owner", "app/owner/expenses": "owner", "app/owner/expenses/[id]": "owner",
 };
 /** What a public route checks instead of a session. A route listed without one is open to anyone, on purpose. */
 const PUBLIC_CHECK: Record<string, RegExp> = {

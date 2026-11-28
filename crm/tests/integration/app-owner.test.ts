@@ -1,5 +1,6 @@
 // The phone app's owner tools against a real database (src/server/ops/app-owner.ts): client search and detail, the short
 // new-client form, requests, the schedule and moving a visit, quotes with options, and the snow screen (fetch is faked).
+import { nextNumber } from "@/server/records";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { addDays, fromLocalInput, todayLocal, toDbDate, toLocalInput } from "@/server/dates";
 import { businessId, db } from "@/server/db";
@@ -39,7 +40,7 @@ describe("clients", () => {
     await db.invoice.update({ where: { id: inv.id }, data: { amountPaidCents: 1500 } });
     await db.payment.create({ data: { businessId: bid, clientId, invoiceId: inv.id, method: "CASH", amountCents: 1500 } });
     await db.clientCredit.create({ data: { businessId: bid, clientId, amountCents: 700, reason: "Goodwill" } });
-    const n = ((await db.job.aggregate({ where: { businessId: bid }, _max: { number: true } }))._max.number ?? 0) + 1;
+    const n = await nextNumber(db, bid, "JOB");
     const job = await db.job.create({ data: { businessId: bid, number: n, clientId, propertyId: property.id, kind: "ONE_OFF", title: `Gutters ${t}` } });
     await db.visit.create({ data: { businessId: bid, jobId: job.id, propertyId: property.id, scheduledDate: toDbDate(addDays(today, 2)) } });
     const q = await createQuote(owner, { clientId, title: "Lawn", lines: [{ name: "Mow", quantity: 1, unitPriceCents: 5000, isOptional: false, isSelected: true }] });
@@ -76,7 +77,7 @@ describe("requests", () => {
 describe("schedule", () => {
   it("shows each day's visits with who is on them, and moving a timed visit keeps its time of day", async () => {
     const { bid, owner, clientId, property } = await setup();
-    const n = ((await db.job.aggregate({ where: { businessId: bid }, _max: { number: true } }))._max.number ?? 0) + 1;
+    const n = await nextNumber(db, bid, "JOB");
     const job = await db.job.create({ data: { businessId: bid, number: n, clientId, propertyId: property.id, kind: "ONE_OFF", title: `Windows ${t}` } });
     const day = addDays(today, 3);
     const startAt = fromLocalInput(`${day}T09:30`)!, endAt = fromLocalInput(`${day}T11:00`)!;

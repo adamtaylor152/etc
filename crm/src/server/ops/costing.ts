@@ -10,6 +10,8 @@ import { jobRevenueCents } from "../billing/invoice";
 type Actor = { id: string; businessId: string };
 export const EXPENSE_CATEGORIES = ["Materials", "Ice melt / salt", "Fuel", "Dump fees", "Equipment", "Subcontractor", "Other"];
 
+/** "1.5", "1:30", "90m" -> minutes (the web's time forms and the phone app both type hours this way). */
+export const parseHours = (s: string) => { const t = s.trim(); const hm = t.match(/^(\d+):(\d{1,2})$/); if (hm) return Number(hm[1]) * 60 + Number(hm[2]); if (/m$/i.test(t)) return Number(t.slice(0, -1)); return Math.round(Number(t) * 60); };
 const minutesBetween = (a: Date, b: Date) => Math.max(1, Math.round((b.getTime() - a.getTime()) / 60_000));
 
 /** Run a clock action for one person (rule: status/clock.ts). Their user row is locked so two taps can't leave two entries running. */
