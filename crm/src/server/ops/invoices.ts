@@ -44,7 +44,7 @@ async function depositPlan(tx: Tx, jobIds: string[], lines: { jobId?: string | n
   return { open, closing, deposits: open.filter((d) => !d.appliedToInvoiceId && d.amountPaidCents > 0 && (d.status === "PAID" || closing.get(d.id) === "shrink")) };
 }
 
-const taken = () => new TransitionError("A deposit or credit was just used on another invoice. Refresh and try again.");
+const taken = () => new TransitionError("The client's deposit or account credit just changed. Refresh and try again.");
 /** A credit row changed between its read and its write (taken back, or used elsewhere). Nothing was saved. */
 export const CREDIT_CHANGED = "The client's account credit changed while this was being saved. Nothing was changed. Refresh and try again.";
 const lockInvoice = (tx: Tx, id: string) => tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${id} FOR UPDATE`;
@@ -385,6 +385,7 @@ export async function markSent(user: Actor, invoiceId: string) {
 export const recomputeInvoice = (invoiceId: string, tx: Db = db) => recompute(tx, invoiceId);
 
 async function recompute(tx: Db, invoiceId: string) {
+  await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${invoiceId} FOR UPDATE`;
   const inv = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
   const agg = await tx.payment.aggregate({ where: { invoiceId }, _sum: { amountCents: true, refundedCents: true } });
   const paid = (agg._sum.amountCents ?? 0) - (agg._sum.refundedCents ?? 0);

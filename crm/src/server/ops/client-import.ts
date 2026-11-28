@@ -117,6 +117,7 @@ export async function mergeClients(user: Actor, keepId: string, dupId: string) {
     // A refund locks its payment row, then the invoice: take the duplicate's payment rows first too, so a merge waits for
     // a refund in flight (a card refund holds its lock during the Stripe call) instead of deadlocking with it.
     await tx.$queryRaw`SELECT id FROM "Payment" WHERE "clientId" = ${dup.id} ORDER BY id FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "Invoice" WHERE "clientId" = ${dup.id} ORDER BY id FOR UPDATE`;
     await revokeTokens(tx, { clientId: dup.id, purpose: "CLIENT_HUB" }); // and the links handed out under them
     await tx.visitExtra.updateMany({ where: { addedByClientId: dup.id }, data: { addedByClientId: keep.id } }); // so they can still take back an add-on
     // Same campaign sent to both: keep one recipient row (unique per campaign + client).
