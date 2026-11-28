@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireOwner } from "@/server/auth";
-import { addExpense, addTime, approveTime, deleteExpense, deleteTime, startTimer, stopEntry, stopTimer, unapproveTime, updateExpense, updateTime } from "@/server/ops/costing";
+import { addExpense, addTime, approveTime, deleteExpense, deleteTime, parseHours as minutes, startTimer, stopEntry, stopTimer, unapproveTime, updateExpense, updateTime } from "@/server/ops/costing";
 import { TransitionError } from "@/server/status/visit";
 import { safePath } from "@/server/safe-path";
 
@@ -17,8 +17,6 @@ async function run(f: FormData, fn: () => Promise<unknown>) {
   revalidatePath("/timesheets");
 }
 const cents = (f: FormData, k: string) => Math.round(Number(str(f, k) || 0) * 100);
-/** "1.5", "1:30", "90m" -> minutes. */
-const minutes = (s: string) => { const t = s.trim(); const hm = t.match(/^(\d+):(\d{1,2})$/); if (hm) return Number(hm[1]) * 60 + Number(hm[2]); if (/m$/i.test(t)) return Number(t.slice(0, -1)); return Math.round(Number(t) * 60); };
 
 export async function timerStart(f: FormData) { const user = await requireOwner(); await run(f, () => startTimer(user, str(f, "visitId"))); }
 export async function timerStop(f: FormData) { const user = await requireOwner(); await run(f, () => stopTimer(user)); }

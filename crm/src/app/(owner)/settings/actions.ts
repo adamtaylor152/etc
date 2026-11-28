@@ -8,6 +8,7 @@ import { toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
 import { deleteQuoteTemplate, renameQuoteTemplate } from "@/server/ops/quotes";
 import * as routes from "@/server/ops/routes";
+import * as settingsOps from "@/server/ops/settings";
 import { SETTING_DAYS, SETTING_LABELS, SettingsSchema } from "@/server/settings";
 import { TransitionError } from "@/server/status/visit";
 import { tiersFromRows } from "@/server/snow/tiers";
@@ -17,14 +18,9 @@ const opt = (v: string) => v || null;
 
 export async function saveBusiness(f: FormData) {
   const user = await requireOwner();
-  const num = (k: string) => (s(f, k) ? z.coerce.number().min(-180).max(180).parse(s(f, k)) : null);
-  await db.business.update({
-    where: { id: user.businessId },
-    data: {
-      name: z.string().min(1).max(80).parse(s(f, "name")), legalName: opt(s(f, "legalName")), phone: opt(s(f, "phone")),
-      helpEmail: opt(s(f, "helpEmail")), etransferEmail: opt(s(f, "etransferEmail")), website: opt(s(f, "website")),
-      googleReviewUrl: opt(s(f, "googleReviewUrl")), mailingAddress: opt(s(f, "mailingAddress")), depotAddress: opt(s(f, "depotAddress")), depotLat: num("depotLat"), depotLng: num("depotLng"),
-    },
+  await settingsOps.saveBusinessDetails(user, {
+    name: s(f, "name"), legalName: s(f, "legalName"), phone: s(f, "phone"), helpEmail: s(f, "helpEmail"), etransferEmail: s(f, "etransferEmail"), website: s(f, "website"),
+    googleReviewUrl: s(f, "googleReviewUrl"), mailingAddress: s(f, "mailingAddress"), depotAddress: s(f, "depotAddress"), depotLat: s(f, "depotLat"), depotLng: s(f, "depotLng"),
   });
   revalidatePath("/", "layout");
   redirect("/settings?saved=business");
@@ -47,16 +43,19 @@ export async function saveTax(f: FormData) {
 
 export async function saveAutomations(f: FormData) {
   const user = await requireOwner();
-  const biz = await db.business.findUniqueOrThrow({ where: { id: user.businessId } });
   // The on/off settings and the follow-up days live on this form; other numbers (review delay, referral amounts) keep their values.
   const toggles = Object.fromEntries(Object.keys(SETTING_LABELS).map((k) => [k, f.get(k) === "on"]));
   const days = Object.fromEntries(Object.values(SETTING_DAYS).filter((k) => s(f, k)).map((k) => [k, s(f, k)]));
   const grace = z.coerce.number().int().min(0).max(14).safeParse(s(f, "autoPayGraceDays") || undefined);
-  const fee = f.has("lateFeeDollars") ? { lateFeeCents: Math.round(Number(s(f, "lateFeeDollars") || 0) * 100), lateFeeBps: Math.round(Number(s(f, "lateFeePercent") || 0) * 100) } : {};
-  const parsed = SettingsSchema.safeParse({ ...(biz.settings as object), ...toggles, ...days, ...fee, ...(grace.success ? { autoPayGraceDays: grace.data } : {}) });
-  if (!parsed.success) redirect(`/settings?error=${encodeURIComponent("Days must be a whole number from 1 to 60, and the late fee no more than $1,000 plus 25%")}`);
-  const next = parsed.data;
-  await db.business.update({ where: { id: biz.id }, data: { settings: next as Prisma.InputJsonValue } });
+  const lateFee = f.has("lateFeeDollars") ? { lateFeeCents: Math.round(Number(s(f, "lateFeeDollars") || 0) * 100), lateFeeBps: Math.round(Number(s(f, "lateFeePercent") || 0) * 100) } : undefined;
+  let error = "";
+  try {
+    await settingsOps.saveAutomations(user, { toggles, days, lateFee, autoPayGraceDays: grace.success ? grace.data : undefined });
+  } catch (e) {
+    if (!(e instanceof TransitionError)) throw e;
+    error = e.message;
+  }
+  if (error) redirect(`/settings?error=${encodeURIComponent(error)}`);
   revalidatePath("/", "layout");
   redirect("/settings?saved=automations");
 }

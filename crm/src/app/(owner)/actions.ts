@@ -5,20 +5,12 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireOwner } from "@/server/auth";
 import { db } from "@/server/db";
-import { logActivity } from "@/server/records";
+import { setRequestArchived as archiveRequest } from "@/server/ops/requests";
 
 export async function setRequestArchived(form: FormData) {
   const user = await requireOwner();
   const id = String(form.get("id"));
-  const archive = form.get("archive") === "1";
-  const r = await db.request.findFirstOrThrow({ where: { id, businessId: user.businessId } });
-  if (!archive && r.status !== "ARCHIVED") return;
-  await db.$transaction(async (tx) => {
-    await tx.request.update({
-      where: { id }, data: archive ? { status: "ARCHIVED", archivedAt: new Date(), lostReason: String(form.get("reason") ?? "").trim().slice(0, 200) || null } : { status: r.convertedAt ? "CONVERTED" : "NEW", archivedAt: null, lostReason: null },
-    });
-    await logActivity(tx, { businessId: user.businessId, type: archive ? "request.archived" : "request.unarchived", entityType: "Request", entityId: id, actorType: "USER", actorUserId: user.id, clientId: r.clientId });
-  });
+  await archiveRequest(user, id, form.get("archive") === "1", String(form.get("reason") ?? ""));
   revalidatePath(`/requests/${id}`);
 }
 

@@ -11,7 +11,7 @@ import { SectionNav } from "@/components/settings/section-nav";
 import { Badge, Button, Card, Empty, Field, Input, PageHeader, btn, inputCls } from "@/components/ui";
 import { dateOnly } from "@/server/dates";
 import { business, businessId, db } from "@/server/db";
-import { parseSettings, SETTING_DAYS, SETTING_LABELS, type ToggleKey } from "@/server/settings";
+import { automationGroups, parseSettings, SETTING_DAYS, SETTING_LABELS, settingDescription, type ToggleKey } from "@/server/settings";
 import { smsEnabled } from "@/server/sms";
 import { stripeEnabled } from "@/server/stripe";
 import { quoteTemplateDelete, quoteTemplateRename, saveAutomations, saveBusiness, saveSchedule, saveSeason, saveTax } from "./actions";
@@ -38,15 +38,6 @@ const PAGES = [
   { href: "/settings/route", label: "Route", text: "The order routes visit communities in, and minutes per stop.", icon: Route },
   { href: "/settings/messages", label: "Messages & branding", text: "Your wording for client emails and texts, logo, colour and quick replies.", icon: MessageSquareText },
   { href: "/marketing", label: "Reviews & referrals", text: "Review request timing, referral credits, missed calls and skipped-visit notices.", icon: Megaphone },
-];
-
-// The automation switches, grouped by what they affect. A switch that isn't listed here still shows, under "Other".
-const AUTOMATION_GROUPS: { title: string; keys: ToggleKey[] }[] = [
-  { title: "Visits", keys: ["visitReminders", "reminderMorningOf", "clientReschedule", "onMyWayEmail", "visitDoneEmail", "smsUpdates", "skipNotice", "stormHeadsUp"] },
-  { title: "Quotes", keys: ["quoteFollowUp", "quoteFollowUp2"] },
-  { title: "Invoices & payments", keys: ["autoSendVisitInvoices", "allowPartialPayments", "tipsEnabled", "autoPay", "lateFee"] },
-  { title: "Reviews & marketing", keys: ["reviewRequests", "reviewFollowUp", "missedCallText"] },
-  { title: "You and the team", keys: ["snowAlert", "dailyDigest", "assignmentAlerts"] },
 ];
 
 const one = (v?: string | string[]) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -88,18 +79,9 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
     db.quoteTemplate.findMany({ where: { businessId: bid }, orderBy: { name: "asc" } }),
   ]);
   const saved = one(sp.saved);
-  const allKeys = Object.keys(SETTING_LABELS) as ToggleKey[];
-  const grouped = new Set(AUTOMATION_GROUPS.flatMap((g) => g.keys));
-  const rest = allKeys.filter((k) => !grouped.has(k));
-  const groups = [...AUTOMATION_GROUPS.map((g) => ({ ...g, keys: g.keys.filter((k) => k in SETTING_LABELS) })), ...(rest.length ? [{ title: "Other", keys: rest }] : [])];
+  const groups = automationGroups();
   const cards = stripeEnabled(), texting = smsEnabled();
-  // The stored descriptions end by naming what a switch depends on. Here that becomes a plain note, and only while it
-  // is actually missing.
-  const describe = (text: string) => {
-    const needsTexting = text.includes("Needs Telnyx keys."), needsCards = text.includes("Needs Stripe keys.");
-    const plain = text.replace(/\s*Needs (Telnyx|Stripe) keys\./g, "");
-    return `${plain}${needsTexting && !texting ? " Texting isn't set up." : ""}${needsCards && !cards ? " Card payments aren't set up." : ""}`;
-  };
+  const describe = (text: string) => settingDescription(text, { texting, cards });
 
   const toggle = (k: ToggleKey) => {
     const days = k in SETTING_DAYS ? SETTING_DAYS[k as keyof typeof SETTING_DAYS] : null;

@@ -382,7 +382,8 @@ export async function markSent(user: Actor, invoiceId: string) {
 }
 
 /** Re-derive paid amount and status after a payment or refund changes. */
-export const recomputeInvoice = (invoiceId: string, tx: Db = db) => recompute(tx, invoiceId);
+// A transaction is required: the invoice lock recompute takes only protects anything inside one.
+export const recomputeInvoice = (invoiceId: string, tx: Tx) => recompute(tx, invoiceId);
 
 async function recompute(tx: Db, invoiceId: string) {
   await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${invoiceId} FOR UPDATE`;
