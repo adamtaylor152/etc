@@ -100,6 +100,10 @@ export const saveQuickReplies = (user: Owner, replies: string[]) => {
   return patchSettings(user, { quickReplies: quickReplies.length ? quickReplies : undefined });
 };
 
+/** What the phone assistant may say. Blank rows are dropped; a half-filled one is refused. An empty list is allowed: it then answers nothing. */
+export const saveAssistantFacts = (user: Owner, qs: string[], as: string[]) =>
+  patchSettings(user, { assistantFacts: qs.map((q, i) => ({ q: q.trim(), a: (as[i] ?? "").trim() })).filter((f) => f.q || f.a) });
+
 /** Snow pricing: the depth tiers a new plan starts from (blank rows dropped), and what a billable return visit costs. */
 export async function saveSnowPricing(user: Owner, d: { cms: string[]; adds: string[]; returnVisitPct: string | number | undefined }) {
   const pct = z.coerce.number().int().min(0).max(200).safeParse(d.returnVisitPct === "" ? undefined : d.returnVisitPct);

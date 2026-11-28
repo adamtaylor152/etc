@@ -209,15 +209,18 @@ export const tools: Record<string, Tool> = {
     return { account: client.id, first_name: client.firstName, addresses: (await addressesOf(client.id)).map((p) => street(p.formatted)), note: "Pass this account to every other tool on this call." };
   },
 
-  /** What we do and what it costs (the price book), plus the arrival windows and how they can pay. */
+  /** What we do and what it costs (the price book), plus the arrival windows. */
   async services(bid) {
     const [{ list }, s] = await Promise.all([bookingMenu(bid), getSettings(db, bid)]);
     return {
       services: list.map((x) => ({ name: x.label, price: x.price ?? "quoted after a look", about: x.description ?? "" })),
       arrival_windows: s.arrivalWindows.map((w) => `${w.label} (${windowHint(w)})`),
-      payment: "Cash or e-Transfer when booking; cards online from the link we text or email.",
-      snow: "Snow shovelling needs no appointment: we come after each snowfall. Other services start with a free on-site look at a time they pick.",
     };
+  },
+
+  /** What we may say about the business (Settings › Phone assistant). Short enough to hand over whole. */
+  async business_info(bid) {
+    return { answers: (await getSettings(db, bid)).assistantFacts, note: "Answer only from these. If it isn't covered, say you're not sure and offer request_callback; never guess." };
   },
 
   /** Open days and arrival windows for the on-site look (any service but snow shovelling). */

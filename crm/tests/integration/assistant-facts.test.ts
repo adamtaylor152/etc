@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { MAX_FACTS, STARTING_FACTS } from "@/server/assistant-facts";
+import { db } from "@/server/db";
+import { saveAssistantFacts } from "@/server/ops/settings";
+import { tools } from "@/server/ops/voice";
+import { getSettings, parseSettings } from "@/server/settings";
+
+const make = async () => { const b = await db.business.create({ data: { slug: `f-${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`, name: "T", settings: { tipsEnabled: true } } }); return { bid: b.id, user: { id: "u", businessId: b.id } as Parameters<typeof saveAssistantFacts>[0] }; };
+
+describe("what the assistant may say", () => {
+  it("starts from the website's answers, within the limits", async () => {
+    expect(parseSettings({}).assistantFacts).toEqual(STARTING_FACTS);
+    const { bid } = await make();
+    const info = await tools.business_info(bid, "+14035550101", {});
+    expect(info.answers).toEqual(STARTING_FACTS);
+    expect(info.note).toMatch(/only from these/);
+    expect(JSON.stringify(info.answers).length).toBeLessThan(6000); // handed over whole on a call
+  });
+  it("the owner's list replaces them: blank rows dropped, half-filled refused, empty allowed, other settings kept", async () => {
+    const { bid, user } = await make();
+    await saveAssistantFacts(user, ["  Do you do roofs? ", "", "Hours?"], [" Yes, with Dad. ", "", "Any time"]);
+    expect((await tools.business_info(bid, "x", {})).answers).toEqual([{ q: "Do you do roofs?", a: "Yes, with Dad." }, { q: "Hours?", a: "Any time" }]);
+    expect((await getSettings(db, bid)).tipsEnabled).toBe(true);
+    await expect(saveAssistantFacts(user, ["Hours?"], [""])).rejects.toThrow("needs an answer");
+    await expect(saveAssistantFacts(user, [""], ["Any time"])).rejects.toThrow("needs a question");
+    await expect(saveAssistantFacts(user, Array(MAX_FACTS + 1).fill("q"), Array(MAX_FACTS + 1).fill("a"))).rejects.toThrow(`Up to ${MAX_FACTS}`);
+    expect((await getSettings(db, bid)).assistantFacts).toHaveLength(2); // refused saves change nothing
+    await saveAssistantFacts(user, [""], [""]);
+    expect((await tools.business_info(bid, "x", {})).answers).toEqual([]);
+  });
+});

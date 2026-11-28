@@ -4,7 +4,7 @@ import { prettyPhone } from "@/components/phone";
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ChevronDown, ChevronRight, ListChecks, Megaphone, MessageSquareText, Route, SlidersHorizontal, Tags, Users } from "lucide-react";
+import { ChevronDown, ChevronRight, ListChecks, Megaphone, MessageSquareText, PhoneCall, Route, SlidersHorizontal, Tags, Users } from "lucide-react";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Flash } from "@/components/flash";
 import { InlineField, Saved, SwitchRow, inlineCls, inlineRow, numCls } from "@/components/settings/fields";
@@ -38,6 +38,7 @@ const PAGES = [
   { href: "/settings/fields", label: "Custom fields", text: "Your own details on clients and properties: text, numbers, yes or no, or a choice.", icon: SlidersHorizontal },
   { href: "/settings/route", label: "Route", text: "The order routes visit communities in, and minutes per stop.", icon: Route },
   { href: "/settings/messages", label: "Messages & branding", text: "Your wording for client emails and texts, logo, colour and quick replies.", icon: MessageSquareText },
+  { href: "/settings/assistant", label: "Phone assistant", text: "What the assistant can tell callers about your business.", icon: PhoneCall },
   { href: "/marketing", label: "Reviews & referrals", text: "Review request timing, referral credits, missed calls and skipped-visit notices.", icon: Megaphone },
 ];
 
