@@ -407,8 +407,10 @@ export async function recordPayment(user: Actor, input: {
 }, outerTx?: Tx) {
   if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) throw new TransitionError("Enter an amount");
   const run = async (tx: Tx) => {
-    // Locked first (as settleRefund does): a job invoice bringing this deposit down at the same moment either finishes
-    // first, and this payment sees what is left (the extra becomes credit), or waits and finds the deposit changed.
+    // Locked first (as settleRefund does): two payments landing at once (the Tap to Pay app and its webhook, or two
+    // different payments) each wait their turn, so the second sees the first's payment and balance. A job invoice
+    // bringing this deposit down at the same moment either finishes first, and this payment sees what is left (the
+    // extra becomes credit), or waits and finds the deposit changed.
     await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${input.invoiceId} FOR UPDATE`;
     const inv = await tx.invoice.findFirstOrThrow({ where: { id: input.invoiceId, businessId: user.businessId } });
     if (inv.status === "VOID") throw new TransitionError("This invoice is void");

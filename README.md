@@ -7,6 +7,7 @@ Website for Silas's snow shovelling & odd-jobs business. Static pages in `public
 - `public/book.html` is the booking wizard. It posts to `POST /api/bookings`.
 - `server.py` serves `public/`, saves bookings to SQLite (`$DATA_DIR/bookings.db`), and emails the owner and the customer.
 - `crm/` is the etc. CRM (Next.js + Postgres, `app.etccrew.ca`): clients, jobs, snow plans and more. When `CRM_BOOKING_URL` is set, `book.html` posts bookings there and falls back to this server's `/api/bookings` if the CRM is unreachable. See [crm/README.md](crm/README.md).
+- `tap/` is the Tap to Pay phone app (Expo + Stripe Terminal): take a tapped credit or Interac debit card on an invoice. See [tap/README.md](tap/README.md).
 
 ## Run locally
 

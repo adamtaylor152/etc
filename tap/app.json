@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "etc. Tap to Pay",
+    "slug": "etc-tap",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "ca.etccrew.tap",
+      "entitlements": {
+        "com.apple.developer.proximity-reader.payment.acceptance": true
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "ca.etccrew.tap"
+    },
+    "plugins": [
+      [
+        "@stripe/stripe-terminal-react-native",
+        {
+          "tapToPayCheck": true,
+          "appDelegate": true,
+          "locationWhenInUsePermission": "Stripe uses your location to check card payments are taken in Canada."
+        }
+      ],
+      "expo-secure-store"
+    ],
+    "scheme": "etcpay"
+  }
+}

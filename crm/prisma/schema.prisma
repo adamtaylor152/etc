@@ -852,6 +852,7 @@ model Invoice {
   remindersSent           Int           @default(0)
   lastReminderAt          DateTime?
   stripeCheckoutSessionId String?
+  tapPaymentIntentId      String? // the Tap to Pay intent being collected for this invoice (src/server/ops/tap.ts startTap)
   createdAt               DateTime      @default(now())
 
   lineItems InvoiceLineItem[]

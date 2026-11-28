@@ -96,6 +96,7 @@ GOOGLE_GEOCODING_KEY=... pnpm import:legacy bookings.json
 | `EMAIL_DAILY_CAP` | Default 300 (Brevo free). Low-priority mail waits once you're within 30 of the cap. |
 | `UPLOAD_DIR` | Default `/data/uploads` (the volume) |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Optional: card payments. Stripe account in an adult's name; webhook → `https://app.etccrew.ca/api/stripe/webhook`, event `checkout.session.completed` |
+| `STRIPE_TERMINAL_LOCATION` | Optional: Tap to Pay in person (`tml_…`, from Stripe › Terminal › Locations). Webhook also needs `payment_intent.succeeded` |
 | `TELNYX_API_KEY` | Texting (Telnyx). Set it in Coolify yourself; never commit it. |
 | `TELNYX_FROM` | The business number in E.164: `+14036568200` |
 | `TELNYX_PUBLIC_KEY` | Telnyx portal → Account → Public key (verifies inbound webhooks) |
@@ -112,6 +113,8 @@ GOOGLE_GEOCODING_KEY=... pnpm import:legacy bookings.json
 ### Stripe (card payments)
 
 Create the Stripe account in Dad's name (Silas is a minor). Use test keys first: run `stripe listen --forward-to localhost:3000/api/stripe/webhook`, pay a test invoice, and confirm the receipt arrives. Card fees are absorbed, with no surcharge.
+
+**Tap to Pay in person** (credit cards and Interac debit, on the phone): set `STRIPE_TERMINAL_LOCATION` to a Stripe Terminal Location id, then connect the phone app from Settings › Tap to Pay. The app lives in [`../tap`](../tap/README.md); its API is `/api/tap/*`, using the phone's own owner session as a bearer token.
 
 ### Interac e-Transfer auto-match
 
