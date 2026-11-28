@@ -44,7 +44,7 @@ export function afterDial(dialStatus: string, assistantId: string) {
 /** CallLog status for a Dial outcome: answered by us, missed (caller hung up while it rang), or the assistant took it. */
 export const callStatus = (dialStatus: string) => (dialStatus === "completed" ? "answered" : dialStatus === "canceled" ? "missed" : "assistant");
 
-/** Log an inbound call once per CallSid (Telnyx retries callbacks; the upsert is one atomic insert-or-read). */
+/** Log an inbound call once per CallSid (Telnyx retries callbacks, sometimes at once). Returns the row, new or existing. */
 export async function recordCall(form: URLSearchParams, status: string) {
   const sid = form.get("CallSid");
   if (!sid) return null;
@@ -52,10 +52,13 @@ export async function recordCall(form: URLSearchParams, status: string) {
   const client = from ? await clientByPhone(bid, from) : null, durationSec = Number(form.get("DialCallDuration")) || null;
   const at = Date.parse(form.get("CallInitiatedAt") ?? ""); // when it started, not when this callback came (after the ring)
   const startedAt = Number.isFinite(at) ? new Date(at) : new Date(Date.now() - (durationSec ?? 0) * 1000);
-  return db.callLog.upsert({
-    where: { providerId: sid }, update: {},
-    create: { businessId: bid, clientId: client?.id, providerId: sid, direction: "IN", from, to: smsFrom(), status, durationSec, startedAt },
-  });
+  const data = { businessId: bid, clientId: client?.id, providerId: sid, direction: "IN" as const, from, to: smsFrom(), status, durationSec, startedAt };
+  // Two deliveries at once both miss the read; the loser's unique-key conflict (P2002) means the row is there: read it.
+  return (await db.callLog.findUnique({ where: { providerId: sid } }))
+    ?? db.callLog.create({ data }).catch(async (e) => {
+      if ((e as { code?: string }).code !== "P2002") throw e;
+      return db.callLog.findUniqueOrThrow({ where: { providerId: sid } });
+    });
 }
 
 // ---------- who's calling ----------
@@ -67,21 +70,24 @@ const TYPES: Record<string, string> = {
   ldg: "landing", landing: "landing", pt: "point", point: "point", vw: "view", view: "view", hl: "hill", hill: "hill", hts: "heights", heights: "heights",
   sq: "square", square: "square", tr: "trail", trl: "trail", trail: "trail", link: "link", row: "row", cmn: "common", common: "common", hwy: "highway", highway: "highway",
 };
-const TAIL = new Set(["sw", "nw", "ne", "se", "southwest", "northwest", "northeast", "southeast", "calgary", "ab", "alberta", "canada"]);
+const QUADS: Record<string, string> = { sw: "sw", nw: "nw", ne: "ne", se: "se", southwest: "sw", northwest: "nw", northeast: "ne", southeast: "se" };
+const CITY = new Set(["calgary", "ab", "alberta", "canada"]);
 
-/** "123 Everwillow Pk SW, Calgary" -> number, street name words, street type (or null when not said). Pure. */
+/** "123 Everwillow Pk SW, Calgary" -> number, street name words, street type and quadrant (null when not said). Pure. */
 function streetParts(addr: string) {
   const t = normalizeAddress(addr.split(",")[0]).split(" ");
-  while (t.length > 1 && TAIL.has(t[t.length - 1])) t.pop();
+  while (t.length > 1 && CITY.has(t[t.length - 1])) t.pop();
+  const quad = t.length > 2 && QUADS[t[t.length - 1]] ? QUADS[t.pop()!] : null;
   const type = t.length > 2 && TYPES[t[t.length - 1]] ? TYPES[t.pop()!] : null;
-  return { num: t[0] ?? "", name: t.slice(1).join(" "), type };
+  return { num: t[0] ?? "", name: t.slice(1).join(" "), type, quad };
 }
 
 /** "123 Everwillow Park" said on the phone vs "123 Everwillow Pk SW, Calgary" on file: same house number and the whole
- *  street name; the street type too when both have one (Main St is not Main Ave). Pure, unit-tested. */
+ *  street name; the street type and quadrant too when both have one (Main St is not Main Ave, NE is not NW). Pure, unit-tested. */
 export function sameAddress(said: string, onFile: string) {
   const a = streetParts(said), b = streetParts(onFile);
-  return /\d/.test(a.num) && a.num === b.num && !!a.name && a.name === b.name && (!a.type || !b.type || a.type === b.type);
+  const agree = (x: string | null, y: string | null) => !x || !y || x === y;
+  return /\d/.test(a.num) && a.num === b.num && !!a.name && a.name === b.name && agree(a.type, b.type) && agree(a.quad, b.quad);
 }
 
 const HOUR = 3_600_000;
@@ -213,9 +219,11 @@ export const tools: Record<string, Tool> = {
 
   /** Book a service, same rules as the website form. Existing clients: the email on file, and their saved address when it's one of theirs. */
   async book(bid, caller, a) {
-    if (await limited(`voice-book:${caller}`, 3, HOUR)) return { error: "Too many bookings from this number. Offer request_callback." };
     const known = await whoIs(bid, caller, a);
-    const said = str(a.address), saved = known && said ? (await addressesOf(known.id)).find((p) => sameAddress(said, p.formatted)) : undefined;
+    const said = str(a.address), matches = known && said ? (await addressesOf(known.id)).filter((p) => sameAddress(said, p.formatted)) : [];
+    if (matches.length > 1) return { error: `That could be ${matches.map((p) => street(p.formatted)).join(" or ")}. Ask which one, then call book with that address.` };
+    const saved = matches[0];
+    if (await limited(`voice-book:${caller}`, 3, HOUR)) return { error: "Too many bookings from this number. Offer request_callback." };
     const services = await db.service.findMany({ where: { businessId: bid, active: true, bookable: true }, select: { name: true, bookingLabel: true } });
     const slot = a.date && a.window ? { date: str(a.date, 10), window: str(a.window, 40) } : null;
     let b;

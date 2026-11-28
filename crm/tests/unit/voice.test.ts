@@ -25,6 +25,8 @@ describe("phone assistant call flow", () => {
     expect(sameAddress("123 everwillow pk", "123 Everwillow Park SW, Calgary, AB")).toBe(true);
     expect(sameAddress("123 Everwillow Park Southwest Calgary", "123 Everwillow Pk SW")).toBe(true);
     expect(sameAddress("123 Country Hills", "123 Country Hills Blvd NW")).toBe(true);
+    expect(sameAddress("123 Main St NE", "123 Main St NW")).toBe(false); // both say a quadrant: it must agree
+    expect(sameAddress("123 Main St", "123 Main St NW")).toBe(true);
   });
   it("greets known callers by name with the snow heads-up, and asks new ones if they're a client", () => {
     const known = greeting({ firstName: "AJ", snow: { first: "2026-11-29", big: null }, today: "2026-11-28", city: "Calgary" });

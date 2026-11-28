@@ -3,7 +3,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { addDays, todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
-import { callStart, tools } from "@/server/ops/voice";
+import { callStart, recordCall, tools } from "@/server/ops/voice";
 
 // No network: a clear forecast (the snow wording is unit-tested in tests/unit/voice.test.ts).
 vi.mock("@/server/forecast", async (orig) => ({ ...(await orig<typeof import("@/server/forecast")>()), forecast: async () => [] }));
@@ -37,6 +37,8 @@ describe("phone assistant tools", () => {
     expect(await db.visit.count({ where: { job: { clientId: client.id }, scheduledDate: toDbDate(day) } })).toBe(1); // the day they asked for
     expect(await db.property.count({ where: { clientId: client.id } })).toBe(1);
     expect((await tools.my_account(bid, caller, {})).visits).toHaveLength(2);
+    await db.property.create({ data: { businessId: bid, clientId: client.id, formatted: `${tag} Everwillow Green SW, Calgary`, normalized: `${tag} everwillow green sw calgary` } });
+    expect((await tools.book(bid, caller, { ...base, address: `${tag} Everwillow` })).error).toMatch(/Everwillow Park SW or .*Everwillow Green SW/);
 
     // Same client calling from another phone: found by address, then everything takes the account.
     expect(await tools.my_account(bid, other, {})).toHaveProperty("error");
@@ -50,6 +52,17 @@ describe("phone assistant tools", () => {
     await tools.request_callback(bid, caller, { reason: "again" });
     expect(await db.task.count({ where: { businessId: bid, clientId: client.id, title: `Call back Voice ${tag}`, completedAt: null } })).toBe(1);
   }, 30_000); // ~20 tool calls, each matching the caller against every client (slow on a dev database full of test rows)
+});
+
+describe("call log", () => {
+  it("logs one row when the same callback arrives twice at once", async () => {
+    const sid = `test-${tag}-${Math.random().toString(36).slice(2)}`;
+    const form = new URLSearchParams({ CallSid: sid, From: caller, DialCallStatus: "no-answer" });
+    const [a, b] = await Promise.all([recordCall(form, "assistant"), recordCall(form, "assistant")]);
+    expect(a?.id).toBe(b?.id);
+    expect(await db.callLog.count({ where: { providerId: sid } })).toBe(1);
+    await db.callLog.deleteMany({ where: { providerId: sid } });
+  });
 });
 
 describe("signed routes", () => {

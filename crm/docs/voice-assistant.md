@@ -73,7 +73,7 @@ How it identifies callers and handles payment:
 With the assistant on, the call-record sync stops and `/after` logs each call instead. Calls the assistant took show
 as "Assistant call" on the client's timeline.
 
-**Try it on a spare Telnyx number before moving 403-656-8200.** Four things to check:
+**Try it on a spare Telnyx number before moving 403-656-8200.** Five things to check:
 - **Signature check.** Call it and watch the logs. A `401 bad signature` from `/api/telnyx/voice` or `/assistant/start`
   means Telnyx signs those requests differently than texting webhooks, and that needs fixing before going live.
 - **Greeting.** Call from your own number: you should hear your first name. If you hear the plain default greeting,
@@ -81,6 +81,9 @@ as "Assistant call" on the client's timeline.
 - **Ring time vs your voicemail.** Let it ring out. If your cell's voicemail answers before the assistant does,
   lower `VOICE_RING_SECONDS`. If your voicemail takes the call, Telnyx counts it as answered, so the AI never gets it.
 - **Tool calls.** Use the assistant's "Test" tab to call each tool once.
+- **Call times.** Answer one test call and let one go to the assistant. On the client's timeline, the time should be when
+  each call started. The CRM uses Telnyx's `CallInitiatedAt` when the ring callback has it, and otherwise estimates the
+  start as the callback time minus `DialCallDuration`. If the times are off, check which fields Telnyx actually sends.
 
 **To turn it off:** set the number back to Forward Only and unset `TELNYX_ASSISTANT_ID`.
 
