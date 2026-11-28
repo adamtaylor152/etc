@@ -24,7 +24,7 @@ import { Badge, Button, ButtonLink, Card, Dl, Empty, Field, Input, Notice, Stat,
 import { activityFeed } from "@/server/activity";
 import { invoiceView } from "@/server/billing/invoice";
 import { ledger } from "@/server/billing/ledger";
-import { dateOnly, prettyDate, prettyDateTime, todayLocal, toDbDate } from "@/server/dates";
+import { dateLabel, dateOnly, prettyDate, prettyDateTime, todayLocal, toDbDate } from "@/server/dates";
 import { activeFieldDefs, filledFields } from "@/server/custom-fields";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
@@ -126,7 +126,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
         kind={<span>Client</span>}
         status={c.archivedAt ? <Badge>Archived</Badge> : lead ? <Badge tone="blue">Lead</Badge> : <Badge tone="green">Active</Badge>}
         title={<>{c.title && <span className="text-ink-soft">{c.title} </span>}{clientName(c)}</>}
-        sub={<span className="flex flex-wrap items-center gap-x-2 gap-y-1.5"><span>{c.companyName && `${c.firstName} ${c.lastName} · `}Client since {prettyDate(dateOnly(c.createdAt))}</span>{c.tags.map((t) => <span key={t} className="rounded-md border border-line bg-white px-1.5 py-0.5 text-xs font-medium text-ink-soft">{t}</span>)}</span>}
+        sub={<span className="flex flex-wrap items-center gap-x-2 gap-y-1.5"><span>{c.companyName && `${c.firstName} ${c.lastName} · `}Client since {dateLabel(dateOnly(c.createdAt))}</span>{c.tags.map((t) => <span key={t} className="rounded-md border border-line bg-white px-1.5 py-0.5 text-xs font-medium text-ink-soft">{t}</span>)}</span>}
         actions={<>
           {tel && <a href={tel} className={btn("secondary")}><Phone className="size-4" aria-hidden />Call</a>}
           {phones[0] && <Link href={`/messages/${id}`} className={btn("secondary")}><MessageSquare className="size-4" aria-hidden />Text</Link>}

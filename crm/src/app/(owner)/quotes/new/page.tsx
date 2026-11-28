@@ -68,7 +68,7 @@ export default async function NewQuote({ searchParams }: PageProps<"/quotes/new"
               </Field>
             </div>
             <div className="border-t border-line-soft pt-5">
-              <QuoteLinesEditor lines={lines} options={src?.options} services={services.map((s) => ({ name: s.name, description: s.description, unitPriceCents: s.unitPriceCents }))} />
+              <QuoteLinesEditor lines={lines} options={src?.options} services={services.map((s) => ({ id: s.id, name: s.name, description: s.description, unitPriceCents: s.unitPriceCents }))} />
             </div>
             <Field label="Message to the client (optional)"><Textarea name="message" rows={3} defaultValue={src?.message ?? ""} placeholder="Thanks for the photos! Here's what we'd do…" /></Field>
             <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-3 border-t border-line-soft pt-4">

@@ -133,7 +133,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
               <form action={quoteUpdate} className="space-y-5">
                 {hidden}
                 <Field label="Title"><Input name="title" defaultValue={q.title ?? ""} required /></Field>
-                <QuoteLinesEditor quoteId={q.id} options={options} lines={q.lineItems.map((l) => ({ ...l, quantity: Number(l.quantity), photoId: l.photoId && shown.has(l.photoId) ? l.photoId : null }))} services={services.map((s) => ({ name: s.name, description: s.description, unitPriceCents: s.unitPriceCents }))} />
+                <QuoteLinesEditor key={q.lineItems.map((l) => l.id).join()} quoteId={q.id} options={options} lines={q.lineItems.map((l) => ({ ...l, quantity: Number(l.quantity), photoId: l.photoId && shown.has(l.photoId) ? l.photoId : null }))} services={services.map((s) => ({ id: s.id, name: s.name, description: s.description, unitPriceCents: s.unitPriceCents }))} />
                 <section aria-labelledby="terms-h" className="border-t border-line-soft pt-5">
                   <h3 id="terms-h" className="mb-3 text-sm font-semibold">Discount, deposit and expiry</h3>
                   <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">

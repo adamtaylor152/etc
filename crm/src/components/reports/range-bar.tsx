@@ -1,9 +1,10 @@
 // Date range for reports: the presets as one segmented control, with custom dates beside it. State lives in the URL.
 import Link from "next/link";
 import { Button, inputCls } from "@/components/ui";
+import { dateLabel } from "@/server/dates";
 
+export { dateLabel };
 /** "Nov 29, 2025 to Nov 28, 2026": a range always shows its years, since reports often span two. */
-export const dateLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 export const rangeLabel = (from: string, to: string) => `${dateLabel(from)} to ${dateLabel(to)}`;
 
 const seg = (on: boolean) => `inline-flex min-h-10 items-center justify-center whitespace-nowrap rounded-md px-3 text-sm font-semibold sm:min-h-9 ${on ? "bg-blue/10 text-blue-deep" : "text-ink-soft hover:bg-tint hover:text-navy"}`;

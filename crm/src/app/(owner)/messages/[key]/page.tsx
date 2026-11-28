@@ -69,7 +69,7 @@ export default async function Thread({ params, searchParams }: PageProps<"/messa
             <form action={textLinkClient} className="space-y-2">
               <input type="hidden" name="key" value={key} />
               <p className="font-semibold">Existing client</p>
-              <ClientSelect required none="Choose" />
+              <ClientSelect required />
               <Button variant="secondary">Link to this client</Button>
             </form>
             <form action={textNewClient} className="space-y-2">
