@@ -165,6 +165,9 @@ export async function tapIntent(inv: { id: string; businessId: string; number: n
   }, { idempotencyKey });
 }
 
+/** Cancel a Tap to Pay intent that can't be used any more (the amount owing changed). Throws if Stripe refuses. */
+export const tapCancel = (id: string) => stripe().paymentIntents.cancel(id);
+
 /** A Tap to Pay PaymentIntent with its charge, for the fee and whether it was Interac. */
 export const tapPi = (id: string) => stripe().paymentIntents.retrieve(id, { expand: ["latest_charge.balance_transaction"] });
 

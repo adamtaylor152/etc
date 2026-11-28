@@ -129,14 +129,13 @@ function Payments({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void }
   useEffect(() => { connect(); }, [connect]);
 
   const load = useCallback(async (text: string) => {
-    const seq = ++searchSeq.current;
+    const seq = ++searchSeq.current; // typing bumps it too (onChangeText), so a search still on its way is stale at once
     try {
       const r = await api<{ invoices: Invoice[] }>(auth, `/api/tap/invoices?q=${encodeURIComponent(text)}`);
       if (seq === searchSeq.current) setList(r.invoices); // an older search finishing late doesn't replace a newer one
     } catch (e) { fail(e); }
   }, [auth, fail]);
   useEffect(() => {
-    searchSeq.current++; // typing makes any search still on its way stale at once, not only when the next one starts
     const t = setTimeout(() => load(q), 250);
     return () => clearTimeout(t);
   }, [q, load]);
@@ -200,7 +199,7 @@ function Payments({ auth, onSignedOut }: { auth: Auth; onSignedOut: () => void }
       <View style={s.pad}>
         <Text style={s.h1}>Take a payment{SIMULATED ? " (test)" : ""}</Text>
         {!!result && <Text style={result.ok ? s.ok : s.err}>{result.text}</Text>}
-        <TextInput style={s.input} placeholder="Client name or invoice #" value={q} onChangeText={setQ} autoCorrect={false} clearButtonMode="while-editing" />
+        <TextInput style={s.input} placeholder="Client name or invoice #" value={q} onChangeText={(v) => { searchSeq.current++; setQ(v); }} autoCorrect={false} clearButtonMode="while-editing" />
       </View>
       <FlatList
         data={list}
