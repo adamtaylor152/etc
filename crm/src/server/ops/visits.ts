@@ -74,7 +74,7 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
         } catch (e) {
           if (!(e instanceof TransitionError)) throw e;
           await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT visit_invoice");
-          await logActivity(tx, { businessId: user.businessId, type: "invoice.deferred", entityType: "Visit", entityId: visitId, actorType: user.id ? "USER" : "SYSTEM", actorUserId: user.id ?? undefined, clientId: v.job.clientId, jobId: v.jobId, data: { reason: e.message } });
+          await logActivity(tx, { businessId: user.businessId, type: "invoice.deferred", entityType: "Visit", entityId: visitId, actorType: user.id ? "USER" : "SYSTEM", actorUserId: user.id ?? undefined, clientId: v.job.clientId, jobId: v.jobId, data: { reason: "A deposit or credit was in use at that moment; the next billing run will invoice it." } });
         }
       }
       // "All done" email with before/after photos. Waits 5 minutes so photos taken right after tapping Done make it in;

@@ -58,7 +58,7 @@ async function claimCredits(tx: Tx, businessId: string, clientId: string, picked
   for (const c of picked.use) {
     const row = picked.open.find((x) => x.id === c.id)!;
     if ((await tx.clientCredit.updateMany({ where: { id: row.id, appliedToInvoiceId: null }, data: { appliedToInvoiceId: invoiceId, amountCents: c.cents } })).count !== 1) throw taken();
-    if (c.cents < row.amountCents) await tx.clientCredit.create({ data: { businessId, clientId, amountCents: row.amountCents - c.cents, reason: row.reason, paymentId: row.paymentId } });
+    if (c.cents < row.amountCents) await tx.clientCredit.create({ data: { businessId, clientId, amountCents: row.amountCents - c.cents, reason: row.reason, paymentId: row.paymentId, referralId: row.referralId } });
   }
   const refIds = picked.open.filter((c) => picked.use.some((u) => u.id === c.id) && c.referralId).map((c) => c.referralId!);
   if (refIds.length) await tx.referral.updateMany({ where: { id: { in: refIds }, status: "QUALIFIED" }, data: { status: "REWARDED" } });
@@ -498,6 +498,7 @@ export type DraftLineIn = { id?: string; name: string; description?: string; qua
  */
 export async function updateDraftInvoice(user: Actor & { id: string }, invoiceId: string, input: { lines: DraftLineIn[]; discountCents: number; paymentTerms: PaymentTerms; message: string }) {
   await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${invoiceId} FOR UPDATE`; // two saves of one draft at once: one waits
     const inv = await tx.invoice.findFirstOrThrow({ where: { id: invoiceId, businessId: user.businessId }, include: { lineItems: { orderBy: { sortOrder: "asc" } } } });
     const locked = new TransitionError("Only draft invoices can be edited. Void a sent invoice and re-issue it.");
     if (inv.status !== "DRAFT" || inv.kind !== "STANDARD") throw locked;
@@ -517,6 +518,15 @@ export async function updateDraftInvoice(user: Actor & { id: string }, invoiceId
     const usedHere = accountLines.length ? await tx.clientCredit.findMany({ where: { appliedToInvoiceId: inv.id } }) : [];
     if (accountLines.length && usedHere.reduce((n, c) => n + c.amountCents, 0) === -accountLines.reduce((n, l) => n + l.totalCents, 0)) {
       await tx.clientCredit.updateMany({ where: { appliedToInvoiceId: inv.id }, data: { appliedToInvoiceId: null } });
+      const key = (c: { reason: string; paymentId: string | null; referralId: string | null }) => `${c.reason}|${c.paymentId ?? ""}|${c.referralId ?? ""}`;
+      const keys = new Set(usedHere.map(key));
+      const open = (await tx.clientCredit.findMany({ where: { clientId: inv.clientId, appliedToInvoiceId: null }, orderBy: { createdAt: "asc" } })).filter((c) => keys.has(key(c)));
+      for (const k of keys) {
+        const [keep, ...rest] = open.filter((c) => key(c) === k);
+        if (!rest.length) continue;
+        await tx.clientCredit.update({ where: { id: keep.id }, data: { amountCents: keep.amountCents + rest.reduce((n, c) => n + c.amountCents, 0) } });
+        await tx.clientCredit.deleteMany({ where: { id: { in: rest.map((c) => c.id) } } });
+      }
       const refIds = usedHere.flatMap((c) => (c.referralId ? [c.referralId] : []));
       if (refIds.length) await tx.referral.updateMany({ where: { id: { in: refIds }, status: "REWARDED" }, data: { status: "QUALIFIED" } });
       await tx.invoiceLineItem.deleteMany({ where: { id: { in: accountLines.map((l) => l.id) } } });
