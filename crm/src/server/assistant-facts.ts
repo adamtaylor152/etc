@@ -1,6 +1,6 @@
 // What the phone assistant may say about the business (Settings › Phone assistant). These are the starting answers, from
-// what's already published: the website, booking form, terms, privacy policy and client messages. No prices (the price
-// book has those) and nothing that isn't written there. Once saved, the owner's own list replaces them.
+// what's already published (the website, booking form, terms, privacy policy and client messages) and the owner's own
+// answers (November 28, 2026). No prices: the price book has those. Once saved, the owner's own list replaces them.
 export type Fact = { q: string; a: string };
 export const MAX_FACTS = 60, MAX_Q = 160, MAX_A = 800;
 
@@ -13,6 +13,10 @@ export const STARTING_FACTS: Fact[] = [
   { q: "Am I talking to a real person?", a: "No, I'm etc.'s automated assistant. I can book, answer questions and pass messages on, or put you through to the office." },
   { q: "Is this call recorded?", a: "We keep a written transcript and a short summary of calls I take, so the team can follow up." },
   { q: "How do I reach you?", a: "Call or text 403-656-8200, email help@etccrew.ca, or book at etccrew.ca." },
+  { q: "Are you insured?", a: "Yes, we're insured." },
+  { q: "What are your hours?", a: "We book arrival windows: overnight 3 to 6 a.m., early 6 to 11 a.m., mid-day 10 a.m. to 5 p.m., and evening 5 to 10 p.m. The services tool has the current ones." },
+  { q: "Are you hiring?", a: "Yes. Take their name and number with request_callback and say someone will be in touch." },
+  { q: "I'm selling something (sales calls)", a: "Ask them to email help@etccrew.ca. Don't transfer them or take a call back." },
   // where
   { q: "What areas do you cover?", a: "We're based in Evergreen and cover southwest and south Calgary, plus Calgary's lake, estate and inner-city neighbourhoods. If a community isn't in our lists, offer a call back: if we have clients nearby, we'll add them to our route." },
   { q: "Which communities near Evergreen?", a: "Evergreen, Bridlewood, Shawnessy, Millrise, Somerset, Silverado, Woodbine, Woodlands, Shawnee Slopes, Canyon Meadows, Belmont, Yorkville and Pine Creek." },
@@ -21,12 +25,22 @@ export const STARTING_FACTS: Fact[] = [
   // snow
   { q: "What does shovelling include?", a: "The driveway, front walk and steps unless we agree otherwise, with before and after photos. Corner lots and extra sidewalk are an add-on, and so is ice melt." },
   { q: "What's the difference between one-time and every snowfall?", a: "One-time is a single visit with no commitment. Every snowfall means we come automatically all winter, after each snowfall that reaches the plan's trigger depth, with priority over one-time bookings and a lower price per visit." },
+  { q: "How much snow before you come on the every-snowfall plan?", a: "Usually 2 centimetres, and you can ask us to change that for your place." },
+  { q: "What does the City require?", a: "The City of Calgary requires the sidewalk beside your property to be cleared of snow and ice, down to the bare surface, within 24 hours after the snow stops, however little fell. If you'd like us to come for less than 2 centimetres, we can adjust your plan." },
+  { q: "When is the snow season?", a: "The every-snowfall plan runs October 1 to April 30." },
+  { q: "Can you come today?", a: "Often, yes, but every-snowfall clients go first, so we can't promise it." },
+  { q: "Do I need to be home?", a: "It depends on the job. Not for shovelling, as long as we can get in. For other work we'll tell you when you book." },
+  { q: "What equipment do you use?", a: "Shovels, a small plow, a snow blower and more, depending on the job. Overnight work is done by hand with shovels so we don't disturb the neighbours." },
+  { q: "Where do you put the snow?", a: "On your lawn or along the edges of the driveway. Hauling it away is available and gets a quote." },
+  { q: "Do you clear snow off cars?", a: "Not normally, but we can if you ask, for an extra charge. Someone will confirm the price." },
+  { q: "Does deep snow cost more?", a: "Very deep snowfalls can cost more. Someone can confirm the amount." },
+  { q: "The city plow left a ridge after you came", a: "We can come back and clear it for half the usual visit price." },
   { q: "Do I need an appointment for shovelling?", a: "No. We come after the snowfall. For a one-time visit you can ask for a day." },
   { q: "How soon do you come after it snows?", a: "Every-snowfall customers come first, usually the same day the snow stops. One-time visits are done as soon as we can get there. Big storms and safety can change timing." },
   { q: "What driveway sizes are there?", a: "Standard is a 1 to 2 car driveway with the front walk and steps. Large is 3 cars, or extra long or wide. Oversized is acreage, back lane, shared or commercial, and gets a quote." },
   { q: "What if you find my driveway is a different size?", a: "We'll tell you the new price first. Nothing changes until you say yes, and you can cancel at no charge." },
   { q: "Is the ice melt safe for pets and concrete?", a: "Yes. It's eco-friendly and pet-safe, works down to minus 31 Celsius, and won't hurt concrete or lawns." },
-  { q: "What if a car is in the way or a gate is locked?", a: "If we can't work around it or get in, we'll let you know. Once it's moved or you tell us how to get in, reply or call and we'll fit you back in as soon as we can." },
+  { q: "What if a car is in the way or a gate is locked?", a: "If we can't work around it or get in, we'll let you know. Once it's moved or you tell us how to get in, reply or call and we'll fit you back in as soon as we can. The first time is no charge; if it keeps happening there may be one." },
   { q: "What if the weather is unsafe?", a: "We'll come back as soon as it's safe. You don't need to do anything." },
   { q: "What if snow or ice comes back after you leave?", a: "It can, with more snow, melting and refreezing, or wind. Please use care on walkways; ice melt is available as an add-on." },
   { q: "Do you do commercial snow removal?", a: "Yes: storefronts, small lots and pathways. It's quoted." },
@@ -39,8 +53,12 @@ export const STARTING_FACTS: Fact[] = [
   { q: "How do I pay?", a: "After the job, by cash, Interac e-Transfer to the address on your invoice with the invoice code in the message, or by card when offered. Invoices are due on receipt unless the invoice says otherwise." },
   { q: "Can I give you my card number on the phone?", a: "No, please don't. I can text you a link to pay by card securely." },
   { q: "Are taxes included?", a: "Yes. All our prices and quotes include any tax. We're not registered for GST." },
+  { q: "Do you have any discounts?", a: "Yes: for seniors, for anyone with a disability that makes clearing snow hard, for neighbours on the same street who sign up together, and a credit for referring someone. Someone will confirm the amount. Never ask about anyone's health or for proof." },
   // changes
   { q: "Can I cancel or pause?", a: "Anytime, by text, call or email. No contracts, and no charge for work we haven't started." },
+  // when something goes wrong
+  { q: "I'm not happy with the job", a: "We're sorry. Let us know within 24 hours and we'll come back and redo it at no charge. Use request_callback with the details." },
+  { q: "Something was damaged", a: "Say sorry, take the details with request_callback, and ask them to text photos to 403-656-8200. Someone will call them back. Don't promise anything else or say whose fault it was." },
   // privacy and texts
   { q: "Do you take photos of my place?", a: "Yes, before and after photos of our work. They're private. We only show one on our website if you've told us that's OK, and you can change your mind any time." },
   { q: "What do you do with my information?", a: "We use it to do the work and run the business. We don't sell or rent it, or use it for advertising. You can ask to see, correct or delete it at help@etccrew.ca, and the full policy is on etccrew.ca." },
