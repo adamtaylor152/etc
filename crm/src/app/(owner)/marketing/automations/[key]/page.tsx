@@ -6,7 +6,7 @@ import { CampaignBlocks } from "@/components/campaign-blocks";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
 import { InlineField, numCls } from "@/components/settings/fields";
-import { Badge, Button, Card, Empty, Field, Input, Notice, Stat, btn } from "@/components/ui";
+import { Badge, Button, Card, Empty, Field, Input, Notice, Stat, btn, figure } from "@/components/ui";
 import { prettyDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { AUTOMATION_KEYS, AUTOMATIONS, AutoConfig, automationStats, getAutomation, renewalList, winBackList, type AutomationKey } from "@/server/ops/automations";
@@ -69,17 +69,17 @@ export default async function AutomationPage({ params, searchParams }: PageProps
                 <Button variant="secondary" name="next" value="test">Send a test to the owners</Button>
                 {c.automationOn
                   ? <button name="next" value="off" className={btn("danger")}>Switch off</button>
-                  : <Button name="next" value="on">Switch on{dueNow ? ` (${dueNow} due now)` : ""}</Button>}
+                  : <Button name="next" value="on">Switch on{dueNow ? ` (${dueNow.toLocaleString("en-CA")} due now)` : ""}</Button>}
               </div>
-              <p className="text-xs text-ink-soft">Runs hourly between 9 a.m. and 7 p.m. Emails already in the outbox still go out after switching off.</p>
+              <p className="text-xs text-ink-soft">Runs hourly between 9:00 a.m. and 7:00 p.m. Emails already in the outbox still go out after switching off.</p>
             </div>
           </Card>
 
-          <Card title={winBack ? "Who would get it right now" : "Last season's plan clients who haven't renewed"} actions={<span className="text-sm tabular-nums text-ink-soft">{rows.length}</span>}>
+          <Card title={winBack ? "Who would get it right now" : "Last season's plan clients who haven't renewed"} actions={<span className="text-sm tabular-nums text-ink-soft">{figure(rows.length)}</span>}>
             {rows.length > 0 ? (
               <ul className="max-h-80 divide-y divide-line-soft overflow-y-auto text-sm">
                 {rows.slice(0, 100).map((r) => <li key={r.id} className="flex flex-wrap justify-between gap-x-3 py-2"><Link href={`/clients/${r.id}`} className="font-semibold text-blue hover:underline">{r.name}</Link><span className="tabular-nums text-ink-soft">{r.note}</span></li>)}
-                {rows.length > 100 && <li className="py-2 text-ink-soft">and {rows.length - 100} more</li>}
+                {rows.length > 100 && <li className="py-2 text-ink-soft">and {figure(rows.length - 100)} more</li>}
               </ul>
             ) : <Empty>Nobody right now. People appear here as they come due.</Empty>}
           </Card>

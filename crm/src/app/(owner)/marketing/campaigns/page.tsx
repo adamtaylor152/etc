@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Mail, MessageSquare } from "lucide-react";
 import { DetailHeader } from "@/components/detail-header";
 import { CampaignBadge } from "@/components/marketing/campaign-status";
-import { Button, Card, Empty, Input } from "@/components/ui";
+import { Button, Card, Empty, Input, figure } from "@/components/ui";
 import { prettyDateTime } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { campaignNew } from "../campaign-actions";
@@ -57,9 +57,9 @@ export default async function Campaigns() {
                       <td className="whitespace-nowrap px-3 py-2.5 text-ink-soft"><span className="inline-flex items-center gap-1.5">{c.channel === "EMAIL" ? <Mail className="size-4" aria-hidden /> : <MessageSquare className="size-4" aria-hidden />}{c.channel === "EMAIL" ? "Email" : "Text"}</span></td>
                       <td className="px-3 py-2.5"><CampaignBadge status={c.status} /></td>
                       <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-ink-soft">{c.sentAt ? `Sent ${prettyDateTime(c.sentAt)}` : `Created ${prettyDateTime(c.createdAt)}`}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{n || "—"}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{n ? c.recipients.filter((r) => r.openedAt).length : "—"}</td>
-                      <td className="py-2.5 pl-3 pr-5 text-right tabular-nums">{n ? c.recipients.filter((r) => r.clickedAt).length : "—"}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{figure(n || "—")}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{n ? figure(c.recipients.filter((r) => r.openedAt).length) : "—"}</td>
+                      <td className="py-2.5 pl-3 pr-5 text-right tabular-nums">{n ? figure(c.recipients.filter((r) => r.clickedAt).length) : "—"}</td>
                     </tr>
                   );
                 })}
@@ -77,7 +77,7 @@ export default async function Campaigns() {
                     <span className="mt-1 flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-ink-soft">
                       <span className="inline-flex items-center gap-1">{c.channel === "EMAIL" ? <Mail className="size-3.5" aria-hidden /> : <MessageSquare className="size-3.5" aria-hidden />}{c.channel === "EMAIL" ? "Email" : "Text"}</span>
                       <span>· {c.sentAt ? `Sent ${prettyDateTime(c.sentAt)}` : `Created ${prettyDateTime(c.createdAt)}`}</span>
-                      {n > 0 && <span className="basis-full">{n} sent, {c.recipients.filter((r) => r.openedAt).length} opened, {c.recipients.filter((r) => r.clickedAt).length} clicked</span>}
+                      {n > 0 && <span className="basis-full">{figure(n)} sent, {figure(c.recipients.filter((r) => r.openedAt).length)} opened, {figure(c.recipients.filter((r) => r.clickedAt).length)} clicked</span>}
                     </span>
                   </Link>
                 </li>

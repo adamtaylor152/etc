@@ -20,7 +20,7 @@ import { assignPeople, calendarMove, taskDone } from "@/app/(owner)/schedule-act
 import { moveStatus } from "./move-status";
 import { clockTime } from "@/server/dates";
 import type { CalItem, Person } from "@/server/schedule";
-import { btn, Card } from "./ui";
+import { btn, Card, figure } from "./ui";
 
 type Kind = CalItem["kind"];
 const KIND_LABEL: Record<Kind, string> = { visit: "Visits", task: "Tasks", event: "Events", assessment: "Assessments" };
@@ -113,7 +113,7 @@ export function ScheduleCalendar({ items, unscheduled, team, initialDate }: { it
         </div>
         <button type="button" onClick={() => setShowDrawer(!showDrawer)} aria-expanded={showDrawer} aria-controls="unscheduled-drawer" className={btn("secondary", `${small} ml-auto`)}>
           {showDrawer ? <PanelRightClose {...ico} /> : <PanelRightOpen {...ico} />}Unscheduled
-          <span className={`rounded-full px-1.5 text-xs tabular-nums ${unscheduled.length ? "bg-amber-100 text-amber-900" : "bg-tint text-ink-soft"}`}>{unscheduled.length}</span>
+          <span className={`rounded-full px-1.5 text-xs tabular-nums ${unscheduled.length ? "bg-amber-100 text-amber-900" : "bg-tint text-ink-soft"}`}>{figure(unscheduled.length)}</span>
         </button>
       </div>
 
@@ -126,6 +126,8 @@ export function ScheduleCalendar({ items, unscheduled, team, initialDate }: { it
             initialDate={initialDate}
             headerToolbar={{ left: "today prev,next", center: "title", right: "dayGridMonth,timeGridWeek,timeGridDay,listWeek" }}
             firstDay={1} height="auto" slotMinTime="06:00:00" slotMaxTime="21:00:00" nowIndicator allDayText="Any time"
+            // A one-hour block is a 44px target on a phone (two half-hour slots); a desk keeps the theme's height.
+            {...(phone ? { slotMinHeight: 23 } : {})}
             // Times read as they do everywhere else in the app: "6:30 a.m.", and "6:30 – 7:30 a.m." for a block.
             eventTimeFormat={({ start, end }) => {
               const from = clockTime(start.hour, start.minute);
@@ -137,6 +139,7 @@ export function ScheduleCalendar({ items, unscheduled, team, initialDate }: { it
             editable droppable eventResizableFromStart={false}
             // A busy day stays readable: a few blocks, then "+N more" (which opens the full list for that day or slot).
             dayMaxEvents={4} eventMaxStack={3}
+            moreLinkContent={(m) => (m.isNarrow ? m.numericText : m.text).replace(String(m.num), m.num.toLocaleString("en-CA"))}
             // Our class hooks, styled in schedule/calendar.css.
             className="etc-fc" viewClass="etc-fc-view" toolbarClass="etc-fc-toolbar" toolbarSectionClass="etc-fc-section" toolbarTitleClass="etc-fc-title" buttonGroupClass="etc-fc-group"
             buttonClass={(b) => `etc-fc-btn${b.isSelected ? " is-on" : ""}${b.isIconOnly ? " is-icon" : ""}${b.isDisabled ? " is-off" : ""}`}
@@ -184,7 +187,7 @@ export function ScheduleCalendar({ items, unscheduled, team, initialDate }: { it
           {msg && <p className={`mt-3 rounded-lg border px-3.5 py-2.5 text-sm font-medium ${msgCls}`} role="status" aria-live="polite">{msg}</p>}
         </Card>
         {showDrawer && (
-          <Card className={`p-4! ${drawerChoice === null ? "max-lg:hidden" : ""}`} title="Unscheduled" actions={<span className="text-xs font-medium tabular-nums text-ink-soft">{unscheduled.length}</span>}>
+          <Card className={`p-4! ${drawerChoice === null ? "max-lg:hidden" : ""}`} title="Unscheduled" actions={<span className="text-xs font-medium tabular-nums text-ink-soft">{figure(unscheduled.length)}</span>}>
             {/* A long backlog scrolls inside the panel instead of stretching the page. */}
             <div ref={drawer} id="unscheduled-drawer" className="-mr-2 max-h-[28rem] space-y-2 overflow-y-auto overscroll-contain pr-2 lg:max-h-[calc(100dvh-16rem)]">
               {unscheduled.length ? unscheduled.map((u) => (

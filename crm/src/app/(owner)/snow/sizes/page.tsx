@@ -2,11 +2,12 @@
 // waiting on a client's OK or a quote. Confirm the size and the price follows (see server/ops/drive-size.ts).
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
-import { Badge, Button, ButtonLink, Card, Empty, Notice } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, Empty, Notice, figure } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
 import { ExternalLink, MapPinOff } from "lucide-react";
 import { businessId, db } from "@/server/db";
-import { currentCharge, dollars, SIZES, snowCharge, snowPrices, type Pending } from "@/server/ops/drive-size";
+import { currentCharge, SIZES, snowCharge, snowPrices, type Pending } from "@/server/ops/drive-size";
+import { cad } from "@/server/money";
 import { clientName } from "@/server/queries";
 import { sizeConfirm } from "./actions";
 
@@ -19,18 +20,23 @@ export default async function SizeCheck({ searchParams }: PageProps<"/snow/sizes
   const sp = await searchParams;
   const bid = await businessId();
   const prices = await snowPrices(db, bid);
-  const props = await db.property.findMany({
-    where: { businessId: bid, archivedAt: null, jobs: { some: snowJob }, OR: [{ sizeCheckedAt: null }, { jobs: { some: { ...snowJob, sizeHoldAt: { not: null } } } }] },
-    include: { client: true, jobs: { where: snowJob, include: { lineItems: true } } },
-    orderBy: { createdAt: "asc" },
-  });
+  // Each card is a satellite view and a form, so a long queue is slow to load: the oldest ten first, the rest one tap away.
+  const FIRST = 10;
+  const where = { businessId: bid, archivedAt: null, jobs: { some: snowJob }, OR: [{ sizeCheckedAt: null }, { jobs: { some: { ...snowJob, sizeHoldAt: { not: null } } } }] };
+  const [total, props] = await Promise.all([
+    db.property.count({ where }),
+    db.property.findMany({
+      where, include: { client: true, jobs: { where: snowJob, include: { lineItems: true } } },
+      orderBy: { createdAt: "asc" }, take: sp.all === "1" ? undefined : FIRST,
+    }),
+  ]);
   const link = "font-semibold text-blue hover:text-blue-deep";
   const rowLink = `${link} max-sm:inline-flex max-sm:min-h-11 max-sm:items-center`; // its own 44px box on a phone
   return (
     <>
       <DetailHeader back={{ href: "/snow", label: "Snow" }} title="Size check"
         sub="Check each new snow driveway on the satellite view before the first visit. Bigger than booked: the client gets the new price to OK."
-        kind={props.length > 0 ? <span className="tabular-nums">{props.length} to check</span> : undefined} />
+        kind={total > 0 ? <span className="tabular-nums">{figure(total)} to check</span> : undefined} />
       {typeof sp.done === "string" && <Notice tone="good">{sp.done}</Notice>}
       {props.length ? (
         <div className="space-y-5">
@@ -52,13 +58,13 @@ export default async function SizeCheck({ searchParams }: PageProps<"/snow/sizes
                     </div>
                     <p className="mt-1 text-ink-soft"><Link href={`/clients/${p.clientId}`} className={rowLink}>{clientName(p.client)}</Link> · booked as <span className="font-semibold text-navy">{SIZES[size].short}</span>{p.extraWalk ? " + extra sidewalk" : ""}</p>
                     <ul className="mt-1 space-y-0.5 text-ink-soft">
-                      {p.jobs.map((j) => { const c = currentCharge(j.lineItems); return <li key={j.id}><Link href={`/jobs/${j.id}`} className={rowLink}>Job #{j.number}</Link> · {j.kind === "SNOW_PLAN" ? "every snowfall" : "one-time"} · <span className="tabular-nums">{j.snowBillingMode === "SEASONAL" ? "flat season price (size won't change it)" : dollars(c.base + c.walk)}</span></li>; })}
+                      {p.jobs.map((j) => { const c = currentCharge(j.lineItems); return <li key={j.id}><Link href={`/jobs/${j.id}`} className={rowLink}>Job #{j.number}</Link> · {j.kind === "SNOW_PLAN" ? "every snowfall" : "one-time"} · <span className="tabular-nums">{j.snowBillingMode === "SEASONAL" ? "flat season price (size won't change it)" : cad(c.base + c.walk)}</span></li>; })}
                     </ul>
                     {p.lat != null && p.lng != null && <a href={`https://www.google.com/maps/@${p.lat},${p.lng},40m/data=!3m1!1e3`} target="_blank" rel="noreferrer" className={`mt-2 inline-flex min-h-8 items-center gap-1.5 text-xs ${link}`}><ExternalLink className="size-3.5" aria-hidden />Open in Google Maps (measure distance)</a>}
                     {held && pend && (
                       <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 font-medium text-amber-950">
                         {pend.quote ? <>Oversized: off the route until you <Link href={`/quotes/new?client=${p.clientId}`} className="font-semibold underline underline-offset-2">send a quote</Link>.</>
-                          : <>Waiting on the client to OK <span className="tabular-nums">{dollars(pend.base + pend.walk)}</span>{held.kind === "SNOW_PLAN" ? " per snowfall" : ""}. Off the route until they do.</>}
+                          : <>Waiting on the client to OK <span className="tabular-nums">{cad(pend.base + pend.walk)}</span>{held.kind === "SNOW_PLAN" ? " per snowfall" : ""}. Off the route until they do.</>}
                       </p>
                     )}
                     <form action={sizeConfirm} className="mt-4 border-t border-line-soft pt-4">
@@ -69,11 +75,11 @@ export default async function SizeCheck({ searchParams }: PageProps<"/snow/sizes
                           {(["STANDARD", "LARGE", "OVERSIZED"] as const).map((s) => {
                             const one = p.jobs[0];
                             const c = one ? snowCharge(prices, one.kind === "SNOW_PLAN", s, false) : null;
-                            return <label key={s} className="flex min-h-11 items-center gap-3 rounded-lg border border-line bg-white px-3 hover:border-ink-faint/60 has-checked:border-blue has-checked:bg-blue/5"><input type="radio" name="size" value={s} defaultChecked={(pend?.size ?? size) === s} className="size-4.5" /><span className="flex-1 font-medium">{SIZES[s].label}</span><span className="tabular-nums text-ink-soft">{c ? dollars(c.base) : "Quote"}</span></label>;
+                            return <label key={s} className="flex min-h-11 items-center gap-3 rounded-lg border border-line bg-white px-3 hover:border-ink-faint/60 has-checked:border-blue has-checked:bg-blue/5"><input type="radio" name="size" value={s} defaultChecked={(pend?.size ?? size) === s} className="size-4.5" /><span className="flex-1 font-medium">{SIZES[s].label}</span><span className="tabular-nums text-ink-soft">{c ? cad(c.base) : "Quote"}</span></label>;
                           })}
                         </div>
                       </fieldset>
-                      <label className="mt-2 flex min-h-11 items-center gap-3 px-3"><input type="checkbox" name="extraWalk" defaultChecked={pend?.extraWalk ?? p.extraWalk} className="size-4.5" /><span className="flex-1">Extra sidewalk (corner lot / long walk)</span><span className="tabular-nums text-ink-soft">+{dollars(prices.walk)}</span></label>
+                      <label className="mt-2 flex min-h-11 items-center gap-3 px-3"><input type="checkbox" name="extraWalk" defaultChecked={pend?.extraWalk ?? p.extraWalk} className="size-4.5" /><span className="flex-1">Extra sidewalk (corner lot / long walk)</span><span className="tabular-nums text-ink-soft">+{cad(prices.walk)}</span></label>
                       <Button variant="secondary" className="mt-3 w-full sm:w-auto">Confirm size</Button>
                     </form>
                   </div>
@@ -81,6 +87,12 @@ export default async function SizeCheck({ searchParams }: PageProps<"/snow/sizes
               </Card>
             );
           })}
+          {total > props.length && (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-line bg-white px-4 py-3 text-sm shadow-card">
+              <p className="tabular-nums text-ink-soft">Showing the oldest {figure(props.length)} of {figure(total)}.</p>
+              <ButtonLink href="/snow/sizes?all=1">Show all {figure(total)}</ButtonLink>
+            </div>
+          )}
         </div>
       ) : <Empty action={<ButtonLink href="/snow">Back to Snow</ButtonLink>}>All snow driveways are checked. New snow bookings show up here before their first visit.</Empty>}
     </>

@@ -5,8 +5,8 @@ import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { Flash } from "@/components/flash";
 import { InlineField, Saved, SwitchRow, inlineCls, numCls } from "@/components/settings/fields";
-import { Badge, Button, ButtonLink, Card, Empty, PageHeader, Stat, btn } from "@/components/ui";
-import { addDays, localDayStart, prettyDate, todayLocal } from "@/server/dates";
+import { Badge, Button, ButtonLink, Card, Empty, PageHeader, Stat, btn, figure } from "@/components/ui";
+import { addDays, clockTime, localDayStart, prettyDate, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
 import { clientName } from "@/server/queries";
@@ -37,7 +37,7 @@ export default async function Marketing({ searchParams }: PageProps<"/marketing"
   const avg = rated.length ? (rated.reduce((n, r) => n + r.rating!, 0) / rated.length).toFixed(1) : "—";
   const ids = [...new Set([...referrals.flatMap((r) => [r.referrerId, r.refereeId]), ...reviews.map((r) => r.clientId)])];
   const names = new Map((ids.length ? await db.client.findMany({ where: { id: { in: ids } } }) : []).map((c) => [c.id, clientName(c)]));
-  const hours = Array.from({ length: 25 }, (_, h) => h), hourLabel = (h: number) => (h === 0 || h === 24 ? "midnight" : h === 12 ? "noon" : `${h % 12} ${h < 12 ? "a.m." : "p.m."}`);
+  const hours = Array.from({ length: 25 }, (_, h) => h), hourLabel = (h: number) => (h === 0 || h === 24 ? "midnight" : h === 12 ? "noon" : clockTime(h));
   const sentOn = (d: Date) => prettyDate(d.toLocaleDateString("en-CA", { timeZone: "America/Edmonton" }));
   return (
     <>
@@ -75,7 +75,7 @@ export default async function Marketing({ searchParams }: PageProps<"/marketing"
             <ul className="divide-y divide-line-soft text-sm">
               {referrals.slice(0, 15).map((r) => (
                 <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5">
-                  <span className="min-w-0"><Link href={`/clients/${r.referrerId}`} className="font-semibold text-blue hover:underline max-sm:flex max-sm:min-h-11 max-sm:items-center">{names.get(r.referrerId)}</Link> <span className="max-sm:flex max-sm:min-h-11 max-sm:items-center max-sm:gap-1">referred <Link href={`/clients/${r.refereeId}`} className="font-medium text-blue hover:underline max-sm:flex max-sm:min-h-11 max-sm:items-center">{names.get(r.refereeId)}</Link></span></span>
+                  <span className="min-w-0"><Link href={`/clients/${r.referrerId}`} className="font-semibold text-blue hover:underline max-sm:flex max-sm:min-h-11 max-sm:items-center">{names.get(r.referrerId)}</Link> <span className="max-sm:flex max-sm:min-h-11 max-sm:items-center max-sm:gap-1">referred {names.get(r.refereeId) ? <Link href={`/clients/${r.refereeId}`} className="font-medium text-blue hover:underline max-sm:flex max-sm:min-h-11 max-sm:items-center">{names.get(r.refereeId)}</Link> : "someone"}</span></span>
                   <Badge tone={r.status === "REWARDED" ? "green" : r.status === "QUALIFIED" ? "blue" : "gray"}>{r.status === "PENDING" ? "Booked" : r.status === "QUALIFIED" ? "Credit issued" : "Credit used"}</Badge>
                 </li>
               ))}
@@ -91,7 +91,7 @@ export default async function Marketing({ searchParams }: PageProps<"/marketing"
                 <li key={k}>
                   <Link href={`/marketing/automations/${k.toLowerCase()}`} className="group -mx-2 flex min-h-14 items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-tint">
                     <span className="min-w-0 flex-1"><span className="block font-semibold group-hover:text-blue-deep">{AUTOMATIONS[k].name}</span><span className="block text-sm text-ink-soft">{AUTOMATIONS[k].blurb}</span></span>
-                    <span className="flex shrink-0 flex-col items-end gap-1"><Badge tone={a?.automationOn ? "green" : "gray"}>{a?.automationOn ? "On" : "Off"}</Badge>{a?._count.recipients ? <span className="text-xs tabular-nums text-ink-soft">{a._count.recipients} reached</span> : null}</span>
+                    <span className="flex shrink-0 flex-col items-end gap-1"><Badge tone={a?.automationOn ? "green" : "gray"}>{a?.automationOn ? "On" : "Off"}</Badge>{a?._count.recipients ? <span className="text-xs tabular-nums text-ink-soft">{figure(a._count.recipients)} reached</span> : null}</span>
                     <ChevronRight className="size-4 shrink-0 text-ink-faint" aria-hidden />
                   </Link>
                 </li>

@@ -120,13 +120,14 @@ export function Dl({ rows }: { rows: [string, ReactNode][] }) {
   );
 }
 
+// The rule under the strip is an inset shadow, not a border the tabs overlap: an overlap makes the strip scroll up and down.
 export function Tabs({ items, active }: { items: { href: string; label: string; count?: number }[]; active: string }) {
   return (
-    <nav className="mb-4 flex gap-1 overflow-x-auto border-b border-line">
+    <nav className="mb-4 flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--color-line)]">
       {items.map((t) => (
         <Link key={t.href} href={t.href} aria-current={t.label === active ? "page" : undefined}
-          className={`-mb-px inline-flex items-center whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold max-sm:min-h-11 ${t.label === active ? "border-blue text-navy" : "border-transparent text-ink-soft hover:border-line hover:text-navy"}`}>
-          {t.label}{t.count != null && <span className="ml-1.5 rounded-full bg-tint px-1.5 text-xs text-ink-soft tabular-nums">{t.count}</span>}
+          className={`inline-flex items-center whitespace-nowrap border-b-2 px-3 py-2 text-sm font-semibold max-sm:min-h-11 ${t.label === active ? "border-blue text-navy" : "border-transparent text-ink-soft hover:border-line hover:text-navy"}`}>
+          {t.label}{t.count != null && <span className="ml-1.5 rounded-full bg-tint px-1.5 text-xs text-ink-soft tabular-nums">{figure(t.count)}</span>}
         </Link>
       ))}
     </nav>
