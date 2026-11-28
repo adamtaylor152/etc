@@ -35,13 +35,25 @@ function parseLines(f: FormData): QuoteLineInput[] {
 /** opt_a_name ... opt_d_name plus the opt_recommended radio. Options no line uses are dropped when the quote is saved. */
 const parseOptions = (f: FormData) => OPTION_KEYS.map((key) => ({ key, name: s(f, `opt_${key}_name`), recommended: s(f, "opt_recommended") === key }));
 
+const refusal = (e: unknown) => (e instanceof z.ZodError ? "Check the title, prices and quantities" : e instanceof TransitionError ? e.message : null);
+
+/** The editor forms (KeepForm): a refused save comes back as a message, with everything typed still on screen. */
+async function refused(fn: () => Promise<unknown>): Promise<{ error: string } | null> {
+  try { await fn(); return null; } catch (e) {
+    const error = refusal(e);
+    if (error) return { error };
+    throw e;
+  }
+}
+
 async function guard(f: FormData, fallback: string, fn: () => Promise<unknown>) {
   try {
     await fn();
   } catch (e) {
-    if (e instanceof TransitionError || e instanceof z.ZodError) {
+    const error = refusal(e);
+    if (error) {
       const to = back(f, fallback);
-      redirect(`${to}${to.includes("?") ? "&" : "?"}error=${encodeURIComponent(e instanceof z.ZodError ? "Check the prices and quantities" : e.message)}`);
+      redirect(`${to}${to.includes("?") ? "&" : "?"}error=${encodeURIComponent(error)}`);
     }
     throw e;
   }
@@ -50,13 +62,14 @@ async function guard(f: FormData, fallback: string, fn: () => Promise<unknown>) 
 export async function quoteCreate(f: FormData) {
   const user = await requireOwner();
   let id = "";
-  await guard(f, `/quotes/new?client=${encodeURIComponent(s(f, "clientId"))}`, async () => {
+  const no = await refused(async () => {
     id = (await createQuote(user, {
       clientId: s(f, "clientId"), propertyId: s(f, "propertyId") || null, requestId: s(f, "requestId") || null,
       title: z.string().min(1).max(150).parse(s(f, "title")), message: s(f, "message").slice(0, 3000), lines: parseLines(f), options: parseOptions(f),
       from: { templateId: s(f, "templateId") || undefined, quoteId: s(f, "similarId") || undefined },
     })).id;
   });
+  if (no) return no;
   revalidatePath("/", "layout");
   redirect(`/quotes/${id}`);
 }
@@ -66,7 +79,7 @@ export async function quoteUpdate(f: FormData) {
   const id = s(f, "id");
   const percent = s(f, "discountType") === "PERCENT";
   const via = s(f, "send") === "sms" ? "SMS" : "EMAIL";
-  await guard(f, `/quotes/${id}`, () => updateQuote(user, id, {
+  const no = await refused(() => updateQuote(user, id, {
     title: z.string().min(1).max(150).parse(s(f, "title")), message: s(f, "message").slice(0, 3000),
     validUntil: s(f, "validUntil") || null,
     // x100 either way: dollars -> cents, percent -> hundredths of a percent
@@ -74,7 +87,9 @@ export async function quoteUpdate(f: FormData) {
     lines: parseLines(f), options: parseOptions(f),
     deposit: { type: s(f, "depositType"), value: s(f, "depositType") === "FIXED" ? Math.round(Number(s(f, "depositValue") || 0) * 100) : Number(s(f, "depositValue") || 0), required: f.get("depositRequired") === "on" },
   }));
-  if (f.get("send")) await guard(f, `/quotes/${id}`, () => sendQuote(user, id, via));
+  if (no) return no;
+  const unsent = f.get("send") ? await refused(() => sendQuote(user, id, via)) : null;
+  if (unsent) return { error: `Saved, but not sent: ${unsent.error}` };
   revalidatePath("/", "layout");
   redirect(`/quotes/${id}${f.get("send") ? `?sent=${via === "SMS" ? "text" : "1"}` : "?saved=1"}`);
 }
