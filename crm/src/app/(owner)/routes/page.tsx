@@ -9,7 +9,7 @@ import { ChevronLeft, ChevronRight, Eye, EyeOff, Navigation, Printer, TriangleAl
 import { DatePick } from "@/components/auto-submit";
 import { RouteReorder } from "@/components/field/route-reorder";
 import { RouteMap } from "@/components/route-map";
-import { Badge, Button, ButtonLink, Card, Empty, Field, Input, PageHeader, btn, inputCls } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, Empty, Field, Input, PageHeader, btn, figure, inputCls } from "@/components/ui";
 import { addDays, fromLocalInput, prettyDate, prettyTime, todayLocal, toDbDate } from "@/server/dates";
 import { business, businessId, db } from "@/server/db";
 import { clientName } from "@/server/queries";
@@ -56,7 +56,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
     <>
       <PageHeader
         title={storm ? `Route · ${storm.name}` : `Route · ${prettyDate(day)}`}
-        sub={<span className="tabular-nums">{visits.length} stop{visits.length === 1 ? "" : "s"}{showDone ? "" : " left"}</span>}
+        sub={<span className="tabular-nums">{figure(visits.length)} stop{visits.length === 1 ? "" : "s"}{showDone ? "" : " left"}</span>}
         actions={<div className="no-print flex flex-wrap items-center gap-2">
           {!storm && (
             // One control: step a day either way, or pick one (the page reloads on the day picked).
@@ -140,7 +140,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
         {groups.length ? (
           <div className="space-y-5">
             {groups.map((g) => (
-              <Card key={g.code ?? "none"} title={g.name} actions={<span className="text-xs font-medium tabular-nums text-ink-soft">{g.visits.length} stop{g.visits.length === 1 ? "" : "s"}</span>} className="print:break-inside-avoid">
+              <Card key={g.code ?? "none"} title={g.name} actions={<span className="text-xs font-medium tabular-nums text-ink-soft">{figure(g.visits.length)} stop{g.visits.length === 1 ? "" : "s"}</span>} className="print:break-inside-avoid">
                 <div className="-my-1">
                   <RouteReorder action={routeReorder} hidden={{ back: here }} start={stopNo.get(g.visits[0]?.id) ?? 1}
                     saves={[

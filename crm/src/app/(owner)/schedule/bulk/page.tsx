@@ -30,7 +30,7 @@ export default async function Bulk({ searchParams }: PageProps<"/schedule/bulk">
     <>
       <ScheduleTabs active="/schedule/bulk" sub="For weather days or when someone is out: pick what is on the schedule, then move it or hand it to someone else." />
       <Flash error={sp.error} />
-      {typeof sp.done === "string" && <Notice tone="good">Updated {sp.done} item{sp.done === "1" ? "" : "s"}.</Notice>}
+      {typeof sp.done === "string" && <Notice tone="good">Updated {figure(Number(sp.done))} item{sp.done === "1" ? "" : "s"}.</Notice>}
       <Card className="mb-5">
         <form className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
           <div className="sm:w-40"><Field label="From"><Input type="date" name="from" defaultValue={from} /></Field></div>

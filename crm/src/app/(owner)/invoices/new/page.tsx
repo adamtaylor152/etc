@@ -7,7 +7,7 @@ import { ClientPick } from "@/components/client-pick";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
 import { LineItems } from "@/components/line-items";
-import { Button, Card, Field, Input, inputCls } from "@/components/ui";
+import { Button, Card, Field, Input, figure, inputCls } from "@/components/ui";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
 import { clientName } from "@/server/queries";
@@ -47,7 +47,7 @@ export default async function NewInvoice({ searchParams }: PageProps<"/invoices/
                 <ul className="divide-y divide-line-soft text-sm">
                   {[...byJob.entries()].map(([id, j]) => (
                     <li key={id} className="flex items-baseline justify-between gap-3 py-2.5 first:pt-0">
-                      <span className="min-w-0"><Link href={`/jobs/${id}`} className="font-semibold text-blue hover:text-blue-deep">Job #{j.number} {j.title}</Link><span className="block text-xs tabular-nums text-ink-soft">{j.n} charge{j.n === 1 ? "" : "s"}</span></span>
+                      <span className="min-w-0"><Link href={`/jobs/${id}`} className="font-semibold text-blue hover:text-blue-deep">Job #{j.number} {j.title}</Link><span className="block text-xs tabular-nums text-ink-soft">{figure(j.n)} charge{j.n === 1 ? "" : "s"}</span></span>
                       <Amount cents={j.cents} className="font-medium" />
                     </li>
                   ))}
