@@ -3,7 +3,7 @@ import { requireOwner } from "@/server/auth";
 import { ClientSelect } from "@/components/client-select";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
-import { Button, ButtonLink, Card, Field, Input, inputCls, Textarea } from "@/components/ui";
+import { Button, Card, Field, Input, inputCls, Textarea, FormActions } from "@/components/ui";
 import { toLocalInput } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { clientName } from "@/server/queries";
@@ -37,10 +37,7 @@ export default async function NewCall({ searchParams }: PageProps<"/calls/new">)
             </div>
             <Field label="When"><Input name="startedAt" type="datetime-local" defaultValue={toLocalInput(new Date())} /></Field>
             <Field label="Notes"><Textarea name="notes" rows={4} placeholder="What was it about? Next steps?" /></Field>
-            <div className="flex flex-wrap gap-2 border-t border-line-soft pt-4">
-              <Button>Save call</Button>
-              <ButtonLink href={back}>Cancel</ButtonLink>
-            </div>
+            <FormActions cancel={back}><Button>Save call</Button></FormActions>
           </form>
         </Card>
       </div>

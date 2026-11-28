@@ -5,7 +5,7 @@ import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
 import { ReorderList } from "@/components/reorder-list";
 import { Saved, SwitchRow, primaryWhenOpen, rowToggle } from "@/components/settings/fields";
-import { Badge, Button, Card, Empty, Field, Input, Textarea, inputCls } from "@/components/ui";
+import { Badge, Button, Card, Empty, Field, Input, Textarea, inputCls, FormActions } from "@/components/ui";
 import { FIELD_TYPES, fieldDefs, typeLabel, type FieldDef } from "@/server/custom-fields";
 import { businessId } from "@/server/db";
 import { fieldArchive, fieldCreate, fieldOrder, fieldUpdate } from "./actions";
@@ -100,7 +100,7 @@ export default async function CustomFields({ searchParams }: PageProps<"/setting
             </div>
             <div className="hidden group-has-[option[value=CHOICE]:checked]/new:block"><Field label="Choices" hint={choicesHint}><Textarea name="options" rows={3} placeholder={"Front\nBack\nSide"} /></Field></div>
             <SwitchRow name="showCrew" label="Show to crew" description={crewHint} />
-            <Button>Add field</Button>
+            <FormActions><Button>Add field</Button></FormActions>
           </form>
         </Card>
       </div>

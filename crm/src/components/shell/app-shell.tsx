@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bell, BellOff, ChevronDown, LogOut, Menu, MessageSquare, Plus, X } from "lucide-react";
+import { Bell, BellOff, ChevronDown, LogOut, Menu, MessageSquare, Plus, Settings, X } from "lucide-react";
 import { usePush } from "@/components/sw-register";
 import { CREATE, NAV } from "./nav";
 import { GlobalSearch } from "./global-search";
@@ -102,7 +102,7 @@ function AccountMenu({ email, signOut, pushKey }: { email: string; signOut: (f: 
       {open && (
         <div role="menu" className="absolute right-0 top-full z-40 mt-2 w-60 overflow-hidden rounded-xl border border-line bg-white py-1.5 shadow-lg">
           <p className="truncate px-4 py-2 text-xs text-ink-soft">{email}</p>
-          <Link role="menuitem" href="/settings" onClick={() => setOpen(false)} className="flex items-center px-4 py-2 text-sm font-semibold hover:bg-tint max-sm:min-h-11">Settings</Link>
+          <Link role="menuitem" href="/settings" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-2 text-sm font-semibold hover:bg-tint max-sm:min-h-11"><Settings className="size-4" aria-hidden />Settings</Link>
           {push.state && (
             <button type="button" role="menuitem" onClick={push.toggle} disabled={push.state === "busy" || push.state === "blocked"}
               className="flex w-full items-start gap-2 px-4 py-2 text-left text-sm font-semibold hover:bg-tint disabled:font-medium disabled:text-ink-soft disabled:hover:bg-transparent max-sm:min-h-11">

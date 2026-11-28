@@ -56,13 +56,27 @@ table, .tabular-nums, [data-money], time { font-variant-numeric: tabular-nums; }
 
 ::selection { background: rgba(29, 111, 216, .18); }
 
-/* One focus treatment everywhere: a clear blue ring that never hides behind a neighbour. */
-:where(a, button, input, select, textarea, summary, [tabindex], [role="menuitem"]):focus-visible {
-  outline: 2px solid var(--color-blue);
-  outline-offset: 2px;
-  border-radius: var(--radius-md);
+/*
+  One focus treatment everywhere: a clear ring that never hides behind a neighbour. Blue on light surfaces, sky on the
+  dark frame. It is in the base layer so a utility can change it: `outline-none` is for a control whose wrapper draws the
+  ring instead (a search box, a chip). Nothing else should use it.
+*/
+@layer base {
+  /* (A date or time box also has focus when its picker button does, which :focus-visible alone misses.) */
+  :where(a, button, input, select, textarea, summary, [tabindex], [role="menuitem"]):focus-visible,
+  :where(input:where([type="date"], [type="time"], [type="month"], [type="datetime-local"])):focus {
+    outline: 2px solid var(--focus, var(--color-blue));
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+  :where(input, select, textarea):focus { outline-offset: 0; }
+  /* Lists, menus and strips that scroll or clip cut off what hangs outside them, so a padded row or tab there rings inside. */
+  :where(.overflow-hidden, .overflow-x-auto, .overflow-y-auto) :where(a, button, summary):where([class*="px-"], [class*="pr-"]):not(.bg-blue, .bg-navy, .bg-night):focus-visible { outline-offset: -2px; }
+  /* A chip or button that rings itself when the control inside it has focus: one ring, not two. */
+  :where([class*="has-focus-visible:outline"], [class*="has-[:focus-visible]:outline"]) :where(input, select):focus { outline: none; }
+  :where(.bg-night, .bg-navy, [data-night]):not(a, button, summary) { --focus: var(--color-sky); }
+  :where(.bg-white, .bg-frost):not(a, button, summary, input, select, textarea) { --focus: var(--color-blue); }
 }
-:where(input, select, textarea):focus-visible { outline-offset: 0; }
 
 /* Things you can press answer the press. */
 :where(a, button, summary, [role="menuitem"]) { transition: background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .08s ease; }

@@ -3,7 +3,7 @@
 // used on new + edit recurring job. Posts freq, interval, byDay[], monthMode, monthDay, nth, nthDay, startsOn, endMode, endsOn, count
 // (read by repeatFrom in recurring-actions.ts).
 import { useState } from "react";
-import { Field, Input, inputCls } from "./ui";
+import { chip, Field, Input, inputCls } from "./ui";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const LONG = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -32,7 +32,7 @@ export function RepeatFields({ freq: freq0 = "WEEKLY", interval = 1, byDay = [],
           <legend className={label}>On</legend>
           <div className="flex flex-wrap gap-1.5">
             {DAYS.map((d, i) => (
-              <label key={d} title={LONG[i]} className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-white px-3 text-[13px] font-semibold text-ink-soft hover:border-ink-faint/60 hover:text-navy has-checked:border-blue/30 has-checked:bg-blue/8 has-checked:text-blue-deep has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-blue">
+              <label key={d} title={LONG[i]} className={`${chip} px-3! text-[13px]!`}>
                 <input type="checkbox" name="byDay" value={i} defaultChecked={freq0 !== "MONTHLY" && byDay.includes(i)} className="size-4" />{d}
               </label>
             ))}

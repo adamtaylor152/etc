@@ -9,7 +9,7 @@ export type Service = { id: string; name: string; description?: string | null; u
 type Row = { name: string; desc: string; qty: string; price: string; id?: string; date?: string; note?: string };
 const blank: Row = { name: "", desc: "", qty: "1", price: "" };
 // The quote editor (quote-lines.tsx) is laid out from the same pieces; only what a line can carry differs.
-export const lineSub = "w-full min-h-9 rounded-lg border border-line bg-white px-3 py-1.5 text-base outline-none hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-[13px]";
+export const lineSub = "w-full min-h-9 rounded-lg border border-line bg-white px-3 py-1.5 text-base hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-[13px]";
 export const lineMini = "mb-0.5 block text-xs font-medium text-ink-soft sm:hidden"; // field captions on phones, where the column header row is hidden
 const fmt = (c: number) => (c / 100).toLocaleString("en-CA", { style: "currency", currency: "CAD" });
 // Phones: name and details across the top, then quantity, price, line total and remove on one row. From `sm`: one row per line.

@@ -5,7 +5,7 @@ import { requireOwner } from "@/server/auth";
 import { WindowChips } from "@/components/window-chips";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Button, ButtonLink, Card, Field, Input, Tabs, Textarea, inputCls } from "@/components/ui";
+import { Button, Card, Field, Input, Tabs, Textarea, inputCls, PeopleChips, FormActions } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
 import { businessId, db } from "@/server/db";
@@ -64,12 +64,7 @@ export default async function NewJob({ searchParams }: PageProps<"/jobs/new">) {
       initial={from ? from.lineItems.map((l) => ({ name: l.name, desc: l.description ?? "", qty: String(Number(l.quantity)), price: String(l.unitPriceCents / 100) }))
         : (request?.services ?? []).filter((x) => x !== "Snow shovelling").map((name) => ({ name, price: (() => { const sv = services.find((x) => (x.bookingLabel ?? x.name) === name); return sv?.unitPriceCents != null ? String(sv.unitPriceCents / 100) : ""; })() }))} />
   );
-  const assign = people.length > 0 && (
-    <fieldset>
-      <legend className="text-sm font-semibold">Assign</legend>
-      <div className="flex flex-wrap gap-x-4">{people.map((p) => <label key={p.id} className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" name="userId" value={p.id} defaultChecked={from?.defaultAssigneeIds.includes(p.id)} className="size-5" /><span className="size-2.5 rounded-full" style={{ background: p.color }} aria-hidden />{p.name}</label>)}</div>
-    </fieldset>
-  );
+  const assign = people.length > 0 && <PeopleChips people={people} checked={from?.defaultAssigneeIds} legend="Assign" />;
   const checklistPick = checklists.length > 0 && (
     <Field label="Visit checklist" hint="Automatic = from the services above (if one has a checklist)">
       <select name="checklistTemplateId" className={inputCls} defaultValue={from ? from.checklistTemplateId ?? "none" : ""}><option value="">Automatic</option><option value="none">No checklist</option>{checklists.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
@@ -79,7 +74,7 @@ export default async function NewJob({ searchParams }: PageProps<"/jobs/new">) {
   const part = "space-y-3 border-t border-line-soft pt-5";
   const partTitle = "font-display text-[0.95rem] font-semibold";
   const tabs = [["", "One-off"], ["recurring", "Recurring"], ["plan", "Every snowfall"]].map(([k, label]) => ({ href: `/jobs/new?client=${client.id}${k ? `&kind=${k}` : ""}`, label }));
-  const cancel = <ButtonLink href={`/clients/${client.id}`}>Cancel</ButtonLink>;
+  const cancel = `/clients/${client.id}`;
   return (
     <div className="max-w-2xl">
       <DetailHeader back={request ? { href: `/requests/${request.id}`, label: `Request #${request.number}` } : from ? { href: `/jobs/${from.id}`, label: `Job #${from.number}` } : { href: `/clients/${client.id}`, label: clientName(client) }} title={plan ? "New every-snowfall plan" : recurring ? "New recurring job" : "New job"} sub={<>For <Link className="font-semibold text-blue hover:text-blue-deep" href={`/clients/${client.id}`}>{clientName(client)}</Link> · <Link className="font-semibold text-blue hover:text-blue-deep" href={from ? `/jobs/new?from=${from.id}` : "/jobs/new"}>Change client</Link>{from && <> · same as job #{from.number} ({from.title})</>}</>} />
@@ -97,7 +92,7 @@ export default async function NewJob({ searchParams }: PageProps<"/jobs/new">) {
             </div>
             <DepthTierFields tiers={settings.depthTiers} />
             <PlanBillingFields firstDueOn={todayLocal()} />
-            <div className="flex flex-wrap gap-2 border-t border-line-soft pt-5"><Button>Create plan</Button>{cancel}</div>
+            <FormActions cancel={cancel}><Button>Create plan</Button></FormActions>
           </form>
         </Card>
       ) : recurring ? (
@@ -125,7 +120,7 @@ export default async function NewJob({ searchParams }: PageProps<"/jobs/new">) {
               {checklistPick}
               <RecurringBillingFields {...(from?.kind === "RECURRING" ? { method: from.billingType, when: from.invoiceSchedule, invoiceDay: from.invoiceDay } : {})} />
             </div>
-            <div className="flex flex-wrap gap-2 border-t border-line-soft pt-5"><Button>Create recurring job</Button>{cancel}</div>
+            <FormActions cancel={cancel}><Button>Create recurring job</Button></FormActions>
           </form>
         </Card>
       ) : (
@@ -160,7 +155,7 @@ export default async function NewJob({ searchParams }: PageProps<"/jobs/new">) {
                 <select name="billingType" className={inputCls} defaultValue={from?.kind === "ONE_OFF" ? from.billingType : undefined}><option value="PER_VISIT">Invoice per visit (charges added when each visit is done)</option><option value="FIXED_PRICE">Fixed price for the whole job (invoice when it&apos;s finished)</option></select>
               </Field>
             </div>
-            <div className="flex flex-wrap gap-2 border-t border-line-soft pt-5"><Button>Create job</Button>{cancel}</div>
+            <FormActions cancel={cancel}><Button>Create job</Button></FormActions>
           </form>
         </Card>
       )}

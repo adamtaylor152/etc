@@ -20,14 +20,14 @@ import { assignPeople, calendarMove, taskDone } from "@/app/(owner)/schedule-act
 import { moveStatus } from "./move-status";
 import { clockTime } from "@/server/dates";
 import type { CalItem, Person } from "@/server/schedule";
-import { btn, Card, figure } from "./ui";
+import { btn, Card, figure, PeopleChips } from "./ui";
 
 type Kind = CalItem["kind"];
 const KIND_LABEL: Record<Kind, string> = { visit: "Visits", task: "Tasks", event: "Events", assessment: "Assessments" };
 type Pop = { x: number; y: number } & ({ type: "slot"; date: string; time?: string } | { type: "item"; item: CalItem });
 
 const small = "min-h-9 px-3 text-[13px]";
-const selCls = "min-h-9 max-sm:min-h-11 rounded-lg border border-line bg-white px-2.5 py-1 text-base outline-none hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-[13px]";
+const selCls = "min-h-9 max-sm:min-h-11 rounded-lg border border-line bg-white px-2.5 py-1 text-base hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-[13px]";
 const menuRow = "flex min-h-10 items-center gap-2.5 rounded-lg px-2 font-medium hover:bg-tint";
 const ico = { className: "size-4 shrink-0", strokeWidth: 1.75, "aria-hidden": true } as const;
 /** The icon drawn before an event's title (calendar.css), in the order one state outranks another. */
@@ -239,15 +239,7 @@ export function ScheduleCalendar({ items, unscheduled, team, initialDate }: { it
                 {pop.item.kind !== "assessment" && (
                   <form action={async (f) => { await assignPeople(f); setPop(null); router.refresh(); }} className="mt-3 border-t border-line-soft pt-3">
                     <input type="hidden" name="kind" value={pop.item.kind} /><input type="hidden" name="id" value={pop.item.id} />
-                    <fieldset>
-                      <legend className="mb-1 text-xs font-medium text-ink-soft">Assigned to</legend>
-                      <div className="flex flex-wrap gap-x-4">
-                        {team.map((p) => (
-                          <label key={p.id} className="flex min-h-9 items-center gap-1.5"><input type="checkbox" name="userId" value={p.id} defaultChecked={pop.item.people.some((x) => x.id === p.id)} className="size-4" />
-                            <span className="size-2.5 rounded-full" style={{ background: p.color }} aria-hidden />{p.name}</label>
-                        ))}
-                      </div>
-                    </fieldset>
+                    <PeopleChips people={team} checked={pop.item.people.map((x) => x.id)} legend="Assigned to" />
                     <button className={btn("secondary", `${small} mt-1.5`)}>Save assignment</button>
                   </form>
                 )}

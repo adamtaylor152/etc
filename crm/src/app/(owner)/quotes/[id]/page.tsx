@@ -10,7 +10,7 @@ import { QUOTE } from "@/components/status";
 import { Gallery } from "@/components/gallery";
 import { QuoteLinesEditor } from "@/components/quote-lines";
 import { RecordPanel } from "@/components/record-panel";
-import { Badge, Button, Card, Dl, Field, Input, Notice, Textarea, btn, inputCls } from "@/components/ui";
+import { Badge, Button, Card, Dl, Field, Input, Notice, Textarea, btn, inputCls, FormActions } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
 import { Menu, type MenuItem } from "@/components/menu";
 import { Archive, Copy, Download, Eye } from "lucide-react";
@@ -160,11 +160,11 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
                   </div>
                 </section>
                 <Field label="Message to the client"><Textarea name="message" rows={3} defaultValue={q.message ?? ""} /></Field>
-                <div className="sticky bottom-[4.5rem] z-10 -mx-1 flex flex-wrap justify-end gap-2 rounded-xl border border-line bg-white/95 p-2.5 shadow-lift backdrop-blur sm:bottom-3">
+                <FormActions sticky className="-mx-1">
                   <Button variant="secondary" className="max-sm:px-3">Save draft</Button>
                   {textable && <Button variant="secondary" name="send" value="sms" className="max-sm:flex-1 max-sm:px-3"><span>Save and text<span className="max-sm:hidden"> to {first}</span></span></Button>}
                   <Button name="send" value="1" className="max-sm:flex-1 max-sm:px-3"><span>Save and send<span className="max-sm:hidden"> to {first}</span></span></Button>
-                </div>
+                </FormActions>
               </KeepForm>
             </Card>
           ) : (

@@ -5,7 +5,7 @@ import { Amount } from "@/components/billing/money";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
 import { LineItems } from "@/components/line-items";
-import { Badge, Button, ButtonLink, Card, Field, Input, Textarea, inputCls } from "@/components/ui";
+import { Badge, Button, Card, Field, Input, Textarea, inputCls, FormActions } from "@/components/ui";
 import { TERMS_LABEL, isCreditLine } from "@/server/billing/invoice";
 import { dateOnly } from "@/server/dates";
 import { businessId, db } from "@/server/db";
@@ -54,7 +54,7 @@ export default async function EditInvoice({ params, searchParams }: PageProps<"/
             </Field>
           </div>
           <Field label="Message to the client (optional)" hint="Shown on the invoice email and the invoice page."><Textarea name="message" rows={3} maxLength={2000} defaultValue={inv.message ?? ""} /></Field>
-          <div className="flex flex-wrap items-center gap-2 border-t border-line-soft pt-4"><Button>Save draft</Button><ButtonLink href={here}>Cancel</ButtonLink><span className="text-xs text-ink-soft">Nothing is sent until you send the invoice.</span></div>
+          <FormActions cancel={here} note="Nothing is sent until you send the invoice."><Button>Save draft</Button></FormActions>
         </form>
       </Card>
     </>

@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { ClientPick } from "@/components/client-pick";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
-import { Button, Card, Field, Input, Textarea, inputCls } from "@/components/ui";
+import { Button, Card, Field, Input, Textarea, inputCls, PeopleChips, FormActions } from "@/components/ui";
 import { businessId, db } from "@/server/db";
 import { clientName } from "@/server/queries";
 import { team } from "@/server/schedule";
@@ -26,7 +26,7 @@ export default async function NewRequest({ searchParams }: PageProps<"/requests/
   const tick = "flex min-h-9 items-center gap-2 text-sm";
   return (
     <>
-      <DetailHeader back={{ href: `/clients/${client.id}`, label: clientName(client) }} title="New request" sub={<>For <span className="font-semibold text-navy">{clientName(client)}</span> · <Link href="/requests/new" className="font-semibold text-blue hover:text-blue-deep">Change client</Link></>} />
+      <DetailHeader back={{ href: `/clients/${client.id}`, label: clientName(client) }} title="New request" sub={<>For <Link href={`/clients/${client.id}`} className="font-semibold text-blue hover:text-blue-deep">{clientName(client)}</Link> · <Link href="/requests/new" className="font-semibold text-blue hover:text-blue-deep">Change client</Link></>} />
       <form action={requestCreate} className="max-w-2xl">
         <input type="hidden" name="clientId" value={client.id} />
         <Flash error={s("error") || undefined} />
@@ -48,17 +48,9 @@ export default async function NewRequest({ searchParams }: PageProps<"/requests/
               <Field label="Date"><Input name="assessDate" type="date" defaultValue={s("date")} /></Field>
               <Field label="Time"><Input name="assessTime" type="time" defaultValue="09:00" /></Field>
             </div>
-            {people.length > 0 && (
-              <div>
-                <span className="mb-1 block text-sm font-semibold">Who goes</span>
-                <div className="flex flex-wrap gap-x-5">{people.map((p) => <label key={p.id} className={tick}><input type="checkbox" name="userId" value={p.id} className="size-4 shrink-0" /><span className="size-2.5 rounded-full" style={{ background: p.color }} aria-hidden />{p.name}</label>)}</div>
-              </div>
-            )}
+            {people.length > 0 && <PeopleChips people={people} legend="Who goes" />}
           </fieldset>
-          <div className="flex items-center justify-end gap-4 border-t border-line-soft pt-4">
-            <Link href={`/clients/${client.id}`} className="inline-flex min-h-10 items-center rounded-lg px-1 text-sm font-semibold text-ink-soft hover:text-navy">Cancel</Link>
-            <Button>Save request</Button>
-          </div>
+          <FormActions cancel={`/clients/${client.id}`}><Button>Save request</Button></FormActions>
         </Card>
       </form>
     </>

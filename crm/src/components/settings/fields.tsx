@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 
 /** A number or short select that sits inside a sentence ("Send [3] days after…"). Sized to its content, never stretched. */
-export const inlineCls = "min-h-10 rounded-lg border border-line bg-white px-2.5 text-base tabular-nums outline-none hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 disabled:bg-tint disabled:text-ink-soft sm:text-sm";
+export const inlineCls = "min-h-10 rounded-lg border border-line bg-white px-2.5 text-base tabular-nums hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 disabled:bg-tint disabled:text-ink-soft sm:text-sm";
 export const numCls = `${inlineCls} w-20`;
 
 /**

@@ -1,11 +1,10 @@
 // Add/edit a property: address (Places), label, community, access details, the owner's custom fields.
-import Link from "next/link";
 import { propertySave } from "@/app/(owner)/client-actions";
 import { activeFieldDefs, formFields } from "@/server/custom-fields";
 import { businessId } from "@/server/db";
 import { AddressField } from "./address-field";
 import { CustomFieldInputs } from "./custom-field-inputs";
-import { Button, Card, Field, Input, Notice, Textarea } from "./ui";
+import { Button, Card, Field, Input, Notice, Textarea, FormActions } from "./ui";
 
 const heading = "font-display text-[0.95rem] font-semibold";
 const group = "space-y-3 border-t border-line-soft pt-5";
@@ -56,10 +55,7 @@ export async function PropertyForm({ clientId, p, mapsKey, communities, error }:
             <label className="flex items-start gap-3 py-2.5 text-sm max-sm:min-h-11 max-sm:items-center"><input type="checkbox" name="isDefault" defaultChecked={p?.isDefault} className="mt-0.5 size-4 shrink-0" /><span className="font-medium">Main property for this client</span></label>
           </div>
         </section>
-        <div className="flex items-center justify-end gap-2 border-t border-line-soft pt-4">
-          <Link href={`/clients/${clientId}`} className="mr-auto inline-flex min-h-10 items-center rounded-lg px-1 text-sm font-semibold text-ink-soft hover:text-navy">Cancel</Link>
-          <Button>Save property</Button>
-        </div>
+        <FormActions cancel={`/clients/${clientId}`}><Button>Save property</Button></FormActions>
       </Card>
     </form>
   );

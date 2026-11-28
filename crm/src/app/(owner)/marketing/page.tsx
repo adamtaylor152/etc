@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { Flash } from "@/components/flash";
 import { InlineField, Saved, SwitchRow, inlineCls, numCls } from "@/components/settings/fields";
-import { Badge, Button, ButtonLink, Card, Empty, PageHeader, Stat, btn, figure } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, Empty, PageHeader, Stat, btn, figure, FormActions } from "@/components/ui";
 import { addDays, clockTime, localDayStart, prettyDate, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
@@ -149,7 +149,7 @@ export default async function Marketing({ searchParams }: PageProps<"/marketing"
                 </div>
               </div>
             </div>
-            <div className="mt-5 border-t border-line-soft pt-4"><Button>Save marketing settings</Button></div>
+            <FormActions className="mt-5"><Button>Save marketing settings</Button></FormActions>
           </form>
         </Card>
       </div>

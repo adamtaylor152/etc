@@ -10,7 +10,7 @@ import { Gallery } from "@/components/gallery";
 import { PhotoUploader } from "@/components/photo-uploader";
 import { JobBadge, VisitBadge } from "@/components/status";
 import { RecordPanel } from "@/components/record-panel";
-import { Badge, Button, ButtonLink, Card, Dl, Empty, Field, Input, btn, inputCls } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, Dl, Empty, Field, Input, btn, inputCls, PeopleChips } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Copy, Lock, Pencil, Trash2 } from "lucide-react";
@@ -148,8 +148,8 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                   ].filter(Boolean);
                   return (
                     <li key={v.id} className="py-3 text-sm">
-                      <div className="flex items-start justify-between gap-3">
-                        <Link href={`/visits/${v.id}`} className="group min-w-0 rounded-md max-sm:min-h-11 max-sm:content-center">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <Link href={`/visits/${v.id}`} className="tap group min-w-0 rounded-md">
                           <span className="font-semibold tabular-nums group-hover:text-blue-deep">{v.scheduledDate ? prettyDate(dateOnly(v.scheduledDate)) : "Not scheduled"}</span>
                           {facts.length > 0 && <span className="block text-ink-soft">{facts.join(" · ")}</span>}
                         </Link>
@@ -318,14 +318,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                   <Field label="End time"><Input name="endTime" type="time" defaultValue={!job.anytime && job.defaultStartMinute != null && job.defaultDurationMin ? hm(job.defaultStartMinute + job.defaultDurationMin) : ""} /></Field>
                 </div>
                 <WindowChips windows={(await getSettings(db, bid)).arrivalWindows} />
-                {people.length > 0 && (
-                  <fieldset>
-                    <legend className="text-sm font-semibold">Assign</legend>
-                    <div className="flex flex-wrap items-center gap-x-4">
-                      {people.map((p) => <label key={p.id} className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" name="userId" value={p.id} defaultChecked={job.defaultAssigneeIds.includes(p.id)} className="size-5" /><span className="size-2.5 rounded-full" style={{ background: p.color }} aria-hidden />{p.name}</label>)}
-                    </div>
-                  </fieldset>
-                )}
+                {people.length > 0 && <PeopleChips people={people} checked={job.defaultAssigneeIds} legend="Assign" />}
                 <Button variant="secondary">Update schedule</Button>
                 <p className="text-xs text-ink-soft">Future visits nobody has touched are rebuilt with this time and these people. Done, moved or re-priced visits stay as they are.</p>
               </form>

@@ -43,7 +43,7 @@ export function Inbox({ convos }: { convos: Convo[] }) {
         <label className="relative block">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-faint" aria-hidden />
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search names, numbers, texts" aria-label="Search conversations"
-            className="min-h-11 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-base outline-none hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:min-h-10 sm:text-sm" />
+            className="min-h-11 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-base hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:min-h-10 sm:text-sm" />
         </label>
         <div className="-mx-3 flex gap-1.5 overflow-x-auto px-3" role="group" aria-label="Show">{tab("all", "All")}{tab("unread", `Unread${unreadCount ? ` (${unreadCount})` : ""}`)}{tab("unknown", "Unknown numbers")}</div>
       </div>

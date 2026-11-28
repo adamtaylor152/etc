@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { ClientSelect } from "@/components/client-select";
 import { Flash } from "@/components/flash";
-import { Button, Field, Input } from "@/components/ui";
+import { Button, Field, Input, FormActions } from "@/components/ui";
 import { textStart } from "../../text-actions";
 
 export default async function NewMessage({ searchParams }: PageProps<"/messages/new">) {
@@ -22,7 +22,7 @@ export default async function NewMessage({ searchParams }: PageProps<"/messages/
           <Field label="Client" hint="Search by name, phone or email."><ClientSelect /></Field>
           <p className="flex items-center gap-3 text-xs font-medium text-ink-soft before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or text a number that isn&apos;t a client yet</p>
           <Field label="Phone number"><Input name="number" type="tel" inputMode="tel" placeholder="403-555-0101" className="min-h-11 tabular-nums" /></Field>
-          <Button className="min-h-11">Open conversation</Button>
+          <FormActions cancel="/messages"><Button>Open conversation</Button></FormActions>
         </form>
       </div>
     </section>
