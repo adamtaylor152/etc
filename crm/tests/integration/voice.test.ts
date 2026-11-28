@@ -1,6 +1,7 @@
 // The phone assistant's tools against the real database, and the signed routes. Nothing is sent (no outbox under vitest).
 import { generateKeyPairSync, sign } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { addDays, todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { callStart, tools } from "@/server/ops/voice";
 
@@ -28,7 +29,9 @@ describe("phone assistant tools", () => {
     expect(await tools.my_account(bid, caller, {})).toMatchObject({ name: `Voice ${tag}`, balance: "$0", addresses: [`${tag} Everwillow Park SW`] });
 
     // Booking again for "Everwillow Pk" lands on the saved property (no duplicate), no name or email needed.
-    expect(await tools.book(bid, caller, { ...base, address: `${tag} everwillow pk` })).toMatchObject({ ok: true, where: `${tag} Everwillow Park SW` });
+    const day = addDays(todayLocal(), 2);
+    expect(await tools.book(bid, caller, { ...base, address: `${tag} everwillow pk`, date: day })).toMatchObject({ ok: true, where: `${tag} Everwillow Park SW`, when: day });
+    expect(await db.visit.count({ where: { job: { clientId: client.id }, scheduledDate: toDbDate(day) } })).toBe(1); // the day they asked for
     expect(await db.property.count({ where: { clientId: client.id } })).toBe(1);
     expect((await tools.my_account(bid, caller, {})).visits).toHaveLength(2);
 

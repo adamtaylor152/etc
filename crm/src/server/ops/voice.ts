@@ -76,6 +76,11 @@ export function snowOutlook(days: { day: string; cm: number }[], today: string):
   return { first: first.day, big: week.find((d) => d.day > first.day && d.cm >= BIG_CM)?.day ?? null };
 }
 
+/** The first big-storm day this week after `after` (a booked one-time visit's day), or null. Pure, unit-tested. */
+export function bigStormAfter(days: { day: string; cm: number }[], today: string, after: string) {
+  return days.find((d) => d.day > after && d.day >= today && d.day <= addDays(today, SNOW_DAYS - 1) && d.cm >= BIG_CM) ?? null;
+}
+
 /** "today", "tomorrow", "on Saturday": a day in the coming week, said out loud. Pure. */
 const spokenDay = (date: string, today: string) =>
   date === today ? "today" : date === addDays(today, 1) ? "tomorrow" : `on ${new Date(`${date}T12:00:00Z`).toLocaleDateString("en-CA", { weekday: "long", timeZone: "UTC" })}`;
@@ -185,7 +190,7 @@ export const tools: Record<string, Tool> = {
       b = validate({
         name: str(a.name, 100) || (known ? clientName(known) : ""), email: known?.email || str(a.email, 200), phone: caller, address: saved?.formatted ?? said, access: str(a.access),
         notes: `${str(a.notes, 1800)}\n(Booked by phone with the assistant.)`.trim(), plan: str(a.plan, 40), payment: str(a.payment, 20),
-        size: str(a.size, 20), services: Array.isArray(a.services) ? a.services.map((s) => str(s, 80)) : [], icemelt: a.icemelt === true,
+        date: str(a.date, 10), size: str(a.size, 20), services: Array.isArray(a.services) ? a.services.map((s) => str(s, 80)) : [], icemelt: a.icemelt === true,
       }, todayLocal(), bookingLabels(services));
     } catch (e) {
       if (e instanceof BookingError) return { error: `${e.message}. Allowed services: ${bookingLabels(services).join(", ")}. Payment: Cash or e-Transfer. Plan (snow): One-time visit or Every snowfall. Size (snow): Standard, Large or Oversized.` };
@@ -193,7 +198,7 @@ export const tools: Record<string, Tool> = {
     }
     const res = await placeBooking(b, slot, { businessId: bid, source: "PHONE", clientId: known?.id, propertyId: saved?.id, raw: { ...a, via: "phone assistant", caller } });
     if (!res) return { error: "That time just filled up. Call open_times and offer another." };
-    return { ok: true, booking_number: res.number, estimate: b.estimate, where: street(b.address), when: res.slot ? `On-site look ${slotText(res.slot)}` : whenText(b), confirmation: `Emailed to ${b.email}.` };
+    return { ok: true, booking_number: res.number, estimate: b.estimate, where: street(b.address), when: res.slot ? `On-site look ${slotText(res.slot)}` : whenText(b), confirmation: `Emailed to ${b.email}.`, ...(await stormOffer(b)) };
   },
 
   /** Their upcoming visits (with when we'll arrive) and what they owe. */
@@ -255,6 +260,18 @@ export const tools: Record<string, Tool> = {
     return { ok: true, say: "Someone from etc. will call them back, usually the same day." };
   },
 };
+
+/** A one-time shovel booked ahead of a big storm this week: suggest booking that day too (a second call to book). */
+async function stormOffer(b: { services: string[]; plan: string; date: string }) {
+  if (!b.services.includes("Snow shovelling") || b.plan !== "One-time visit") return {};
+  const periods = await quickForecast(2000);
+  if (!periods) return {};
+  const today = todayLocal(), days = snowByDay(periods);
+  const after = b.date || snowOutlook(days, today)?.first || today; // no date = the next snowfall
+  const storm = bigStormAfter(days, today, after);
+  if (!storm) return {};
+  return { offer: `A big storm (about ${Math.round(storm.cm)} cm) looks likely ${spokenDay(storm.day, today)}. Offer to book a second one-time visit for that day too. If they say yes, call book again with the same details and date ${storm.day}.` };
+}
 
 /** One of the caller's own scheduled visits that they may move by phone. */
 async function movable(bid: string, caller: string, a: Args) {

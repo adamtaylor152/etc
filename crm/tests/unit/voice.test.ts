@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterDial, callStatus, greeting, ringFirst, snowOutlook, sameAddress } from "@/server/ops/voice";
+import { afterDial, bigStormAfter, callStatus, greeting, ringFirst, snowOutlook, sameAddress } from "@/server/ops/voice";
 
 describe("phone assistant call flow", () => {
   it("rings the cell first, or goes straight to the assistant without one", () => {
@@ -40,5 +40,11 @@ describe("phone assistant call flow", () => {
     const line = greeting({ firstName: "AJ", snow: { first: "2026-11-29", big: "2026-12-04" }, today: "2026-11-28", city: "Calgary" });
     expect(line).toContain("there's snow in the forecast for Calgary tomorrow, and it looks like a big storm on Friday. We're");
     expect(greeting({ firstName: "AJ", snow: { first: "2026-12-01", big: null }, today: "2026-11-28", city: "Calgary" })).toContain("for Calgary on Tuesday. We're");
+  });
+  it("finds a big storm after the booked day, this week only", () => {
+    const days = [{ day: "2026-11-29", cm: 2 }, { day: "2026-12-01", cm: 14 }, { day: "2026-12-03", cm: 25 }, { day: "2026-12-06", cm: 40 }];
+    expect(bigStormAfter(days, "2026-11-28", "2026-11-29")).toEqual({ day: "2026-12-01", cm: 14 });
+    expect(bigStormAfter(days, "2026-11-28", "2026-12-01")?.day).toBe("2026-12-03"); // booked on the storm: offer the next one
+    expect(bigStormAfter(days, "2026-11-28", "2026-12-03")).toBeNull(); // Dec 6 is past the week
   });
 });
