@@ -64,8 +64,17 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
       const lines = (await rebuildCharges(tx, visitId)) ?? [];
       // Billed per visit (one-off jobs): invoice it now so the "all done" email can carry a pay link.
       if (lines.length && v.job.invoiceSchedule === "AFTER_EACH_VISIT") {
-        const inv = await invoiceUnbilled(user, { clientId: v.job.clientId, visitId }, tx);
-        if ((await getSettings(tx, user.businessId)).autoSendVisitInvoices) await issueInvoice(tx, inv.id); // same rules as Send: settles a zero balance, stamps auto-pay
+        // A savepoint: if a deposit or credit is taken by a payment at this very moment, the invoice waits for the billing
+        // run (the charges stay unbilled) and the crew's Done still goes through.
+        await tx.$executeRawUnsafe("SAVEPOINT visit_invoice");
+        try {
+          const inv = await invoiceUnbilled(user, { clientId: v.job.clientId, visitId }, tx);
+          if ((await getSettings(tx, user.businessId)).autoSendVisitInvoices) await issueInvoice(tx, inv.id); // same rules as Send: settles a zero balance, stamps auto-pay
+          await tx.$executeRawUnsafe("RELEASE SAVEPOINT visit_invoice");
+        } catch (e) {
+          if (!(e instanceof TransitionError)) throw e;
+          await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT visit_invoice");
+        }
       }
       // "All done" email with before/after photos. Waits 5 minutes so photos taken right after tapping Done make it in;
       // the dedupe key means reopening and completing again never sends it twice.

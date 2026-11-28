@@ -80,7 +80,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
   const more: MenuItem[] = [
     ...(inv.status === "DRAFT" ? [{ label: "Mark sent (no email)", action: invoiceMarkSent, fields, icon: <Send className="size-4 text-ink-soft" aria-hidden /> }] : []),
     { label: "View as the client", action: viewAsClient, fields, icon: <Eye className="size-4 text-ink-soft" aria-hidden /> },
-    ...(inv.status === "AWAITING_PAYMENT" ? [{ divider: true as const }, { label: "Write off", action: invoiceBadDebt, fields: { ...fields, bad: "1" }, icon: <CircleSlash className="size-4 text-ink-soft" aria-hidden />, confirm: "Write this invoice off as bad debt? You can undo it later." }] : []),
+    ...(inv.status === "AWAITING_PAYMENT" && inv.kind !== "DEPOSIT" ? [{ divider: true as const }, { label: "Write off", action: invoiceBadDebt, fields: { ...fields, bad: "1" }, icon: <CircleSlash className="size-4 text-ink-soft" aria-hidden />, confirm: "Write this invoice off as bad debt? You can undo it later." }] : []),
     ...(inv.status === "BAD_DEBT" ? [{ divider: true as const }, { label: "Undo write-off", action: invoiceBadDebt, fields: { ...fields, bad: "0" }, icon: <Undo2 className="size-4 text-ink-soft" aria-hidden /> }] : []),
     ...(open && !holdsMoney ? [...(inv.status === "DRAFT" ? [{ divider: true as const }] : []), { label: "Void invoice", action: invoiceVoid, fields, icon: <Ban className="size-4" aria-hidden />, danger: true, confirm: "Void this invoice? Its charges go back to unbilled." }] : []),
   ];

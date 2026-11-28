@@ -45,6 +45,24 @@ async function depositPlan(tx: Tx, jobIds: string[], lines: { jobId?: string | n
 }
 
 const taken = () => new TransitionError("A deposit or credit was just used on another invoice. Refresh and try again.");
+
+/** The client's open account credits (referral rewards, overpayments, goodwill, a deposit's rest) that come off `owing`, oldest first. */
+async function pickCredits(tx: Tx, clientId: string, owing: number) {
+  const open = await tx.clientCredit.findMany({ where: { clientId, appliedToInvoiceId: null }, orderBy: { createdAt: "asc" } });
+  const use = depositCredit(owing, open.map((c) => ({ id: c.id, paidCents: c.amountCents })));
+  return { open, use, cents: use.reduce((n, c) => n + c.cents, 0), lines: use.map((c) => ({ name: open.find((x) => x.id === c.id)!.reason, quantity: 1, unitPriceCents: -c.cents, totalCents: -c.cents })) };
+}
+
+/** Mark the picked credits used on `invoiceId` (splitting one that is only partly used), and reward their referrals. */
+async function claimCredits(tx: Tx, businessId: string, clientId: string, picked: Awaited<ReturnType<typeof pickCredits>>, invoiceId: string) {
+  for (const c of picked.use) {
+    const row = picked.open.find((x) => x.id === c.id)!;
+    if ((await tx.clientCredit.updateMany({ where: { id: row.id, appliedToInvoiceId: null }, data: { appliedToInvoiceId: invoiceId, amountCents: c.cents } })).count !== 1) throw taken();
+    if (c.cents < row.amountCents) await tx.clientCredit.create({ data: { businessId, clientId, amountCents: row.amountCents - c.cents, reason: row.reason, paymentId: row.paymentId } });
+  }
+  const refIds = picked.open.filter((c) => picked.use.some((u) => u.id === c.id) && c.referralId).map((c) => c.referralId!);
+  if (refIds.length) await tx.referral.updateMany({ where: { id: { in: refIds }, status: "QUALIFIED" }, data: { status: "REWARDED" } });
+}
 /**
  * Writes what depositPlan decided for invoice `inv`, with `credits` the part of each deposit its "Less deposit" line
  * takes. Each is claimed only if still unused and unchanged (two invoices, or a payment, at once can't both count it),
@@ -94,14 +112,9 @@ async function createDraft(tx: Tx, user: Actor, input: {
   const credits = depositCredit(owing, deposits.map((d) => ({ id: d.id, paidCents: d.amountPaidCents })));
   owing -= credits.reduce((n, c) => n + c.cents, 0);
   // Account credits (referral rewards, overpayments, goodwill) come off next.
-  const openCredits = await tx.clientCredit.findMany({ where: { clientId: input.clientId, appliedToInvoiceId: null }, orderBy: { createdAt: "asc" } });
-  const creditUse = depositCredit(owing, openCredits.map((c) => ({ id: c.id, paidCents: c.amountCents })));
-  const creditCents = [...credits, ...creditUse].reduce((n, c) => n + c.cents, 0);
-  input = { ...input, lines: [
-    ...input.lines,
-    ...credits.map((c) => lessDeposit(deposits.find((d) => d.id === c.id)!, c.cents)),
-    ...creditUse.map((c) => ({ name: openCredits.find((x) => x.id === c.id)!.reason, quantity: 1, unitPriceCents: -c.cents, totalCents: -c.cents })),
-  ] };
+  const picked = await pickCredits(tx, input.clientId, owing);
+  const creditCents = credits.reduce((n, c) => n + c.cents, 0) + picked.cents;
+  input = { ...input, lines: [...input.lines, ...credits.map((c) => lessDeposit(deposits.find((d) => d.id === c.id)!, c.cents)), ...picked.lines] };
   const number = await nextNumber(tx, user.businessId, "INVOICE");
   const totals = invoiceTotalsWithCredits(work, creditCents, discountCents, biz, input.priorNetCents);
   const inv = await tx.invoice.create({
@@ -121,15 +134,7 @@ async function createDraft(tx: Tx, user: Actor, input: {
     }
   }
   await claimDeposits(tx, plan, credits, inv);
-  for (const c of creditUse) {
-    const row = openCredits.find((x) => x.id === c.id)!;
-    if ((await tx.clientCredit.updateMany({ where: { id: row.id, appliedToInvoiceId: null }, data: { appliedToInvoiceId: inv.id, amountCents: c.cents } })).count !== 1) throw taken();
-    if (c.cents < row.amountCents) await tx.clientCredit.create({ data: { businessId: user.businessId, clientId: input.clientId, amountCents: row.amountCents - c.cents, reason: row.reason, paymentId: row.paymentId } });
-  }
-  if (creditUse.length) {
-    const refIds = openCredits.filter((c) => creditUse.some((u) => u.id === c.id) && c.referralId).map((c) => c.referralId!);
-    if (refIds.length) await tx.referral.updateMany({ where: { id: { in: refIds }, status: "QUALIFIED" }, data: { status: "REWARDED" } });
-  }
+  await claimCredits(tx, user.businessId, input.clientId, picked, inv.id);
   await logActivity(tx, { businessId: user.businessId, type: "invoice.created", entityType: "Invoice", entityId: inv.id, actorType: user.id ? "USER" : "SYSTEM", actorUserId: user.id ?? undefined, clientId: input.clientId, jobId: input.jobId ?? undefined });
   return inv;
 }
@@ -508,8 +513,12 @@ export async function updateDraftInvoice(user: Actor & { id: string }, invoiceId
     const jobIds = [...new Set([inv.jobId, ...lines.map(jobOf)].filter((x): x is string => !!x))];
     const plan = await depositPlan(tx, jobIds, lines.map((l) => ({ jobId: jobOf(l), totalCents: l.totalCents })), inv.id);
     const held = -credits.reduce((n, c) => n + c.totalCents, 0);
-    const fresh = depositCredit(Math.max(0, invoiceTotals(lines.map((l) => l.totalCents), input.discountCents, biz).totalCents - held), plan.deposits.map((d) => ({ id: d.id, paidCents: d.amountPaidCents })));
-    const creditCents = held + fresh.reduce((n, c) => n + c.cents, 0);
+    const before = Math.max(0, invoiceTotals(lines.map((l) => l.totalCents), input.discountCents, biz).totalCents - held);
+    const fresh = depositCredit(before, plan.deposits.map((d) => ({ id: d.id, paidCents: d.amountPaidCents })));
+    const freshCents = fresh.reduce((n, c) => n + c.cents, 0);
+    // Then the client's open account credit, as for a new invoice: an edit up must not ask for money they already have here.
+    const picked = await pickCredits(tx, inv.clientId, before - freshCents);
+    const creditCents = held + freshCents + picked.cents;
     const problem = draftEditProblem(lines.map((l) => l.totalCents), creditCents, input.discountCents, inv.amountPaidCents, biz);
     if (problem) throw new TransitionError(problem);
     const totals = invoiceTotalsWithCredits(lines.map((l) => l.totalCents), creditCents, input.discountCents, biz);
@@ -529,7 +538,9 @@ export async function updateDraftInvoice(user: Actor & { id: string }, invoiceId
     }
     for (const [i, c] of credits.entries()) await tx.invoiceLineItem.update({ where: { id: c.id }, data: { sortOrder: lines.length + i } });
     for (const [i, c] of fresh.entries()) await tx.invoiceLineItem.create({ data: { ...lessDeposit(plan.deposits.find((d) => d.id === c.id)!, c.cents), invoiceId: inv.id, sortOrder: lines.length + credits.length + i } });
+    for (const [i, l] of picked.lines.entries()) await tx.invoiceLineItem.create({ data: { ...l, invoiceId: inv.id, sortOrder: lines.length + credits.length + fresh.length + i } });
     await claimDeposits(tx, plan, fresh, inv);
+    await claimCredits(tx, user.businessId, inv.clientId, picked, inv.id);
     if (inv.amountPaidCents) await recompute(tx, inv.id); // a part-paid draft whose new total is covered becomes paid
     await logActivity(tx, { businessId: user.businessId, type: "invoice.edited", entityType: "Invoice", entityId: inv.id, actorType: "USER", actorUserId: user.id, clientId: inv.clientId, jobId: inv.jobId ?? undefined });
   });
@@ -537,6 +548,7 @@ export async function updateDraftInvoice(user: Actor & { id: string }, invoiceId
 
 export async function setBadDebt(user: Actor, invoiceId: string, bad: boolean) {
   const inv = await db.invoice.findFirstOrThrow({ where: { id: invoiceId, businessId: user.businessId } });
+  if (bad && inv.kind === "DEPOSIT") throw new TransitionError("A deposit can't be written off. It closes when the job is invoiced, or void it if the work isn't going ahead.");
   if (bad && inv.status !== "AWAITING_PAYMENT") throw new TransitionError("Only unpaid invoices can be written off");
   if (!bad && inv.status !== "BAD_DEBT") return;
   await db.$transaction(async (tx) => {
