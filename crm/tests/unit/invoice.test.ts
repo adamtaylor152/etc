@@ -24,7 +24,10 @@ describe("payments -> status", () => {
     ["DRAFT", 3500, 0, "DRAFT"],
     ["PAID", 3500, 0, "AWAITING_PAYMENT"], // payment removed
     ["VOID", 3500, 3500, "VOID"],
-    ["BAD_DEBT", 3500, 3500, "BAD_DEBT"],
+    ["BAD_DEBT", 3500, 3500, "PAID"], // written off, then paid after all
+    ["BAD_DEBT", 3500, 1000, "BAD_DEBT"],
+    ["AWAITING_PAYMENT", 0, 0, "PAID"], // total brought down to what was paid
+    ["DRAFT", 0, 0, "DRAFT"],
   ] as const)("%s total %i paid %i -> %s", (s, t, p, want) => expect(statusAfterPayments(s, t, p)).toBe(want));
 });
 

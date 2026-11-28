@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireOwner } from "@/server/auth";
 import { propertyData, PropertyInput, saveClient } from "@/server/clients";
+import { cleanFieldValues, fieldDefs, fieldInputs } from "@/server/custom-fields";
 import { fromLocalInput } from "@/server/dates";
 import { db } from "@/server/db";
 import { logCall } from "@/server/ops/calls";
@@ -92,14 +93,15 @@ export async function propertySave(f: FormData) {
       gateCode: str(f, "gateCode") || null, petNotes: str(f, "petNotes") || null, hazards: str(f, "hazards") || null,
       steps: num("steps"), sidewalkM: num("sidewalkM"), lawnSqM: num("lawnSqM"),
     });
-    const data = { ...(await propertyData(user.businessId, clientId, input)), routePriority: f.get("routePriority") === "on" };
+    const p = id ? await db.property.findFirstOrThrow({ where: { id, businessId: user.businessId } }) : null;
+    const customFields = cleanFieldValues(await fieldDefs(user.businessId, "PROPERTY"), fieldInputs(f), p?.customFields);
+    const data = { ...(await propertyData(user.businessId, clientId, input)), routePriority: f.get("routePriority") === "on", customFields };
     const makeDefault = f.get("isDefault") === "on";
     if (makeDefault) await db.property.updateMany({ where: { clientId }, data: { isDefault: false } });
-    if (id) {
-      const p = await db.property.findFirstOrThrow({ where: { id, businessId: user.businessId } });
+    if (p) {
       // Keep the map pin if the address text didn't change and no new pin came in.
       const keepPin = input.lat == null && p.formatted === input.formatted;
-      await db.property.update({ where: { id }, data: { ...data, ...(keepPin ? { lat: p.lat, lng: p.lng, placeId: p.placeId, geocodeSource: p.geocodeSource, communityCode: input.communityCode || p.communityCode } : {}), ...(makeDefault ? { isDefault: true } : {}) } });
+      await db.property.update({ where: { id: p.id }, data: { ...data, ...(keepPin ? { lat: p.lat, lng: p.lng, placeId: p.placeId, geocodeSource: p.geocodeSource, communityCode: input.communityCode || p.communityCode } : {}), ...(makeDefault ? { isDefault: true } : {}) } });
     } else {
       const first = (await db.property.count({ where: { clientId, archivedAt: null } })) === 0;
       await db.property.create({ data: { ...data, isDefault: makeDefault || first } });

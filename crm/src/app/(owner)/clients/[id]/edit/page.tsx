@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ClientForm, type ClientFormValues } from "@/components/client-form";
 import { DetailHeader } from "@/components/detail-header";
 import { communityOptions, LEAD_SOURCES, mapsKey, PHONE_LABELS, TITLES } from "@/server/clients";
+import { activeFieldDefs, formFields } from "@/server/custom-fields";
 import { businessId, db } from "@/server/db";
 import { clientName } from "@/server/queries";
 import { clientSave } from "../../../client-actions";
@@ -28,7 +29,8 @@ export default async function EditClient({ params, searchParams }: PageProps<"/c
     <>
       <DetailHeader back={{ href: `/clients/${id}`, label: clientName(c) }} title={`Edit ${clientName(c)}`} />
       <ClientForm action={clientSave} id={id} initial={initial} isNew={false} mapsKey={mapsKey()} communities={await communityOptions(bid)}
-        leadSources={LEAD_SOURCES} phoneLabels={PHONE_LABELS} titles={TITLES} error={typeof sp.error === "string" ? sp.error : undefined} />
+        leadSources={LEAD_SOURCES} phoneLabels={PHONE_LABELS} titles={TITLES} error={typeof sp.error === "string" ? sp.error : undefined}
+        fields={formFields(await activeFieldDefs(bid, "CLIENT"), c.customFields)} />
     </>
   );
 }

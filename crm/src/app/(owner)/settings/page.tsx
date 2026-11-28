@@ -3,7 +3,7 @@
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ChevronDown, ChevronRight, ListChecks, Megaphone, MessageSquareText, Route, Tags, Users } from "lucide-react";
+import { ChevronDown, ChevronRight, ListChecks, Megaphone, MessageSquareText, Route, SlidersHorizontal, Tags, Users } from "lucide-react";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Flash } from "@/components/flash";
 import { InlineField, Saved, SwitchRow, inlineCls, inlineRow, numCls } from "@/components/settings/fields";
@@ -34,6 +34,7 @@ const PAGES = [
   { href: "/settings/price-book", label: "Price book", text: "Services and prices for quotes, jobs, invoices and online booking.", icon: Tags },
   { href: "/settings/team", label: "Team", text: "Who can sign in, their working hours, time off and route start.", icon: Users },
   { href: "/settings/checklists", label: "Checklists", text: "What the crew ticks off on a visit before it can be marked done.", icon: ListChecks },
+  { href: "/settings/fields", label: "Custom fields", text: "Your own details on clients and properties: text, numbers, yes or no, or a choice.", icon: SlidersHorizontal },
   { href: "/settings/route", label: "Route", text: "The order routes visit communities in, and minutes per stop.", icon: Route },
   { href: "/settings/messages", label: "Messages & branding", text: "Your wording for client emails and texts, logo, colour and quick replies.", icon: MessageSquareText },
   { href: "/marketing", label: "Reviews & referrals", text: "Review request timing, referral credits, missed calls and skipped-visit notices.", icon: Megaphone },

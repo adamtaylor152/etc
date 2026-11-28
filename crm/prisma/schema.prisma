@@ -281,8 +281,25 @@ model User {
   visitAssignments VisitAssignee[]
   taskAssignments  TaskAssignee[]
   timeEntries      TimeEntry[]
+  pushSubscriptions PushSubscription[]
 
   @@unique([businessId, email])
+}
+
+// A browser that turned on notifications (src/server/push.ts). One row per device: a shared phone moves to whoever
+// turns them on there next. Removed when the push service says the device is gone.
+model PushSubscription {
+  id         String   @id @default(cuid())
+  businessId String
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint   String   @unique
+  p256dh     String
+  auth       String
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
 }
 
 model Session {
@@ -354,6 +371,7 @@ model Client {
   smsOptOutAt      DateTime? // client texted STOP: no texts at all until they text START
   emailBouncedAt   DateTime?
   doNotService     Boolean        @default(false) // flagged: shows a warning wherever work is booked for them
+  customFields     Json           @default("{}") // {customFieldId: value}, see CustomField
   // Card on file: Stripe ids and display data only, never a card number.
   stripeCustomerId     String?
   cardPaymentMethodId  String?
@@ -414,6 +432,7 @@ model Property {
   extraWalk     Boolean       @default(false) // corner lot / long public sidewalk
   sizeCheckedAt DateTime? // null = nobody has looked at the satellite view yet
   isDefault     Boolean       @default(false)
+  customFields  Json          @default("{}") // {customFieldId: value}, see CustomField
   archivedAt    DateTime?
   createdAt     DateTime      @default(now())
 
@@ -1261,6 +1280,34 @@ model Expense {
 
   @@index([businessId, date])
   @@index([jobId])
+}
+
+enum CustomFieldTarget {
+  CLIENT
+  PROPERTY
+}
+
+enum CustomFieldType {
+  TEXT
+  NUMBER
+  YESNO
+  CHOICE
+}
+
+/** An owner-defined field on clients or properties. Values live as JSON on the row (Client/Property.customFields). */
+model CustomField {
+  id         String            @id @default(cuid())
+  businessId String
+  appliesTo  CustomFieldTarget
+  name       String
+  type       CustomFieldType
+  options    String[] // CHOICE only
+  showCrew   Boolean           @default(false) // shown on the crew's stop; never prices
+  sortOrder  Int               @default(0)
+  archivedAt DateTime? // hidden everywhere; values stay on the rows
+  createdAt  DateTime          @default(now())
+
+  @@index([businessId, appliesTo])
 }
 
 /** A reusable checklist. items: [{id, label, type: CHECKBOX|YESNO|TEXT|NUMBER|PHOTO, required, showClient}]. */

@@ -9,6 +9,9 @@ import { env } from "../env";
 import { clientName } from "../queries";
 import { logActivity, nextNumber } from "../records";
 import { smsEnabled } from "../sms";
+import { lineTotal } from "../money";
+import { depositSettingProblem } from "../billing/invoice";
+import type { Prisma, QuoteStatus } from "@/generated/prisma/client";
 import { assertApprovable, assertQuoteTransition, optionLines, quoteDiscountCents, quoteEditable, quoteOptions, quoteTotal, quoteTotals, valuedOption, type QuoteDiscount, type QuoteLine, type QuoteOption } from "../status/quote";
 import { TransitionError } from "../status/visit";
 
@@ -33,7 +36,7 @@ async function money(tx: Tx, businessId: string, all: QuoteLine[], d: QuoteDisco
 
 const lineRows = (lines: QuoteLineInput[]) => lines.map((l, i) => ({
   name: l.name, description: l.description || null, quantity: l.quantity, unitPriceCents: l.unitPriceCents,
-  totalCents: Math.round(l.quantity * l.unitPriceCents), isOptional: l.isOptional, isSelected: l.isOptional ? l.isSelected : true, sortOrder: i,
+  totalCents: lineTotal(l.quantity, l.unitPriceCents), isOptional: l.isOptional, isSelected: l.isOptional ? l.isSelected : true, sortOrder: i,
   optionKey: l.optionKey ?? null, photoId: l.photoId ?? null,
 }));
 
@@ -77,6 +80,8 @@ export async function updateQuote(user: Actor, quoteId: string, input: { title: 
   await db.$transaction(async (tx) => {
     const q = await tx.quote.findFirstOrThrow({ where: { id: quoteId, businessId: user.businessId } });
     if (!quoteEditable(q.status)) throw new TransitionError("Only draft quotes (or ones the client asked to change) can be edited");
+    const depositProblem = input.deposit && depositSettingProblem(input.deposit.type, input.deposit.value);
+    if (depositProblem) throw new TransitionError(depositProblem); // 12.5% would otherwise be saved, and charged, as 13%
     const set = optionSet(input.options, input.lines);
     // Line photos: only this quote's own pictures; one taken off its line is removed (soft delete, like every photo).
     const had = (await tx.quoteLineItem.findMany({ where: { quoteId, photoId: { not: null } }, select: { photoId: true } })).map((l) => l.photoId!);
@@ -126,6 +131,12 @@ async function notifyOwners(tx: Tx, businessId: string, title: string, body: str
   }
 }
 
+/** Mark approved only if the quote is still in the status it was read in; a second approval racing the first is refused. */
+async function approveOnce(tx: Tx, q: { id: string; status: QuoteStatus }, data: Prisma.QuoteUpdateManyMutationInput) {
+  const res = await tx.quote.updateMany({ where: { id: q.id, status: q.status }, data: { ...data, status: "APPROVED" } });
+  if (res.count !== 1) throw new TransitionError("This quote was just approved");
+}
+
 /** Client approves on /q/[token]. `selected` = optional line ids they ticked; `option` = the one option they chose, when the quote offers options. */
 export async function approveQuote(quoteId: string, input: { name: string; selected: string[]; option?: string; ip: string | null }) {
   await db.$transaction(async (tx) => {
@@ -138,7 +149,8 @@ export async function approveQuote(quoteId: string, input: { name: string; selec
       await tx.quoteLineItem.update({ where: { id: l.id }, data: { isSelected: input.selected.includes(l.id) } });
     }
     const lines = q.lineItems.map((l) => ({ ...l, isSelected: !l.isOptional || input.selected.includes(l.id) }));
-    await tx.quote.update({ where: { id: quoteId }, data: { status: "APPROVED", approvedAt: new Date(), approvedByName: input.name, approvedIp: input.ip, chosenOption: option?.key ?? null, ...(await money(tx, q.businessId, lines, q, option?.key)) } }); // a percent discount follows the option and what they ticked
+    // Only if it is still waiting (approveOnce): a double-click or two tabs approve it once and make one deposit invoice.
+    await approveOnce(tx, q, { approvedAt: new Date(), approvedByName: input.name, approvedIp: input.ip, chosenOption: option?.key ?? null, ...(await money(tx, q.businessId, lines, q, option?.key)) }); // a percent discount follows the option and what they ticked
     await logActivity(tx, { businessId: q.businessId, type: "quote.approved", entityType: "Quote", entityId: quoteId, actorType: "CLIENT", actorClientId: q.clientId, clientId: q.clientId, data: { name: input.name, ...(option ? { option: option.name } : {}) } });
     await createDepositInvoice(tx, quoteId);
     await notifyOwners(tx, q.businessId, `Quote #${q.number} approved`, `${input.name} approved "${q.title}"${option ? ` and chose "${option.name}"` : ""}. Convert it to a job and book a date.`, `/quotes/${quoteId}`, `quote:${quoteId}:approved`);
@@ -194,7 +206,7 @@ export async function markQuoteApproved(user: Actor, quoteId: string, optionKey?
     const options = quoteOptions(q.options);
     const option = options.find((o) => o.key === optionKey);
     if (options.length && !option) throw new TransitionError("Pick which option the client chose");
-    await tx.quote.update({ where: { id: quoteId }, data: { status: "APPROVED", approvedAt: new Date(), approvedByName: "Approved by phone/in person", ...(option ? { chosenOption: option.key, ...(await money(tx, user.businessId, q.lineItems, q, option.key)) } : {}) } });
+    await approveOnce(tx, q, { approvedAt: new Date(), approvedByName: "Approved by phone/in person", ...(option ? { chosenOption: option.key, ...(await money(tx, user.businessId, q.lineItems, q, option.key)) } : {}) });
     await createDepositInvoice(tx, quoteId);
     await logActivity(tx, { businessId: user.businessId, type: "quote.approved", entityType: "Quote", entityId: quoteId, actorType: "USER", actorUserId: user.id, clientId: q.clientId, ...(option ? { data: { option: option.name } } : {}) });
   });

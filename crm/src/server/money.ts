@@ -20,7 +20,10 @@ export function money(cents: number): string {
   return `${cents < 0 ? "-" : ""}$${p.dollars}${p.whole ? "" : "." + p.rest}`;
 }
 
-/** quantity (may be fractional, e.g. 1.5 hours) x unit price, rounded half-up to the cent. */
+/** A quantity as it is stored (2 decimals), so a line's total is worked out from the quantity the client sees. */
+export const qty = (quantity: number) => Math.round(Number(`${quantity.toFixed(6)}e2`)) / 100; // decimal shift, so 1.005 -> 1.01 as Postgres rounds it
+
+/** quantity (may be fractional, e.g. 1.5 hours; taken at its stored 2 decimals) x unit price, rounded half-up to the cent. */
 export function lineTotal(quantity: number, unitPriceCents: number): number {
-  return Math.round(quantity * unitPriceCents);
+  return Math.round(qty(quantity) * unitPriceCents);
 }

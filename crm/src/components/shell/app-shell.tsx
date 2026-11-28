@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bell, ChevronDown, LogOut, Menu, MessageSquare, Plus, X } from "lucide-react";
+import { Bell, BellOff, ChevronDown, LogOut, Menu, MessageSquare, Plus, X } from "lucide-react";
+import { usePush } from "@/components/sw-register";
 import { CREATE, NAV } from "./nav";
 import { GlobalSearch } from "./global-search";
 
@@ -88,8 +89,9 @@ function Sidebar({ counts, onNavigate }: { counts: { unread: number; toMatch: nu
   );
 }
 
-function AccountMenu({ email, signOut }: { email: string; signOut: (f: FormData) => Promise<void> }) {
+function AccountMenu({ email, signOut, pushKey }: { email: string; signOut: (f: FormData) => Promise<void>; pushKey: string | null }) {
   const { open, setOpen, ref } = usePopover();
+  const push = usePush(pushKey);
   return (
     <div ref={ref} className="relative">
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Account"
@@ -101,6 +103,13 @@ function AccountMenu({ email, signOut }: { email: string; signOut: (f: FormData)
         <div role="menu" className="absolute right-0 top-full z-40 mt-2 w-60 overflow-hidden rounded-xl border border-line bg-white py-1.5 shadow-lg">
           <p className="truncate px-4 py-2 text-xs text-ink-soft">{email}</p>
           <Link role="menuitem" href="/settings" onClick={() => setOpen(false)} className="flex items-center px-4 py-2 text-sm font-semibold hover:bg-tint max-sm:min-h-11">Settings</Link>
+          {push.state && (
+            <button type="button" role="menuitem" onClick={push.toggle} disabled={push.state === "busy" || push.state === "blocked"}
+              className="flex w-full items-start gap-2 px-4 py-2 text-left text-sm font-semibold hover:bg-tint disabled:font-medium disabled:text-ink-soft disabled:hover:bg-transparent max-sm:min-h-11">
+              {push.state === "on" ? <BellOff className="mt-0.5 size-4 shrink-0" aria-hidden /> : <Bell className="mt-0.5 size-4 shrink-0" aria-hidden />}
+              <span>{push.label}<span className="block text-xs font-normal text-ink-soft">On this device</span></span>
+            </button>
+          )}
           <form action={signOut}><button role="menuitem" className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm font-semibold hover:bg-tint max-sm:min-h-11"><LogOut className="size-4" aria-hidden />Sign out</button></form>
         </div>
       )}
@@ -108,12 +117,14 @@ function AccountMenu({ email, signOut }: { email: string; signOut: (f: FormData)
   );
 }
 
-export function AppShell({ children, counts, email, signOut }: { children: ReactNode; counts: { unread: number; toMatch: number }; email: string; signOut: (f: FormData) => Promise<void> }) {
+export function AppShell({ children, counts, email, signOut, pushKey }: { children: ReactNode; counts: { unread: number; toMatch: number }; email: string; signOut: (f: FormData) => Promise<void>; pushKey: string | null }) {
   const [drawer, setDrawer] = useState<string | null>(null); // the path the drawer was opened on: navigating closes it
   const path = usePathname();
+  // Ask the service worker to keep a copy of each page opened here, to show with no signal (public/sw.js "message").
+  useEffect(() => { navigator.serviceWorker?.controller?.postMessage({ saveCopy: location.pathname + location.search }); }, [path]);
   const open = drawer === path;
   return (
-    <div className="min-h-screen lg:pl-60">
+    <div data-owner-shell className="min-h-screen lg:pl-60">
       <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-60 lg:block"><Sidebar counts={counts} /></aside>
       {open && (
         <div className="no-print fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
@@ -138,7 +149,7 @@ export function AppShell({ children, counts, email, signOut }: { children: React
           {counts.toMatch > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-amber-400 px-1 text-center text-[10px] font-bold leading-4 text-night">{counts.toMatch}</span>}
         </Link>
         <div className="max-sm:ml-1 lg:hidden"><CreateMenu align="right" /></div>
-        <AccountMenu email={email} signOut={signOut} />
+        <AccountMenu email={email} signOut={signOut} pushKey={pushKey} />
       </header>
       <main id="main" className="mx-auto max-w-[84rem] px-4 pb-24 pt-5 sm:px-6 sm:pt-7 lg:px-8 lg:pb-10">{children}</main>
     </div>

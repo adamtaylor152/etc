@@ -104,6 +104,7 @@ GOOGLE_GEOCODING_KEY=... pnpm import:legacy bookings.json
 | `WEATHER_USER_AGENT` | Sent to MET Norway, e.g. `etc-crm/1.0 help@etccrew.ca` |
 | `GOOGLE_GEOCODING_KEY` | Optional: only for `import:legacy` |
 | `ROUTING_URL` | Optional: base URL of an OSRM-compatible road-routing server (see Road routing below). Unset = straight-line estimates. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Optional: notifications on phones and computers (see Notifications below). All three or none. |
 
 4. **Cloudflare:** add a proxied A record for `app`. Turn Rocket Loader off for `app.`.
 5. **Switch the site over:** set `CRM_BOOKING_URL=https://app.etccrew.ca/api/public/bookings` on the Python site.
@@ -158,6 +159,17 @@ What texting does:
 - **Messages page:** two-way texts with clients. Replies show up in the conversation, and owners get an email for each new text (at most one every 15 minutes per conversation).
 - **Automatic texts:** "on the way", "all done" with a photo link, and storm day, sent only to clients who opted in.
 - **Opt-out:** a client who texts STOP gets no texts at all until they text START.
+
+### Notifications (web push)
+
+1. Make one key pair, once: `npx web-push generate-vapid-keys`. Put the public key in `VAPID_PUBLIC_KEY` and the private key in `VAPID_PRIVATE_KEY` in Coolify (never commit them), and set `VAPID_SUBJECT` to a contact address, `mailto:help@etccrew.ca`. Redeploy.
+2. Each person turns them on for the device they're on: owners in the account menu (top right), crew with the bell in the crew header. Turning them off there, or signing out, stops them on that device.
+
+What gets pushed (sent through the outbox, so retried like email; a device the push service says is gone is removed):
+- **Owners:** every owner notice that is also emailed (new bookings, photos added, payments, snow alerts, client time-change requests, and the rest), with the same title, opening the same page. Sign-in links and the daily digest stay email only.
+- **Crew (and anyone assigned):** the "your work for … was updated" alert, opening their route for that day. Never prices.
+
+Unset = no notifications and no control on screen. Changing the key pair makes every device turn them on again. iPhones get them only once the app is added to the home screen.
 
 ### Road routing (OSRM)
 

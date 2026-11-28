@@ -148,6 +148,7 @@ describe("owner guard coverage", () => {
       "src/app/(crew)/layout.tsx", "src/app/(crew)/run/page.tsx",
       "src/app/(crew)/stop/[id]/actions.ts", "src/app/(crew)/stop/[id]/page.tsx", // checklist and signature for a visit on the caller's own route (visitScope)
       "src/app/(crew)/time/actions.ts", "src/app/(crew)/time/page.tsx", // clock in/out and the caller's own week; every query is scoped to user.id
+      "src/app/api/push/route.ts", // notifications on/off for the caller's own device
       "src/app/api/run/route.ts", "src/app/api/uploads/route.ts",
       "src/app/auth/go/page.tsx", "src/app/login/page.tsx", // "already signed in? skip the form"
     ]);
@@ -156,9 +157,10 @@ describe("owner guard coverage", () => {
 
 // Every API route, by who may call it. A new route.ts must be added here, which is the moment to decide.
 const ROUTES: Record<string, "owner" | "crew" | "public" | "owner-or-signed"> = {
-  "export/clients": "owner", "export/expenses": "owner", "export/payments": "owner", "export/pdf/[kind]/[id]": "owner",
+  "export/accountant/[file]": "owner", "export/clients": "owner", "export/expenses": "owner", "export/payments": "owner", "export/pdf/[kind]/[id]": "owner",
   "export/report/[report]": "owner", "export/storm/[id]": "owner", "messages/send": "owner", search: "owner",
   run: "crew", uploads: "crew", // signed in, crew included: limited inside by visitScope / an owner check
+  push: "crew", // signed in, crew included: only ever the caller's own device
   healthz: "public", // uptime monitor: counts only
   "cal/[key]": "public", "m/c/[t]": "public", "m/o/[t]": "public", // the link carries a signature
   "media/[id]/[variant]": "owner-or-signed", // a signed link (emails, client pages), else an owner session
