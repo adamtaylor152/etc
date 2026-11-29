@@ -743,6 +743,8 @@ model SnowEvent {
   completedAt      DateTime?
   pushCount        Int             @default(1)
   forecastSnapshot Json?
+  snowLog          Json? // snow by the hour, for storms longer than a day (snow/days.ts)
+  autoPushes       Int[]           @default([]) // rounds added on their own because the storm went past a day
   notes            String?
   createdAt        DateTime        @default(now())
 
@@ -793,6 +795,7 @@ model Job {
   addonsIncluded      Boolean   @default(false) // SEASONAL: ice melt is covered by the season price
   iceMelt            Boolean          @default(false)
   planPausedAt       DateTime?
+  oneVisitPerStorm   Boolean   @default(false) // the client asked for one visit however long the storm
   sizeHoldAt         DateTime? // waiting on the client to OK a new price for a bigger driveway; no visits until then
   pendingPrice       Json? // { size, extraWalk, baseCents, walkCents } offered to the client
   depthTiers         Json? // [{ overCm, addCents }]: deeper snow adds to the per-push / per-storm price (snow/tiers.ts); null = flat price

@@ -3,7 +3,7 @@
 import { leadSourceFromUtm } from "@/server/clients";
 import { bookingPrices, placeBooking } from "@/server/booking/create";
 import { recordReferral } from "@/server/ops/marketing";
-import { BookingError, bookingLabels, validate } from "@/server/booking/validate";
+import { BookingError, bookingLabels, requireTerms, validate } from "@/server/booking/validate";
 import { todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { enqueueSms, kickOutbox } from "@/server/email/outbox";
@@ -43,6 +43,7 @@ export async function POST(req: Request) {
   try {
     // What can be booked is whatever the price book says is active + bookable.
     const services = await db.service.findMany({ where: { businessId: bid, active: true, bookable: true }, select: { name: true, bookingLabel: true } });
+    requireTerms(data);
     booking = validate(data, todayLocal(), bookingLabels(services), await bookingPrices(db, bid));
   } catch (e) {
     if (e instanceof BookingError) return json(req, 400, { error: e.message.charAt(0).toUpperCase() + e.message.slice(1) + "." });

@@ -239,9 +239,13 @@ export async function callStart(businessId: string, caller: string | null, aloud
     storm: storm ?? "no storm being worked right now",
     prices: snowPriceWords(prices),
     office: tried ? "already tried on this call and nobody picked up: offer request_callback" : set.callOffice === "ring" ? "call ring_office" : "not taking calls: offer to take a message with request_callback",
-    extra_instructions: [set.aiExtra, aloud && HOUSE_NUMBERS].filter(Boolean).join("\n") || "none",
+    extra_instructions: [set.aiExtra, TERMS_RULE, aloud && HOUSE_NUMBERS].filter(Boolean).join("\n"),
   };
 }
+
+/** Sent with every conversation, so it holds whatever the instructions in Telnyx say. */
+export const TERMS_LINE = "Confirming means you accept our standard terms, available on our website.";
+const TERMS_RULE = `Booking: when you sum up a booking before calling book, always end the summary with exactly: "${TERMS_LINE}" Call book only after they confirm.`;
 
 // ---------- tools ----------
 /** A count the model passed as a number or digits; null when it isn't one. */

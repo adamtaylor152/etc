@@ -92,7 +92,7 @@ export function BookingConfirmation(p: BookingEmailProps) {
       <tr>
         <td className="px" style={{ background: NAVY, padding: "28px 40px" }}>
           <div style={{ fontFamily: FONT, fontSize: 20, fontWeight: 700, color: "#ffffff", lineHeight: 1.3 }}>Every job helps Silas get to electrician school.</div>
-          <p style={{ margin: "8px 0 18px", fontFamily: BODY_FONT, fontSize: 14, lineHeight: 1.6, color: "#b9c3d8" }}>He&apos;s saving every dollar from etc. toward his tuition. Thanks for being part of it. Seriously.</p>
+          <p style={{ margin: "8px 0 18px", fontFamily: BODY_FONT, fontSize: 14, lineHeight: 1.6, color: "#b9c3d8" }}>After gas and supplies, what etc. earns goes toward his tuition. Thanks for being part of it. Seriously.</p>
           <Button href={`${p.site}/#story`} label="See how close he is" bg={NAVY} fg="#ffffff" border="#ffffff" />
         </td>
       </tr>

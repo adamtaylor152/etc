@@ -122,7 +122,7 @@ describe("no email address", () => {
   it("a client with no email can still order from their page", async () => {
     const c = await client();
     const token = await mintToken(db, bid, "CLIENT_HUB", { clientId: c.id });
-    const res = await hubOrder(token, { propertyId: c.propertyId, services: ["Something else"], plan: "", payment: "Cash", date: "", notes: "Fence" });
+    const res = await hubOrder(token, { propertyId: c.propertyId, services: ["Something else"], plan: "", payment: "Cash", date: "", notes: "Fence", acceptTerms: true });
     expect(res).toMatchObject({ ok: true });
     expect((res as { next: string }).next).not.toContain("confirmation");
     expect(await db.request.count({ where: { clientId: c.id } })).toBe(1);

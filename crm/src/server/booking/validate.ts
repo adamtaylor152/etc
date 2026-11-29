@@ -28,6 +28,11 @@ export type Booking = {
 
 export class BookingError extends Error {}
 
+/** Booking forms only (the phone assistant says the terms line instead). Kept with the request: rawPayload holds the tick, its time and IP. */
+export function requireTerms(d: Record<string, unknown>) {
+  if (d.acceptTerms !== true) throw new BookingError("please accept our terms to book (if you don't see the box, reload the page)");
+}
+
 function text(d: Record<string, unknown>, key: string, limit: number, required = false, multiline = false) {
   let v = d[key] ?? "";
   if (typeof v !== "string") throw new BookingError(`${key} must be text`);

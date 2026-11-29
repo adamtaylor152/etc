@@ -229,6 +229,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                   <div className="sm:pt-6">
                     <label className={check}><input type="checkbox" name="iceMelt" defaultChecked={job.iceMelt} className="size-5" /> Ice melt</label>
                     <label className={check}><input type="checkbox" name="extraWalk" defaultChecked={currentCharge(job.lineItems).walk > 0} className="size-5" /> Extra sidewalk</label>
+                    <label className={check}><input type="checkbox" name="oneVisitPerStorm" defaultChecked={job.oneVisitPerStorm} className="size-5" /> One visit per storm</label>
                   </div>
                 </div>
                 {(carsCents != null || carsOn(job.lineItems) > 0) && <Field label={carsCents != null ? `Cars to clean off (+${cad(carsCents)} each, every visit)` : "Cars to clean off"}><Input name="clearCars" type="number" inputMode="numeric" min={0} max={MAX_CARS} defaultValue={carsOn(job.lineItems)} className="sm:max-w-40" /></Field>}

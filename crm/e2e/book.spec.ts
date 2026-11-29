@@ -22,6 +22,10 @@ test("a booking from /book reaches the owner's requests", async ({ page, browser
   await page.getByRole("textbox", { name: "Email" }).fill(`${name.replace(/\W+/g, ".").toLowerCase()}@example.com`);
   await page.getByRole("textbox", { name: "Address" }).fill("45 Evergreen Way SW, Calgary");
   await page.getByRole("radio", { name: "Cash" }).check();
+  // The terms have to be accepted: without the tick nothing is sent.
+  await page.getByRole("button", { name: "Send booking" }).click();
+  await expect(page.getByRole("heading", { name: /^Thanks, neighbour/ })).toHaveCount(0);
+  await page.getByRole("checkbox", { name: /^I accept etc/ }).check();
   await page.getByRole("button", { name: "Send booking" }).click();
   const thanks = page.getByRole("status").getByRole("heading", { name: /^Thanks, neighbour\. Booking #\d+ is in\.$/ });
   await expect(thanks).toBeVisible();

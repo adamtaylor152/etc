@@ -19,7 +19,7 @@ export default async function Book({ searchParams }: PageProps<"/book">) {
   return (
     <>
       <PageTitle title="Book etc." sub="Snow shovelling &amp; odd jobs in Evergreen and SW Calgary. Prices include tax; pay after the job. Every job helps Silas get to electrician school." />
-      <BookingForm services={list} prices={prices} phone={env.phone} mapsKey={mapsKey()} refCode={typeof ref === "string" ? ref.slice(0, 20) : undefined} utm={typeof sp.utm_source === "string" ? sp.utm_source.slice(0, 40) : undefined} />
+      <BookingForm services={list} prices={prices} phone={env.phone} termsUrl={`${env.siteUrl}/terms.html`} mapsKey={mapsKey()} refCode={typeof ref === "string" ? ref.slice(0, 20) : undefined} utm={typeof sp.utm_source === "string" ? sp.utm_source.slice(0, 40) : undefined} />
     </>
   );
 }

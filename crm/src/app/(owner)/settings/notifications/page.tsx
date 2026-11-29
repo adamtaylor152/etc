@@ -7,7 +7,7 @@ import { parseSettings, SETTING_LABELS, type ToggleKey } from "@/server/settings
 
 export const metadata = { title: "Your notices" };
 const ELSEWHERE: ToggleKey[] = [
-  "visitReminders", "reminderMorningOf", "clientReschedule", "clientRedo", "onMyWayEmail", "visitDoneEmail", "smsUpdates", "skipNotice", "stormHeadsUp", "quoteFollowUp", "quoteFollowUp2",
+  "visitReminders", "reminderMorningOf", "clientReschedule", "clientRedo", "onMyWayEmail", "visitDoneEmail", "smsUpdates", "skipNotice", "stormHeadsUp", "stormDays", "quoteFollowUp", "quoteFollowUp2",
   "autoSendVisitInvoices", "allowPartialPayments", "tipsEnabled", "autoPay", "lateFee", "reviewRequests", "reviewFollowUp", "missedCallText", "droppedBookingText", "textAssistant",
 ];
 

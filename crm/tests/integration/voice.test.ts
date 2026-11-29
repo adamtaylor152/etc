@@ -32,6 +32,8 @@ describe("phone assistant tools", () => {
     const start = await callStart(bid, caller);
     expect(start).toMatchObject({ first_name: "Voice", caller_status: "existing client", addresses: `${sayNumber(tag)} Everwillow Park Southwest` }); // read aloud
     expect(start.extra_instructions).toContain('128 is "one twenty-eight"'); // on a call, house numbers in words
+    expect(start.extra_instructions).toContain("Confirming means you accept our standard terms, available on our website.");
+    expect((await callStart(bid, caller, false)).extra_instructions).toContain("Confirming means you accept our standard terms");
     expect((await callStart(bid, caller, false)).extra_instructions).not.toContain("twenty-eight"); // in a text, digits are fine
     expect(start.greeting).toMatch(/^Hi Voice\./);
     expect(await tools.my_account(bid, caller, {})).toMatchObject({ name: `Voice ${tag}`, balance: "$0", addresses: [`${tag} Everwillow Park Southwest`] });
