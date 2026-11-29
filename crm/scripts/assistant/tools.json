@@ -1,0 +1,439 @@
+{
+  "lookup_caller": {
+    "description": "Who is calling, from caller ID: whether they are a client, their first name and addresses on file. Only needed if the greeting did not load.",
+    "properties": {},
+    "required": []
+  },
+  "identify": {
+    "description": "Find an existing client calling from a number we do not have, by account phone or address. Returns account.",
+    "properties": {
+      "phone": {
+        "type": "string",
+        "description": "Phone number on their account"
+      },
+      "address": {
+        "type": "string",
+        "description": "House number and street on their account"
+      },
+      "name": {
+        "type": "string",
+        "description": "First name, if several clients share the address"
+      }
+    },
+    "required": []
+  },
+  "book": {
+    "description": "Book a service. Call it once you have every answer. The first call books nothing: it returns read_back for you to say to the caller. After they say yes, call it again with exactly the same details and confirmed true. It is booked only when the answer has ok true.",
+    "properties": {
+      "address": {
+        "type": "string",
+        "description": "House number and street"
+      },
+      "services": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Service names exactly as the services tool gives them"
+      },
+      "plan": {
+        "type": "string",
+        "enum": [
+          "One-time visit",
+          "Every snowfall"
+        ],
+        "description": "Snow shovelling only"
+      },
+      "cars": {
+        "type": "integer",
+        "description": "Snow shovelling: how many cars fit in the driveway. Always pass it"
+      },
+      "size": {
+        "type": "string",
+        "enum": [
+          "Oversized"
+        ],
+        "description": "Only for acreage, back lane, shared or commercial driveways; otherwise leave it out"
+      },
+      "corner_lot": {
+        "type": "boolean",
+        "description": "Snow shovelling: true if it is a corner lot or has a long or extra stretch of sidewalk, else false. Always pass it"
+      },
+      "payment": {
+        "type": "string",
+        "enum": [
+          "Cash",
+          "e-Transfer"
+        ]
+      },
+      "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD. One-time shovelling: the day they want, or leave out for the next snowfall. Other services: the day from open_times"
+      },
+      "window": {
+        "type": "string",
+        "description": "Window key from open_times, not for snow shovelling"
+      },
+      "icemelt": {
+        "type": "boolean",
+        "description": "Snow shovelling: true if they want ice melt, else false. Always pass it"
+      },
+      "access": {
+        "type": "string",
+        "description": "Gate, parking, pets"
+      },
+      "notes": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string",
+        "description": "New clients only"
+      },
+      "email": {
+        "type": "string",
+        "description": "New clients only, spelled and read back"
+      },
+      "account": {
+        "type": "string",
+        "description": "Only the account value identify returned; otherwise leave it out"
+      },
+      "clear_cars": {
+        "type": "integer",
+        "description": "Snow shovelling: how many cars to clean the snow off each visit; 0 for none. Always pass it. Not how many fit in the driveway"
+      },
+      "confirmed": {
+        "type": "boolean",
+        "description": "true only after you said read_back to the caller and they said yes. Leave it out the first time"
+      }
+    },
+    "required": [
+      "address",
+      "services",
+      "payment"
+    ]
+  },
+  "business_info": {
+    "description": "Answers to general questions about the business: area, timing, what is included, paying, cancelling, who we are.",
+    "properties": {},
+    "required": []
+  },
+  "my_account": {
+    "description": "Their addresses, upcoming visits (visit_id and when we will arrive) and the balance owing.",
+    "properties": {
+      "account": {
+        "type": "string",
+        "description": "Only the account value identify returned on this call. Leave it out for callers whose number is already on file; never make one up."
+      }
+    },
+    "required": []
+  },
+  "photo_link": {
+    "description": "Text them a link to send photos, so an odd job can be quoted without a visit.",
+    "properties": {
+      "what": {
+        "type": "string",
+        "description": "The job, in a few words"
+      },
+      "address": {
+        "type": "string",
+        "description": "House number and street"
+      },
+      "name": {
+        "type": "string",
+        "description": "New clients only"
+      },
+      "account": {
+        "type": "string",
+        "description": "Only the account value identify returned; otherwise leave it out"
+      }
+    },
+    "required": [
+      "what"
+    ]
+  },
+  "text_link": {
+    "description": "Text the client a link to their page: visits, invoices and paying by card.",
+    "properties": {
+      "account": {
+        "type": "string",
+        "description": "Only the account value identify returned on this call. Leave it out for callers whose number is already on file; never make one up."
+      }
+    },
+    "required": []
+  },
+  "add_on": {
+    "description": "Add ice melt or extra sidewalk (corner lot) or cleaning the snow off cars for an existing client: on one visit with visit_id, or on or off for their every-snowfall plan without it. Say the price and get a yes first.",
+    "properties": {
+      "add_on": {
+        "type": "string",
+        "enum": [
+          "ice_melt",
+          "extra_walk",
+          "clean_off_cars"
+        ],
+        "description": "ice_melt, extra_walk (corner lot or extra sidewalk) or clean_off_cars"
+      },
+      "on": {
+        "type": "boolean",
+        "description": "false takes it off their plan; otherwise leave it out"
+      },
+      "visit_id": {
+        "type": "string",
+        "description": "From my_account, to add it to that one visit only. Leave it out to change their every-snowfall plan"
+      },
+      "address": {
+        "type": "string",
+        "description": "Only if they have several plans: which address"
+      },
+      "account": {
+        "type": "string",
+        "description": "Only the account value identify returned; otherwise leave it out"
+      },
+      "cars": {
+        "type": "integer",
+        "description": "For clean_off_cars: how many cars in all"
+      }
+    },
+    "required": [
+      "add_on"
+    ]
+  },
+  "ring_office": {
+    "description": "Ring the office's phones for this caller, when they ask for the office or a person. Pass reason, and what you have of a booking they were partway through; never ask the caller for either. Say what its answer tells you to.",
+    "properties": {
+      "reason": {
+        "type": "string",
+        "description": "A few words on why they want a person, from what they already said: 'asked for a person', 'angry about a missed visit', 'booking would not go through'."
+      },
+      "services": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Partway through a booking only: the services they wanted."
+      },
+      "plan": {
+        "type": "string",
+        "description": "Partway through a booking only, snow: 'One-time visit' or 'Every snowfall'."
+      },
+      "address": {
+        "type": "string",
+        "description": "Partway through a booking only: the address."
+      },
+      "cars": {
+        "type": "string",
+        "description": "Partway through a booking only, snow: how many cars fit in the driveway."
+      },
+      "date": {
+        "type": "string",
+        "description": "Partway through a booking only: the day they wanted, YYYY-MM-DD."
+      },
+      "window": {
+        "type": "string",
+        "description": "Partway through a booking only: the arrival window they picked."
+      },
+      "payment": {
+        "type": "string",
+        "description": "Partway through a booking only: 'Cash' or 'e-Transfer'."
+      },
+      "name": {
+        "type": "string",
+        "description": "Partway through a booking only: their name, if they are a new client."
+      },
+      "notes": {
+        "type": "string",
+        "description": "Partway through a booking only: anything else they said about the job."
+      }
+    },
+    "required": []
+  },
+  "redo_times": {
+    "description": "Open times for a free redo of a visit finished in the last 24 hours, for a client who is not happy with it.",
+    "properties": {
+      "visit_id": {
+        "type": "string",
+        "description": "visit_id from the redo list, only if several visits can be redone"
+      },
+      "account": {
+        "type": "string",
+        "description": "Only the account value identify returned on this call; otherwise leave it out"
+      }
+    },
+    "required": []
+  },
+  "move_visit": {
+    "description": "Move one of their visits to an open day and window they agreed to.",
+    "properties": {
+      "visit_id": {
+        "type": "string",
+        "description": "From my_account"
+      },
+      "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD, from reschedule_times"
+      },
+      "window": {
+        "type": "string",
+        "description": "Window key from reschedule_times"
+      },
+      "account": {
+        "type": "string",
+        "description": "Only the account value identify returned; otherwise leave it out"
+      }
+    },
+    "required": [
+      "visit_id",
+      "date",
+      "window"
+    ]
+  },
+  "snow_forecast": {
+    "description": "How much snow is coming this week in centimetres, by day, and whether we would come for this caller. Call it for any question about snow amounts, the forecast, or whether a snowfall means a visit.",
+    "properties": {
+      "account": {
+        "type": "string",
+        "description": "Only the account value identify returned on this call. Leave it out for callers whose number is already on file; never make one up."
+      }
+    },
+    "required": []
+  },
+  "request_callback": {
+    "description": "Leave a message for the team to call them back: a task for today and a notice to the owner. Use it for anything you can't do.",
+    "properties": {
+      "reason": {
+        "type": "string",
+        "description": "One line: what they need"
+      },
+      "account": {
+        "type": "string",
+        "description": "Only the account value identify returned on this call; otherwise leave it out"
+      },
+      "name": {
+        "type": "string",
+        "description": "Their name, when their number isn't on file"
+      },
+      "number": {
+        "type": "string",
+        "description": "The number to call them back on, if their number is hidden or they gave a different one"
+      },
+      "best_time": {
+        "type": "string",
+        "description": "When they said is a good time to call, in their words"
+      }
+    },
+    "required": [
+      "reason"
+    ]
+  },
+  "storm_status": {
+    "description": "During a storm: how the route is going, up to how many stops are ahead of them, and a rough time.",
+    "properties": {
+      "account": {
+        "type": "string",
+        "description": "Only the account value identify returned on this call. Leave it out for callers whose number is already on file; never make one up."
+      }
+    },
+    "required": []
+  },
+  "open_times": {
+    "description": "Open days and arrival windows for an on-site look (any service except snow shovelling).",
+    "properties": {},
+    "required": []
+  },
+  "book_redo": {
+    "description": "Book a free redo of a visit the client is not happy with, at a time from redo_times. Never charged.",
+    "properties": {
+      "visit_id": {
+        "type": "string",
+        "description": "The visit being redone, from redo_times or the redo list in my_account"
+      },
+      "reason": {
+        "type": "string",
+        "description": "What was not right, in their words"
+      },
+      "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD, from redo_times. Leave out with window if no time works"
+      },
+      "window": {
+        "type": "string",
+        "description": "Window key from redo_times"
+      },
+      "account": {
+        "type": "string",
+        "description": "Only the account value identify returned; otherwise leave it out"
+      }
+    },
+    "required": [
+      "visit_id",
+      "reason"
+    ]
+  },
+  "reschedule_times": {
+    "description": "Open days and windows one of their visits can be moved to.",
+    "properties": {
+      "visit_id": {
+        "type": "string",
+        "description": "visit_id of the visit to move, from my_account"
+      },
+      "account": {
+        "type": "string",
+        "description": "Only the account value identify returned on this call; otherwise leave it out"
+      }
+    },
+    "required": [
+      "visit_id"
+    ]
+  },
+  "services": {
+    "description": "What we do and what it costs (the price list), arrival windows, and how to pay.",
+    "properties": {},
+    "required": []
+  },
+  "change_plan": {
+    "description": "Change an existing client's every-snowfall plan: pause it, start it again, change how many centimetres of snow bring us, or cancel it. Say what will change and get a yes first.",
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "pause",
+          "resume",
+          "trigger",
+          "cancel"
+        ],
+        "description": "pause, resume, trigger (with trigger_cm) or cancel"
+      },
+      "trigger_cm": {
+        "type": "integer",
+        "description": "For trigger: centimetres of snow that bring us, 0 to 15"
+      },
+      "address": {
+        "type": "string",
+        "description": "Only if they have several plans: which address"
+      },
+      "account": {
+        "type": "string",
+        "description": "Only the account value identify returned; otherwise leave it out"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "cancel_visit": {
+    "description": "Cancel one upcoming visit of an existing client's (not an every-snowfall plan visit: that is change_plan). Get a yes first.",
+    "properties": {
+      "visit_id": {
+        "type": "string",
+        "description": "From my_account"
+      },
+      "account": {
+        "type": "string",
+        "description": "Only the account value identify returned; otherwise leave it out"
+      }
+    },
+    "required": [
+      "visit_id"
+    ]
+  }
+}

@@ -9,10 +9,10 @@ import { MAX_A, MAX_FACTS, MAX_Q } from "@/server/assistant-facts";
 import { requireOwner } from "@/server/auth";
 import { business } from "@/server/db";
 import { voiceEnabled } from "@/server/ops/voice";
-import { parseSettings } from "@/server/settings";
+import { parseSettings, type AI_CAN } from "@/server/settings";
 import { saveFacts, saveHow } from "./actions";
 
-const CAN: ["book" | "move" | "redo" | "link" | "photos", string][] = [["book", "Book work"], ["move", "Move visits"], ["redo", "Book free redos"], ["link", "Text people their page, to pay or see visits"], ["photos", "Text a link to send photos for a quote"]];
+const CAN: [(typeof AI_CAN)[number], string][] = [["book", "Book work"], ["move", "Move visits"], ["redo", "Book free redos"], ["link", "Text people their page, to pay or see visits"], ["photos", "Text a link to send photos for a quote"], ["change", "Pause, change or cancel snow plans, and cancel visits"]];
 export const metadata = { title: "Phone assistant" };
 
 export default async function AssistantSettings({ searchParams }: PageProps<"/settings/assistant">) {

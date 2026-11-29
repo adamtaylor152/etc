@@ -9,6 +9,7 @@ import { answerText } from "@/server/ops/text-assistant";
 import { receiveText } from "@/server/ops/texts";
 import { transitionVisit } from "@/server/ops/visits";
 import { callStart, tools } from "@/server/ops/voice";
+import { booked } from "./phone-book";
 import { runStops } from "@/server/runner";
 
 vi.mock("@/server/forecast", async (orig) => ({ ...(await orig<typeof import("@/server/forecast")>()), forecast: async () => [] }));
@@ -174,7 +175,7 @@ describe("another phone", () => {
     for (const id of ["unlogged-call", ""]) await tools.identify(bid, other, { phone: own }, id); // this call has no row: nobody else's is touched
     expect(await db.callLog.count({ where: { businessId: bid, clientId: { not: null } } })).toBe(0);
     await db.client.update({ where: { id: c.id }, data: { phone: null } });
-    expect(await tools.book(bid, other, { account: c.id, address: "5 Elm St", services: ["Something else"], payment: "Cash" })).toMatchObject({ ok: true });
+    expect(await booked(bid, other, { account: c.id, address: "5 Elm St", services: ["Something else"], payment: "Cash" })).toMatchObject({ ok: true });
     expect((await db.client.findUniqueOrThrow({ where: { id: c.id } })).phone).toBeNull();
     expect((await db.request.findFirstOrThrow({ where: { businessId: bid } })).notes).toContain(other);
     expect(await tools.text_link(bid, other, { account: c.id })).toHaveProperty("error");
@@ -220,7 +221,7 @@ describe("snow_forecast", () => {
     const r = await snowAnswer(b.id, client.id, periods, (f) => f.split(",")[0], today);
     expect(r.forecast).toContain("about 4 centimetres on Monday");
     expect(r.theirs?.sort()).toEqual([
-      "Every-snowfall plan at 12 Fir Pl SW is paused, so it won't come until it's turned back on. Offer request_callback.",
+      "Every-snowfall plan at 12 Fir Pl SW is paused, so it won't come until it's turned back on. Offer to start it again (change_plan, resume).",
       "Every-snowfall plan at 128 Elm St SW comes at 2 centimetres, so yes, if it comes in as forecast on Monday. It's automatic: they don't need to book.",
       "Every-snowfall plan at 255 Oak Dr SW comes at 5 centimetres; the forecast doesn't reach that, so not unless more falls. It's automatic: they don't need to book.",
       "One-time shovel at 9 Ash Ct SW is booked for the next snowfall we go out for.",
@@ -240,20 +241,20 @@ describe("snow size and add-ons", () => {
   ] });
   const snow = async (businessId: string) => { await addOns(businessId); await db.service.create({ data: { businessId, key: "snow_once", name: "Snow shovelling", category: "SNOW", unitPriceCents: 3500, pricingMode: "FIXED", active: true, bookable: true } }); };
   const job = { services: ["Snow shovelling"], payment: "Cash", name: "Sam Roe" };
-  const book = (bid: string, from: string, a: object) => tools.book(bid, from, { ...job, email: `${uid()}@example.com`, ...a });
+  const book = (bid: string, from: string, a: object) => booked(bid, from, { ...job, email: `${uid()}@example.com`, ...a });
 
   it("takes every booking: many in a row, other addresses, and no email needed when they call", async () => {
     const { id: bid } = await business();
     await snow(bid);
-    const from = number(), a = { services: ["Snow shovelling"], payment: "e-Transfer", plan: "One-time visit" };
+    const from = number(), a = { services: ["Snow shovelling"], payment: "e-Transfer", plan: "One-time visit", cars: 2 };
     expect((await callStart(bid, from)).prices).toContain("ice melt $5,");
     const other = await db.client.create({ data: { businessId: bid, firstName: "Old", lastName: "", email: "", phone: number(), source: "PHONE" } });
-    for (let n = 1; n <= 6; n++) expect(await tools.book(bid, from, { ...a, name: "Adam Poe", address: `${n}00 Main St SW` })).toMatchObject({ ok: true, confirmation: expect.stringMatching(/Not emailed/) });
+    for (let n = 1; n <= 6; n++) expect(await booked(bid, from, { ...a, name: "Adam Poe", address: `${n}00 Main St SW` })).toMatchObject({ ok: true, confirmation: expect.stringMatching(/Not emailed/) });
     const c = await db.client.findFirstOrThrow({ where: { businessId: bid, phone: from } });
     expect(c.id).not.toBe(other.id); // another client with no email isn't them
     expect(await db.request.count({ where: { clientId: c.id } })).toBe(6);
     expect(await db.property.count({ where: { clientId: c.id } })).toBe(6);
-    expect(await tools.book(bid, from, { ...a, address: "11430 Main Street Southwest", email: "adam@example.com", cars: 3, corner_lot: false, icemelt: true })).toMatchObject({ ok: true, estimate: "$55", confirmation: "Emailed to adam@example.com." }); // the call that was refused
+    expect(await booked(bid, from, { ...a, address: "11430 Main Street Southwest", email: "adam@example.com", cars: 3, corner_lot: false, icemelt: true })).toMatchObject({ ok: true, estimate: "$55", confirmation: "Emailed to adam@example.com." }); // the call that was refused
   });
 
   it("books by how many cars fit, with the corner lot and ice melt", async () => {
@@ -273,7 +274,7 @@ describe("snow size and add-ons", () => {
     // Booking again: no answers keeps what we have; new answers replace it until someone has checked it on the map.
     const c = await db.client.findFirstOrThrow({ where: { businessId: bid, phone: from } });
     await db.property.updateMany({ where: { clientId: c.id }, data: { driveSize: "LARGE", extraWalk: true } });
-    expect(await book(bid, from, once)).toMatchObject({ estimate: "$60" });
+    expect(await book(bid, from, { ...once, corner_lot: undefined })).toMatchObject({ estimate: "$60" });
     expect(await db.property.findFirstOrThrow({ where: { clientId: c.id } })).toMatchObject({ driveSize: "LARGE", extraWalk: true });
     await db.property.updateMany({ where: { clientId: c.id }, data: { sizeCheckedAt: new Date() } });
     expect(await book(bid, from, { ...once, cars: 1, corner_lot: false })).toMatchObject({ estimate: "$60" });

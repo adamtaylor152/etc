@@ -12,7 +12,7 @@ export const QUICK_REPLIES = ["On our way!", "All done, thanks! Photos are on yo
 export const GREET_KNOWN = "We're on the line with other callers, but I can help you while you wait. Are you calling to book a new service, reschedule a job, make a payment, or something else? You can also ask things like when we'll arrive, pricing, or general questions. So, how can I help?";
 export const GREET_NEW = "We're on the line with other callers, but I can help you while you wait. Are you a new or an existing client?";
 /** Things the assistant can be told not to do. */
-export const AI_CAN = ["book", "move", "redo", "link", "photos"] as const;
+export const AI_CAN = ["book", "move", "redo", "link", "photos", "change"] as const;
 
 export const SettingsSchema = z.object({
   visitDoneEmail: z.boolean().default(true),        // "all done" email with before/after photos

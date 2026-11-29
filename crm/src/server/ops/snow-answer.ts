@@ -86,7 +86,7 @@ export async function snowAnswer(businessId: string, clientId: string | null, pe
       theirs: [
         ...plans.map((p) => {
           const where = `Every-snowfall plan at ${place(p.property.formatted)}`;
-          if (p.planPausedAt) return `${where} is paused, so it won't come until it's turned back on. Offer request_callback.`;
+          if (p.planPausedAt) return `${where} is paused, so it won't come until it's turned back on. Offer to start it again (change_plan, resume).`;
           if (p.sizeHoldAt) return `${where} is waiting on their OK of a new price, so it won't come yet. Offer request_callback.`;
           const on = !season || plansTriggered([p], 1000, dflt).length > 0;
           return `${where} ${on ? planWords(week, p.triggerCm ?? dflt, today) : "isn't running"}. It's automatic: they don't need to book.`;

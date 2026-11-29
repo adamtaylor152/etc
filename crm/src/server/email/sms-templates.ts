@@ -75,6 +75,11 @@ export const smsTemplates = {
     const r = await db.request.findUniqueOrThrow({ where: { id: p.requestId }, include: { client: true } });
     return `Hi ${first(r.client.firstName)}, send us photos for your quote here: ${env.appUrl}/u/${await mintToken(db, ctx.businessId, "PHOTO_UPLOAD", { requestId: r.id, clientId: r.clientId })} - etc.`;
   },
+  // Booked on a call with the assistant: the booking in writing, since most phone bookings have no email. Goes only to a number on the account.
+  "sms.booking_confirmed": async (p: { requestId: string }, ctx: Ctx) => {
+    const r = await db.request.findUniqueOrThrow({ where: { id: p.requestId }, include: { client: true, property: true } });
+    return `Hi ${first(r.client.firstName)}, you're booked with etc.: ${r.title}${r.property ? ` at ${r.property.formatted.split(",")[0]}` : ""}${r.estimateText ? `, estimate ${r.estimateText}` : ""}. Terms: ${env.siteUrl}/terms.html. Your page: ${env.appUrl}/hub/${await mintToken(db, ctx.businessId, "CLIENT_HUB", { clientId: r.clientId })} - etc.`;
+  },
   // A booking with the phone assistant that was cut off. clientId only when the number is on that client's account.
   "sms.finish_booking": async (p: { clientId?: string }, ctx: Ctx) =>
     `Looks like we got cut off! Finish your booking here: ${p.clientId ? `${env.appUrl}/hub/${await mintToken(db, ctx.businessId, "CLIENT_HUB", { clientId: p.clientId })}/order` : `${env.siteUrl}/book.html`} or reply here - etc. (Reply STOP to opt out)`,

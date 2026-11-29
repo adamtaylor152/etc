@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterDial, assistant, bigStormAfter, callStatus, greeting, sayAddress, sayNumber, sameAddress, snowOutlook, snowPriceWords, writtenNumber } from "@/server/ops/voice";
+import { afterDial, assistant, bigStormAfter, callStatus, greeting, readBack, sayAddress, sayNumber, sameAddress, snowOutlook, snowPriceWords, writtenNumber } from "@/server/ops/voice";
 import { SEED_PRICES } from "@/server/booking/validate";
 
 describe("phone assistant call flow", () => {
@@ -17,6 +17,7 @@ describe("phone assistant call flow", () => {
   it("matches a spoken address on house number and street", () => {
     expect(sameAddress("123 Main Street", "123 Main St NW, Calgary, AB")).toBe(true);
     expect(sameAddress("123 main", "123 Main St NW, Calgary")).toBe(true);
+    expect(sameAddress("128 Ever Willow Park SW", "128 Everwillow Pk SW, Calgary")).toBe(true); // as the transcriber hears it
     expect(sameAddress("124 Main Street", "123 Main St NW, Calgary")).toBe(false);
     expect(sameAddress("123 Elm Street", "123 Main St NW, Calgary")).toBe(false);
     expect(sameAddress("Main Street", "Main Street, Calgary")).toBe(false); // a house number is required
@@ -86,5 +87,14 @@ describe("phone assistant call flow", () => {
     expect(bigStormAfter(days, "2026-11-28", "2026-12-01")?.day).toBe("2026-12-03"); // booked on the storm: offer the next one
     expect(bigStormAfter(days, "2026-11-28", "2026-12-03")?.day).toBe("2026-12-06");
     expect(bigStormAfter(days, "2026-11-28", "2026-12-06")).toBeNull();
+  });
+});
+
+describe("read-back before a phone booking", () => {
+  const b = { services: ["Snow shovelling"], plan: "One-time visit", size: "Standard", extraWalk: true, icemelt: true, clearCars: 2, payment: "e-Transfer", estimate: "$56" };
+  it("says every answer that changes the price, the yes and the no, and ends with the terms", () => {
+    expect(readBack(b, "one twenty-three Main Street Southwest", "")).toBe("Snow shovelling, one time, at one twenty-three Main Street Southwest, a driveway for 1 or 2 cars, with extra sidewalk, with ice melt, snow cleaned off 2 cars; after the next snowfall; paying by e-Transfer. The estimate is $56. Confirming means you accept our standard terms, available on our website. Shall I book it?");
+    expect(readBack({ ...b, plan: "Every snowfall", size: "Large", extraWalk: false, icemelt: false, clearCars: 0, estimate: "$45 / snowfall" }, "x", "")).toContain("every snowfall, at x, a driveway for 3 or more cars, no extra sidewalk, no ice melt, no cars cleaned off; after every snowfall;");
+    expect(readBack({ ...b, services: ["Bin cleaning"], estimate: "quoted after a look" }, "x", "an on-site look on Tuesday")).toBe("Bin cleaning, at x; an on-site look on Tuesday; paying by e-Transfer. The estimate is quoted after a look. Confirming means you accept our standard terms, available on our website. Shall I book it?");
   });
 });

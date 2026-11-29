@@ -47,7 +47,7 @@ export const saveAssistant = (user: Owner, d: { on: boolean; known: string; fres
   patchSettings(user, { aiAnswers: d.on ? "on" : "off", aiGreetKnown: d.known, aiGreetNew: d.fresh, aiSnow: d.snow ? "on" : "off", aiExtra: d.extra, aiOff: AI_CAN.filter((c) => !d.can.includes(c)) });
 
 /** What each tool needs the assistant to be allowed to do. Looking things up is always allowed. */
-export const TOOL_NEEDS: Record<string, (typeof AI_CAN)[number]> = { book: "book", add_on: "book", open_times: "book", move_visit: "move", reschedule_times: "move", redo_times: "redo", book_redo: "redo", text_link: "link", photo_link: "photos" };
+export const TOOL_NEEDS: Record<string, (typeof AI_CAN)[number]> = { book: "book", add_on: "book", open_times: "book", move_visit: "move", reschedule_times: "move", redo_times: "redo", book_redo: "redo", text_link: "link", photo_link: "photos", change_plan: "change", cancel_visit: "change" };
 export const notAllowed = (s: Pick<Settings, "aiOff">, tool: string) =>
   TOOL_NEEDS[tool] && s.aiOff.includes(TOOL_NEEDS[tool]) ? { error: "You can't do that on calls or texts right now. Offer request_callback instead." } : null;
 export const callerName = (c: Parameters<typeof clientName>[0] | null) => (c ? clientName(c) : "a new caller");

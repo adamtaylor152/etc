@@ -132,6 +132,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
 
     // 4. Shovelling has a fixed price, so it becomes a job straight away. Everything else waits for a quote.
     let jobId: string | null = null;
+    let replaced = 0; // one-time shovels the new plan took the place of
     if (shovel) {
       const iceMelt = await price(tx, businessId, "ice_melt", 500);
       const prices = await snowPrices(tx, businessId);
@@ -158,6 +159,19 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
           },
         });
         jobId = job.id;
+        // The plan covers the next snowfall there: a one-time shovel still waiting for it would be a second visit and a second charge.
+        // One booked for a day of its own stays. Closed the way the office closes a job, so reopening brings the visit back.
+        const waiting = await tx.job.findMany({
+          where: { businessId, clientId: client.id, propertyId: property.id, kind: "ONE_OFF", closedAt: null, title: { startsWith: "Snow" }, visits: { some: {}, every: { state: "SCHEDULED", scheduledDate: null, snowEventId: null, isRedo: false } } },
+          select: { id: true, visits: { select: { id: true } } },
+        });
+        for (const w of waiting) {
+          const cancelled = w.visits.map((v) => v.id);
+          await tx.visit.updateMany({ where: { id: { in: cancelled } }, data: { state: "CANCELLED" } });
+          await tx.job.update({ where: { id: w.id }, data: { closedAt: new Date(), closeReason: "Replaced by their every-snowfall plan" } });
+          await logActivity(tx, { businessId, type: "job.closed", entityType: "Job", entityId: w.id, actorType: "CLIENT", actorClientId: client.id, clientId: client.id, jobId: w.id, data: { cancelled, replacedBy: job.id } });
+        }
+        replaced = waiting.length;
         // They already have this plan: booking again doesn't change it, so the owner hears what was asked for on top.
         const asked = open ? [b.icemelt && !open.iceMelt && "ice melt", b.clearCars > carsOn(open.lineItems) && carsWords(b.clearCars)].filter(Boolean) : [];
         if (asked.length && meta.sendEmails !== false) for (const to of env.ownerEmails) await enqueue(tx, {
@@ -220,7 +234,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
     }
     // A link for the "send us photos" step on book.html's done screen.
     const uploadToken = quoted.length && meta.sendEmails !== false ? await mintToken(tx, businessId, "PHOTO_UPLOAD", { requestId: request.id }) : null;
-    return { requestId: request.id, number, clientId: client.id, clientCreated, jobId, uploadUrl: uploadToken ? `${env.appUrl}/u/${uploadToken}` : null };
+    return { requestId: request.id, number, clientId: client.id, clientCreated, jobId, replaced, uploadUrl: uploadToken ? `${env.appUrl}/u/${uploadToken}` : null };
   });
 
   if (meta.sendEmails !== false) kickOutbox();

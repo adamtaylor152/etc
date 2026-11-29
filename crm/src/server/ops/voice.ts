@@ -3,10 +3,11 @@
 // The caller's number comes from the assistant config (a preset, not the model), and every request is Telnyx-signed.
 // ponytail: caller ID is trusted as the account (owner's call: $35 jobs, nobody spoofs a number for snow shovelling).
 // A caller on a number we don't have says their account phone or address once (identify), then passes `account`.
+import { createHash } from "node:crypto";
 import { bookingMenu, bookingPrices, normalizeAddress, placeBooking } from "../booking/create";
 import { claimReschedule, clientMovesVisit, publicTimes, redoTimes, rescheduleTimes, slotText } from "../booking/slots";
 import { CARS_KEY, carsOn, MAX_CARS } from "../billing/charges";
-import { BookingError, bookingLabels, serviceLines, sizeFromCars, validate, whenText, type EstimatePrices } from "../booking/validate";
+import { BookingError, bookingLabels, serviceLines, sizeFromCars, validate, whenText, type Booking, type EstimatePrices } from "../booking/validate";
 import { fmtMin, localParts } from "../availability";
 import { addDays, dateOnly, dayWord, prettyDate, prettyDateTime, todayLocal, toDbDate } from "../dates";
 import { claimConversation, openRecord } from "../conversations";
@@ -19,7 +20,7 @@ import { limited } from "../http";
 import { money } from "../money";
 import { clientName } from "../queries";
 import { GREET_KNOWN, GREET_NEW, getSettings } from "../settings";
-import { TransitionError } from "../status/visit";
+import { OPEN_VISIT, TransitionError } from "../status/visit";
 import { smsFrom, toE164 } from "../sms";
 import { windowHint } from "../windows";
 import { logActivity, nextNumber } from "../records";
@@ -149,7 +150,8 @@ function streetParts(addr: string) {
 export function sameAddress(said: string, onFile: string) {
   const a = streetParts(said), b = streetParts(onFile);
   const agree = (x: string | null, y: string | null) => !x || !y || x === y;
-  return /\d/.test(a.num) && a.num === b.num && !!a.name && a.name === b.name && agree(a.type, b.type) && agree(a.quad, b.quad);
+  const one = (n: string) => n.replace(/ /g, ""); // heard as "Ever Willow", written Everwillow
+  return /\d/.test(a.num) && a.num === b.num && !!a.name && one(a.name) === one(b.name) && agree(a.type, b.type) && agree(a.quad, b.quad);
 }
 
 const HOUR = 3_600_000;
@@ -229,6 +231,7 @@ export async function callStart(businessId: string, caller: string | null, aloud
   // Back from trying the office: nobody picked up (ops/softphone.ts officeFromAssistant).
   const live = callId ? await db.liveCall.findFirst({ where: { businessId, customerSid: callId }, select: { officeTriedAt: true, answeredAt: true } }) : null;
   const tried = !!live?.officeTriedAt && !live.answeredAt && Date.now() - live.officeTriedAt.getTime() < HOUR / 4;
+  const account = !client ? "none: not a number on file" : (await Promise.race([knownNow(businessId, client.id, (f) => sayAddress(f, aloud)).catch((e) => { console.error("account at call start", e); return null; }), new Promise<null>((r) => setTimeout(() => r(null), 600))])) ?? "not loaded; call my_account";
   const city = (props[0] && (await db.property.findUnique({ where: { id: props[0].id }, select: { city: true } }))?.city) || "Calgary";
   return {
     greeting: greeting({ firstName: client?.firstName.trim() || null, snow, storm, today, city, known: set.aiGreetKnown, fresh: set.aiGreetNew, office: set.callOffice, tried }),
@@ -238,14 +241,42 @@ export async function callStart(businessId: string, caller: string | null, aloud
     next_snow: periods ? snowWords(snowWeek(periods, today), today) : "not known right now; call snow_forecast",
     storm: storm ?? "no storm being worked right now",
     prices: snowPriceWords(prices),
+    account,
     office: tried ? "already tried on this call and nobody picked up: offer request_callback" : set.callOffice === "ring" ? "call ring_office" : "not taking calls: offer to take a message with request_callback",
     extra_instructions: [set.aiExtra, TERMS_RULE, aloud && HOUSE_NUMBERS].filter(Boolean).join("\n"),
   };
 }
 
+/** What a known caller most often asks, ready before they ask: the next visit, what they owe, and their last call with the assistant. */
+async function knownNow(businessId: string, clientId: string, place: (formatted: string) => string) {
+  const [visits, owing, last] = await Promise.all([
+    upcoming(clientId),
+    db.invoice.findMany({ where: { clientId, status: "AWAITING_PAYMENT" }, select: { totalCents: true, amountPaidCents: true } }),
+    db.callLog.findFirst({ where: { businessId, clientId, summary: { not: null }, startedAt: { gt: new Date(Date.now() - 14 * 24 * HOUR) } }, orderBy: { startedAt: "desc" }, select: { summary: true, startedAt: true } }),
+  ]);
+  const v = visits[0], due = owing.reduce((s, i) => s + i.totalCents - i.amountPaidCents, 0);
+  // Not a crew that's on the way: its arrival time needs road times, which the greeting can't wait for (my_account has it).
+  const next = !v ? "No visits coming up." : `Next visit: ${v.job.title} at ${place(v.property.formatted)}, ${v.scheduledDate ? dayWord(dateOnly(v.scheduledDate)!) : "not on the calendar yet"}. ${v.state === "EN_ROUTE" ? "The crew is on the way now." : await arrivalText(v)}${visits.length > 1 ? ` ${visits.length - 1} more after it.` : ""}`;
+  return `${next} Balance owing: ${money(due)}.${last?.summary ? ` Last call with you, ${dayWord(todayLocal(last.startedAt))}: ${last.summary.slice(0, 300)}` : ""}`;
+}
+
 /** Sent with every conversation, so it holds whatever the instructions in Telnyx say. */
 export const TERMS_LINE = "Confirming means you accept our standard terms, available on our website.";
-const TERMS_RULE = `Booking: when you sum up a booking before calling book, always end the summary with exactly: "${TERMS_LINE}" Call book only after they confirm.`;
+const TERMS_RULE = `Booking: book's first answer is read_back, which ends with "${TERMS_LINE}" Say all of it, that line included, and call book with confirmed true only after they say yes.`;
+
+/** "on Tuesday, December 1" for a date the model passed; anything else as it came. */
+const dayOf = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? `on ${prettyDate(d)}` : d);
+/**
+ * A booking in words, said to the caller before it's saved: every answer that changes the price, yes or no, so a wrong
+ * one is heard. `when` is the day or on-site look, if one was picked. Pure, unit-tested.
+ */
+export function readBack(b: Pick<Booking, "services" | "plan" | "size" | "extraWalk" | "icemelt" | "clearCars" | "payment" | "estimate">, where: string, when: string) {
+  const snow = b.services.includes("Snow shovelling");
+  const drive = !snow ? "" : b.size === "Oversized" ? ", an oversized driveway, which is quoted after a look"
+    : `, a driveway for ${b.size === "Large" ? "3 or more cars" : "1 or 2 cars"}, ${b.extraWalk ? "with" : "no"} extra sidewalk, ${b.icemelt ? "with" : "no"} ice melt, ${b.clearCars ? `snow cleaned off ${b.clearCars} car${b.clearCars === 1 ? "" : "s"}` : "no cars cleaned off"}`;
+  const time = when || (!snow ? "" : b.plan === "Every snowfall" ? "after every snowfall" : "after the next snowfall");
+  return `${b.services.join(", ")}${snow ? `, ${b.plan === "Every snowfall" ? "every snowfall" : "one time"}` : ""}, at ${where}${drive}${time ? `; ${time}` : ""}; paying by ${b.payment}. The estimate is ${b.estimate}. ${TERMS_LINE} Shall I book it?`;
+}
 
 // ---------- tools ----------
 /** A count the model passed as a number or digits; null when it isn't one. */
@@ -341,6 +372,14 @@ export const tools: Record<string, Tool> = {
     const ours = saved?.driveSize ? SIZES[saved.driveSize].short : "", checked = !!saved?.sizeCheckedAt;
     const size = checked ? ours : said_size || ours;
     const extraWalk = checked ? saved!.extraWalk : bool(a.corner_lot) ?? saved?.extraWalk ?? false;
+    const prices = await bookingPrices(db, bid);
+    // An answer the model left out used to count as "no": a caller was told $56 and booked at $46. It has to pass each one.
+    // (At a place we already have, no answer keeps what we have, and the read-back says it.)
+    if (picked.includes("Snow shovelling") && size !== "Oversized") {
+      const missing = [!str(a.plan, 40) && "plan", !size && "cars (how many cars fit in the driveway)", !saved && bool(a.corner_lot) === undefined && "corner_lot (true or false)", bool(a.icemelt) === undefined && "icemelt (true or false)",
+        prices.cars != null && carCount(a.clear_cars) === null && "clear_cars (how many cars to clean the snow off; 0 for none)"].filter(Boolean);
+      if (missing.length) return { error: `Not booked: book also needs ${missing.join("; ")}. Pass what the caller answered. If you haven't asked, ask now.` };
+    }
     const services = await db.service.findMany({ where: { businessId: bid, active: true, bookable: true }, select: { name: true, bookingLabel: true } });
     // Someone who identified as a client from another number: that number isn't saved as the client's, or it could be texted their account link.
     const theirs = !known || (await clientByPhone(bid, caller))?.id === known.id;
@@ -351,11 +390,18 @@ export const tools: Record<string, Tool> = {
         name: str(a.name, 100) || (known ? clientName(known) : ""), email: known?.email || str(a.email, 200), phone: theirs ? caller : "", address: saved?.formatted ?? said, access: str(a.access),
         notes: `${str(a.notes, 1800)}\n(Booked with the assistant${theirs ? "" : `, from ${caller}`}.)`.trim(), plan: str(a.plan, 40), payment: str(a.payment, 20),
         date: str(a.date, 10), size, extraWalk, services: picked, icemelt: bool(a.icemelt) ?? false, clearCars: carCount(a.clear_cars) ?? 0,
-      }, todayLocal(), bookingLabels(services), await bookingPrices(db, bid), !!known || !!toE164(caller)); // the price book, like the website form; no email needed when there's a number to reach them on
+      }, todayLocal(), bookingLabels(services), prices, !!known || !!toE164(caller)); // the price book, like the website form; no email needed when there's a number to reach them on
     } catch (e) {
       if (e instanceof BookingError) await noteAssistant(bid, callId, { reason: `Booking failed: ${e.message}`, draft: draftFrom(a) }); // for the card, if they end up with a person
       if (e instanceof BookingError) return { error: `${e.message}. Allowed services: ${bookingLabels(services).join(", ")}. Payment: Cash or e-Transfer. Plan (snow): One-time visit or Every snowfall. Snow: ask how many cars fit in the driveway (cars); size only for "Oversized" (acreage, back lane, shared or commercial).` };
       throw e;
+    }
+    // Read back in our words before it's booked, so what they hear is what gets saved. The first time these exact details
+    // arrive they are only read back; they're booked when the same details come again with confirmed true.
+    const same = createHash("sha256").update(JSON.stringify([b.address, b.services, b.plan, b.date, b.size, b.extraWalk, b.icemelt, b.clearCars, b.payment, slot])).digest("hex").slice(0, 32);
+    const seen = await limited(`voice-book:${callId || caller}:${same}`, 1, HOUR / 4);
+    if (bool(a.confirmed) !== true || !seen) {
+      return { booked: false, read_back: readBack(b, place(b.address, callId), slot ? `an on-site look ${dayOf(slot.date)}` : b.date ? dayOf(b.date) : ""), next: "NOT BOOKED YET. Say read_back to them: every item and the price, nothing added. Then wait for their answer. If yes, call book again with exactly the same details and confirmed true. If they change something, call book again with the change." };
     }
     const res = await placeBooking(b, slot, { businessId: bid, source: "PHONE", clientId: known?.id, propertyId: saved?.id, raw: { ...a, via: "phone assistant", caller } });
     if (!res) {
@@ -364,7 +410,16 @@ export const tools: Record<string, Tool> = {
     }
     await noteAssistant(bid, callId, { reason: null, draft: null, requestId: res.requestId });
     await keepConversation(bid, caller, res.clientId, res.requestId);
-    return { ok: true, booking_number: res.number, estimate: b.estimate, booked: serviceLines(b), where: place(b.address, callId), when: res.slot ? `On-site look ${slotText(res.slot)}` : whenText(b), confirmation: b.email ? `Emailed to ${b.email}.` : "Not emailed (no email given). Say the team will confirm it.", ...(await stormOffer(b)) };
+    // In writing, to the phone they called from: most phone bookings have no email. (By text, the answer is the record.)
+    const texted = onCall(callId) && theirs && !!toE164(caller) && !(await textStopped(bid, caller, known))
+      && await enqueueSms(db, { businessId: bid, template: "sms.booking_confirmed", client: { id: res.clientId, phone: caller, smsOptIn: true, smsOptOutAt: known?.smsOptOutAt }, props: { requestId: res.requestId }, entityType: "Request", entityId: res.requestId, dedupeKey: `booked:${res.requestId}` });
+    if (texted) kickOutbox();
+    const sent = [b.email && `Emailed to ${b.email}.`, texted && "Texted to the number they're calling from."].filter(Boolean).join(" ");
+    return {
+      ok: true, booking_number: res.number, estimate: b.estimate, booked: serviceLines(b), where: place(b.address, callId), when: res.slot ? `On-site look ${slotText(res.slot)}` : whenText(b),
+      confirmation: sent || "Not emailed (no email given). Say the team will confirm it.",
+      ...(res.replaced ? { note: "Their one-time shovel that was waiting for the next snowfall there is cancelled: the plan covers it. Tell them." } : {}), ...(await stormOffer(b)),
+    };
   },
 
   /** Their upcoming visits (with when we'll arrive) and what they owe. */
@@ -537,10 +592,89 @@ export const tools: Record<string, Tool> = {
     return sent ? { ok: true, request_number: request.number, sent_to: "the number they're on now", say: "We'll price it from the photos; no visit needed." } : { error: "Couldn't text that number." };
   },
 
+  /** Their every-snowfall plan: pause it, start it again, change how much snow brings us, or end it. The owner is told. */
+  async change_plan(bid, caller, a, callId = "") {
+    const c = await whoIs(bid, caller, a);
+    if (!c) return { error: "This number isn't on file. Ask if they're an existing client and call identify." };
+    const action = str(a.action, 20);
+    if (!["pause", "resume", "trigger", "cancel"].includes(action)) return { error: "action must be pause, resume, trigger (with trigger_cm) or cancel." };
+    const said = writtenNumber(str(a.address)), at = said ? (await addressesOf(c.id)).filter((p) => sameAddress(said, p.formatted)).map((p) => p.id) : null;
+    const plans = (await plansOf(bid, c.id)).filter((p) => !at || at.includes(p.propertyId));
+    if (plans.length > 1) return { error: `Ask which address: ${plans.map((p) => place(p.property.formatted, callId)).join(" or ")}. Then call change_plan with it.` };
+    const plan = plans[0];
+    if (!plan) return { error: "No every-snowfall plan found. For a one-time visit, get its visit_id from my_account and call cancel_visit." };
+    const where = place(plan.property.formatted, callId);
+    const done = async (title: string, now: string) => {
+      for (const to of env.ownerEmails) await enqueue(db, { businessId: bid, template: "owner.notice", to, priority: 2, props: { title: `${clientName(c)} ${title}`, body: `With the assistant, for ${plan.property.formatted}.`, path: `/jobs/${plan.id}` } });
+      kickOutbox();
+      return { ok: true, where, now };
+    };
+    if (action === "trigger") {
+      const cm = carCount(a.trigger_cm);
+      if (cm === null || cm < 0 || cm > 15) return { error: "Ask how many centimetres of snow should bring us (0 to 15) and pass it as trigger_cm." };
+      if (cm === plan.triggerCm) return { ok: true, where, say: `It already comes at ${cm} centimetres; nothing changed.` };
+      if (plan.sizeHoldAt) return { error: "That plan is waiting on a price OK, so it can't be changed yet. Offer request_callback." };
+      try { await updatePlan({ businessId: bid, clientId: c.id }, plan.id, { triggerCm: cm }); } catch (e) {
+        if (e instanceof TransitionError) return { error: `${e.message}. Offer request_callback.` };
+        throw e;
+      }
+      return done(`set their plan to come at ${cm} cm`, `We come once ${cm === 0 ? "any snow" : `${cm} centimetre${cm === 1 ? "" : "s"} of snow`} has fallen. ${plan.triggerCm != null && cm < plan.triggerCm ? "That can mean more visits, each one charged." : "Less snow than that is left, and the City still expects the sidewalk cleared."}`);
+    }
+    if (action === "pause" || action === "resume") {
+      const pause = action === "pause";
+      if (!!plan.planPausedAt === pause) return { ok: true, where, say: `It's already ${pause ? "paused" : "running"}; nothing changed.` };
+      await db.$transaction(async (tx) => {
+        await tx.job.update({ where: { id: plan.id }, data: { planPausedAt: pause ? new Date() : null } });
+        await logActivity(tx, { businessId: bid, type: pause ? "plan.paused" : "plan.resumed", entityType: "Job", entityId: plan.id, actorType: "CLIENT", actorClientId: c.id, clientId: c.id, jobId: plan.id, data: { via: "assistant" } });
+      });
+      return done(`${pause ? "paused" : "restarted"} their snow plan`, pause ? "Paused: we won't come until they ask us to start again. Nothing is charged while it's paused." : "Running again from the next snowfall.");
+    }
+    // Ending it: a season paid up front, or a crew already on the way, is the office's to sort out.
+    if (plan.snowBillingMode === "SEASONAL") return { error: "A season-price plan is ended by the office. Call request_callback with the details." };
+    const closed = await db.$transaction(async (tx) => {
+      if (await tx.visit.count({ where: { jobId: plan.id, state: { in: ["EN_ROUTE", "IN_PROGRESS"] } } })) return false;
+      if (!(await tx.job.updateMany({ where: { id: plan.id, closedAt: null }, data: { closedAt: new Date(), closeReason: "Cancelled by the client with the assistant" } })).count) return true;
+      const cancelled = (await tx.visit.findMany({ where: { jobId: plan.id, state: "SCHEDULED" }, select: { id: true } })).map((v) => v.id); // kept, so reopening brings them back
+      await tx.visit.updateMany({ where: { id: { in: cancelled }, state: "SCHEDULED" }, data: { state: "CANCELLED" } });
+      await logActivity(tx, { businessId: bid, type: "job.closed", entityType: "Job", entityId: plan.id, actorType: "CLIENT", actorClientId: c.id, clientId: c.id, jobId: plan.id, data: { cancelled, via: "assistant" } });
+      return true;
+    });
+    if (!closed) return { error: "The crew is already on the way there, so it can't be ended right now. Call request_callback with the details." };
+    return done("cancelled their snow plan", "Cancelled: no more visits, no fee. Visits already done are still billed.");
+  },
+
+  /** Cancel one of their upcoming visits (not a snow-plan visit: that's change_plan). The owner is told. */
+  async cancel_visit(bid, caller, a, callId = "") {
+    const c = await whoIs(bid, caller, a);
+    if (!c) return { error: "This number isn't on file. Ask if they're an existing client and call identify." };
+    const v = await db.visit.findFirst({ where: { id: str(a.visit_id, 40), businessId: bid, job: { clientId: c.id } }, include: { job: true, property: true, charges: { select: { id: true } } } });
+    if (!v || v.state !== "SCHEDULED") return { error: v && OPEN_VISIT.includes(v.state) ? "The crew is already on the way, so it can't be cancelled here. Call request_callback." : "No such upcoming visit. Call my_account for the list." };
+    if (v.job.kind === "SNOW_PLAN" && !v.isRedo) return { error: "That's a snow-plan visit. To stop them, call change_plan with pause or cancel." };
+    if (v.charges.length) return { error: "That visit already has charges on it, so the office cancels it. Call request_callback." };
+    await db.$transaction(async (tx) => {
+      // Only as it was when read: a crew setting off at this moment stands.
+      if (!(await tx.visit.updateMany({ where: { id: v.id, state: "SCHEDULED" }, data: { state: "CANCELLED" } })).count) throw new TransitionError("That visit just changed");
+      await logActivity(tx, { businessId: bid, type: "visit.cancelled", entityType: "Visit", entityId: v.id, actorType: "CLIENT", actorClientId: c.id, clientId: c.id, jobId: v.jobId, data: { via: "assistant" } });
+      // A one-time job with nothing left to do is closed, like the office would.
+      if (v.job.kind === "ONE_OFF" && !v.job.closedAt && !(await tx.visit.count({ where: { jobId: v.jobId, state: { in: OPEN_VISIT } } }))) {
+        await tx.job.update({ where: { id: v.jobId }, data: { closedAt: new Date(), closeReason: "Cancelled by the client with the assistant" } });
+        await logActivity(tx, { businessId: bid, type: "job.closed", entityType: "Job", entityId: v.jobId, actorType: "CLIENT", actorClientId: c.id, clientId: c.id, jobId: v.jobId, data: { cancelled: [v.id], via: "assistant" } });
+      }
+    }).catch((e) => { if (!(e instanceof TransitionError)) throw e; });
+    if ((await db.visit.findUnique({ where: { id: v.id }, select: { state: true } }))?.state !== "CANCELLED") return { error: "That visit just changed. Call my_account and look again." };
+    for (const to of env.ownerEmails) await enqueue(db, { businessId: bid, template: "owner.notice", to, priority: 2, props: { title: `${clientName(c)} cancelled a visit`, body: `With the assistant: ${v.job.title} at ${v.property.formatted}.`, path: `/visits/${v.id}` } });
+    kickOutbox();
+    return { ok: true, cancelled: v.job.title, where: place(v.property.formatted, callId), charge: "none" };
+  },
+
   /** Anything the assistant can't do: a task on today's list and a notice to the owner. */
   async request_callback(bid, caller, a) {
     const c = await whoIs(bid, caller, a);
-    const who = c ? clientName(c) : caller, reason = str(a.reason, 500) || "Asked for a call back.";
+    const name = str(a.name, 100), number = toE164(str(a.number, 40)), best = str(a.best_time, 100);
+    // A hidden number with none given is a message nobody can return.
+    if (!toE164(caller) && !number) return { error: "Their number is hidden. Ask what number to call them back on, then call request_callback again with it as number." };
+    const who = c ? clientName(c) : name || caller;
+    const reason = [str(a.reason, 500) || "Asked for a call back.", number && number !== toE164(caller) && `Call them on ${number}.`, best && `Best time: ${best}.`].filter(Boolean).join(" ");
     const title = `Call back ${who}`, date = toDbDate(todayLocal());
     await db.$transaction(async (tx) => { // the task and its notices together, so a failed try leaves nothing to skip next time
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`callback:${bid}:${title}`}))`; // two at once take turns

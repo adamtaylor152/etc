@@ -1312,6 +1312,7 @@ model CallLog {
   conversationId String?    @unique // Telnyx's conversation
   summary        String?
   needsFollowUp  Boolean    @default(false)
+  outcome        String? // how the call ended, from the insight: booked | changed | answered | callback | transferred | hung_up | other
   transcriptTriedAt DateTime? // last fetch attempt, so retries take turns
   transcript     Json? // [{ role: "caller" | "assistant", text, at }]
   requestId   String? // what it was about (src/server/conversations.ts)
