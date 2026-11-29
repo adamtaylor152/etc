@@ -92,7 +92,7 @@ export function ScheduleCalendar({ items, unscheduled, team, colors, initialDate
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show">
+        <div className="flex gap-1.5 max-sm:-mx-4 max-sm:w-screen max-sm:overflow-x-auto max-sm:px-4 max-sm:[&>*]:shrink-0 sm:flex-wrap" role="group" aria-label="Show">
           {(Object.keys(KIND_LABEL) as Kind[]).map((k) => {
             const on = kinds.includes(k);
             return (

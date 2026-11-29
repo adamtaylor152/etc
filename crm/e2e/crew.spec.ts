@@ -32,6 +32,41 @@ test("an open skip panel doesn't carry over to the next stop", async ({ browser 
   await crew.close();
 });
 
+test("the stop someone is at stays current when another is above it; one picked from the list opens", async ({ browser }) => {
+  const owner = await browser.newContext({ storageState: STATE.owner });
+  const op = await owner.newPage();
+  const names: string[] = [];
+  for (const n of ["Ann", "Bob"]) {
+    const client = await newClient(op, n);
+    names.push(client.first);
+    await newJob(op, client.id, { title: unique(n), start: `05:0${names.length}`, end: "06:00", crew: true });
+  }
+  await owner.close();
+  const crew = await browser.newContext({ storageState: STATE.crew });
+  const page = await crew.newPage();
+  await page.goto("/run");
+  const stop = page.getByRole("region", { name: "Current stop" });
+  const pick = async (name: string) => {
+    const list = page.getByRole("button", { name: /^All stops/ });
+    if (await list.isVisible()) await list.click();
+    await page.getByRole("button", { name: new RegExp(`^Go to this stop.*${name}`) }).click();
+    await expect(stop).toContainText(name);
+  };
+  await pick(names[1]);
+  const sent = page.waitForResponse((r) => r.request().method() === "POST" && r.ok());
+  await stop.getByRole("button", { name: "Arrived" }).click();
+  await expect(stop.getByText("On site")).toBeVisible();
+  await sent;
+  await page.reload(); // the earlier stop is above it in the list; this is still where they are
+  await expect(stop).toContainText(names[1]);
+  await pick(names[0]);
+  for (const name of [names[0], names[1]]) { // leaves nothing on site for the tests after this
+    await expect(stop).toContainText(name);
+    await stop.getByRole("button", { name: "Done" }).click();
+  }
+  await crew.close();
+});
+
 test("crew see their route, are kept out of owner pages, and see no money", async ({ browser }) => {
   const title = unique("Walk");
   const owner = await browser.newContext({ storageState: STATE.owner });

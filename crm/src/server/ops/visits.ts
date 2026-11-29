@@ -307,7 +307,10 @@ export async function deleteVisit(user: Actor, visitId: string) {
   const v = await db.visit.findFirstOrThrow({ where: { id: visitId, businessId: user.businessId }, include: { charges: true, job: { select: { kind: true } } } });
   if (v.state === "COMPLETED" || v.charges.length) throw new TransitionError("Completed visits can't be deleted; reopen it first");
   // A plan's storm visit stays as cancelled: gone altogether, the storm would add it again (its next day, or a new depth).
-  if (v.snowEventId && v.job.kind === "SNOW_PLAN" && !v.isReturn && !v.isRedo) { await db.visit.update({ where: { id: visitId }, data: { state: "CANCELLED" } }); return; }
+  if (v.snowEventId && v.job.kind === "SNOW_PLAN" && !v.isReturn && !v.isRedo) { await db.$transaction(async (tx) => {
+    await tx.visit.update({ where: { id: visitId }, data: { state: "CANCELLED" } });
+    await logActivity(tx, { businessId: user.businessId, type: "visit.cancelled", entityType: "Visit", entityId: visitId, actorType: "USER", actorUserId: user.id ?? undefined, jobId: v.jobId, snowEventId: v.snowEventId ?? undefined });
+  }); return; }
   await db.$transaction(async (tx) => {
     await tx.visit.delete({ where: { id: visitId } });
     // A redo that reopened a closed job: without it, and with nothing else planned, the job is closed again.

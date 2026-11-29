@@ -124,6 +124,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
           </div>
         </div>
         {sp.error && <div className="lg:col-span-2 [&>p]:mb-0"><Flash error={sp.error} /></div>}
+        {sp.saved && <div className="lg:col-span-2 [&>p]:mb-0"><Notice tone="good">Saved.</Notice></div>}
         {sp.paid && <div className="lg:col-span-2 [&>p]:mb-0"><Notice tone="good">Payment recorded.</Notice></div>}
 
         <div className="flex min-w-0 flex-col gap-5">

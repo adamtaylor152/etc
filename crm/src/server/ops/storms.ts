@@ -216,8 +216,8 @@ async function addDay(tx: Tx, s: { id: string; businessId: string }, now: Date, 
   const others = await tx.visit.findMany({
     where: { jobId: { in: plans.map((p) => p.id) }, snowEventId: { not: ev.id }, isReturn: false, isRedo: false,
       OR: [{ state: { in: OPEN_VISIT }, snowEvent: { status: "ACTIVE" } }, { state: "COMPLETED", snowEventId: { not: null }, completedAt: { gt: ev.activatedAt } }, { state: "SKIPPED", snowEventId: { not: null }, skippedAt: { gt: ev.activatedAt } }] },
-    select: { jobId: true, state: true, completedAt: true, skippedAt: true },
-  });
+    select: { jobId: true, state: true, completedAt: true, skippedAt: true, skipReason: true },
+  }).then((v) => v.filter((x) => x.skipReason !== "BELOW_TRIGGER")); // set by a depth, not by anyone going there
   const day = todayLocal(now);
   let count = ev.pushCount;
   const auto = [...ev.autoPushes];
@@ -235,8 +235,10 @@ async function addDay(tx: Tx, s: { id: string; businessId: string }, now: Date, 
   }
   await tx.snowEvent.update({ where: { id: ev.id }, data: { snowLog: log, pushCount: count, autoPushes: auto } });
   if (!data.length) return 0;
-  // The rounds before the first extra day are priced by the snow there was then: a storm total measured later has this day's in it too.
-  if (!ev.autoPushes.length && depthOf(ev)) await tx.visit.updateMany({ where: { snowEventId: ev.id, state: "COMPLETED", depthCm: null, isReturn: false }, data: { depthCm: depthOf(ev) } });
+  // What these plans had cleared so far is priced by the snow there was then: a storm total measured later has this day's in it
+  // too. Not a plan billed once a storm: its one charge is for the whole storm.
+  const getting = plans.filter((p) => p.snowBillingMode !== "PER_EVENT" && data.some((d) => d.jobId === p.id)).map((p) => p.id);
+  if (depthOf(ev)) await tx.visit.updateMany({ where: { snowEventId: ev.id, jobId: { in: getting }, state: "COMPLETED", depthCm: null, isReturn: false }, data: { depthCm: depthOf(ev) } });
   const { count: created } = await tx.visit.createMany({ data, skipDuplicates: true });
   await logActivity(tx, { businessId: ev.businessId, type: "storm.push", entityType: "SnowEvent", entityId: ev.id, actorType: "SYSTEM", snowEventId: ev.id, data: { push: count, created, automatic: true } });
   for (const to of env.ownerEmails) {

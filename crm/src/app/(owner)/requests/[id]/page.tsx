@@ -1,3 +1,4 @@
+import { personName } from "@/server/schedule";
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -40,6 +41,8 @@ export default async function RequestPage({ params, searchParams }: PageProps<"/
   const job = r.convertedAt ? r.jobs[0] : undefined;
   const quote = r.quotes[0];
   const link = "font-semibold text-blue hover:text-blue-deep";
+  const visitTask = r.assessmentAt ? await db.task.findFirst({ where: { businessId: r.businessId, title: `Assessment: request #${r.number}` }, include: { assignees: { include: { user: true } } }, orderBy: { createdAt: "desc" } }) : null;
+  const when = visitTask?.startAt ?? r.assessmentAt;
   return (
     <>
       <DetailHeader
@@ -71,7 +74,7 @@ export default async function RequestPage({ params, searchParams }: PageProps<"/
       {archived && <Notice tone="warn">Archived{r.lostReason ? `: ${r.lostReason}.` : "."} Unarchive it to pick it back up.</Notice>}
       {open && quote && <Notice>Quote #{quote.number} was made from this request. Follow it up from the quote.</Notice>}
       {r.status === "NEW" && !quote && <Notice>New request. Next step: send a quote, or book it straight to a job.</Notice>}
-      {r.status === "ASSESSMENT_SCHEDULED" && !quote && <Notice>Assessment booked{r.assessmentAt ? ` for ${prettyDateTime(r.assessmentAt)}` : ""}: after the visit, send a quote or book the job.</Notice>}
+      {r.status === "ASSESSMENT_SCHEDULED" && !quote && <Notice>Assessment booked{when ? ` for ${prettyDateTime(when)}` : ""}{visitTask?.assignees.length ? ` with ${visitTask.assignees.map((a) => personName(a.user)).join(" and ")}` : ""}: after the visit, send a quote or book the job.{visitTask && <> <Link href={`/tasks/${visitTask.id}?back=/requests/${r.id}`} className="underline underline-offset-2">Move it or change who goes</Link></>}</Notice>}
       {sp.sent === "photos" && <Notice tone="good">Photo request emailed to {r.client.email}.</Notice>}
       <div className="grid gap-5 lg:grid-cols-3 lg:items-start">
         <div className="min-w-0 space-y-5 lg:col-span-2">

@@ -59,7 +59,7 @@ export default async function Unmatched({ searchParams }: PageProps<"/payments/u
           {shown.map((u) => {
             const used = u.payments.reduce((a, p) => a + p.amountCents, 0);
             const remaining = u.amountCents - used;
-            const sugg = suggestInvoices(u, open);
+            const sugg = suggestInvoices(u, open).slice(0, 3);
             const first = sugg[0]?.invoice;
             return (
               <Card key={u.id} id={`u-${u.id}`}>
@@ -98,7 +98,7 @@ export default async function Unmatched({ searchParams }: PageProps<"/payments/u
                               <input type="hidden" name="id" value={u.id} />
                               <input type="hidden" name="alloc_0_invoice" value={s.invoice.id} />
                               <input type="hidden" name="alloc_0_amount" value={(apply / 100).toFixed(2)} />
-                              <Button variant={n === 0 ? "primary" : "secondary"} title={`Applies ${cad(apply)} to invoice #${s.invoice.number} and emails the receipt`}>Match<span className="sr-only"> to invoice #{s.invoice.number}</span></Button>
+                              <Button variant={n === 0 && s.score >= 50 ? "primary" : "secondary"} title={`Applies ${cad(apply)} to invoice #${s.invoice.number} and emails the receipt`}>Match<span className="sr-only"> to invoice #{s.invoice.number}</span></Button>
                             </form>
                             </div>
                           </li>

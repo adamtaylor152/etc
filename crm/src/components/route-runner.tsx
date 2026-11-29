@@ -110,7 +110,9 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
   }, [cacheKey, initial, flush]);
 
   const open = useMemo(() => stops.filter((s) => !["COMPLETED", "SKIPPED"].includes(s.state)), [stops]);
-  const cur = open[0];
+  // Where they are, then where they're heading, whatever was added or moved above it; one picked from the list comes first.
+  const [picked, setPicked] = useState("");
+  const cur = open.find((s) => s.visitId === picked) ?? open.find((s) => s.state === "IN_PROGRESS") ?? open.find((s) => s.state === "EN_ROUTE") ?? open[0];
   // The next stop starts at the top: after Done the page was left scrolled to where the last one ended.
   const stopCard = useRef<HTMLElement>(null), lastStop = useRef(cur?.visitId);
   useEffect(() => {
@@ -282,6 +284,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
                 <span className={`min-w-0 ${s.visitId === cur?.visitId ? "font-semibold text-white" : s.state === "COMPLETED" || s.state === "SKIPPED" ? "text-white/60" : "text-white/90"}`}><span className="tabular-nums">{n(i + 1)}.</span> {s.address}{s.isReturn && " (return visit)"}{s.usualMin != null && <span className="font-normal text-white/60"> · usually {s.usualMin} min</span>}</span>
                 {stateWord(s.state) && <span className={`inline-flex shrink-0 items-center gap-1 text-xs font-semibold ${s.state === "COMPLETED" ? "text-emerald-300" : s.state === "SKIPPED" ? "text-white/60" : "text-sky"}`}>{s.state === "COMPLETED" && <Check className="size-3.5" aria-hidden />}{stateWord(s.state)}</span>}
               </div>
+              {s.visitId !== cur?.visitId && open.includes(s) && <button type="button" onClick={() => { setPicked(s.visitId); setShowList(false); setDepth(""); setBags(""); }} className="mt-1 inline-flex min-h-11 items-center rounded-lg text-sm font-semibold text-sky hover:text-white focus-visible:outline-sky">Go to this stop<span className="sr-only">: {s.address}, {s.client}</span></button>}
               {/* Done storm stops can get one more trip. Crew pick whether it's billable; the office sets what that costs. */}
               {s.state === "COMPLETED" && s.storm && (returnFor === s.visitId ? (
                 <div className="mt-2">

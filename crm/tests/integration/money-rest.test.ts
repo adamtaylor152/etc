@@ -4,12 +4,14 @@
 // reward leaves with its qualifying payment, and the scheduler lock runs a job once.
 import { describe, expect, it } from "vitest";
 import { saveClient } from "@/server/clients";
+import { todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { createCustomInvoice, deletePayment, invoiceFixedJob, markSent, recordPayment, refundToSettle, setBadDebt, settleRefund, voidInvoice } from "@/server/ops/invoices";
 import { approveQuote, convertQuote, createQuote, sendQuote, updateQuote } from "@/server/ops/quotes";
 import { refundPayment } from "@/server/ops/refunds";
 import { jobProfit } from "@/server/ops/costing";
 import { createSnowPlan, updatePlan } from "@/server/ops/jobs";
+import { calendarItems } from "@/server/schedule";
 import { exclusive } from "@/server/scheduler";
 
 const tag = () => Math.random().toString(36).slice(2, 10);
@@ -117,6 +119,24 @@ describe("money review, the rest", () => {
     await updatePlan(s.owner, plan.id, { pricePerPushCents: 3600 });
     const base = await db.jobLineItem.findFirstOrThrow({ where: { jobId: plan.id, name: { startsWith: "Snow shovelling" } } });
     expect([base.unitPriceCents, base.totalCents]).toEqual([3600, 3600]);
+  }, 30_000);
+
+  it("a season plan's profit before its invoice is the season price, not one visit times the visits", async () => {
+    const s = await setup();
+    const property = await db.property.findFirstOrThrow({ where: { clientId: s.clientId } });
+    const plan = await createSnowPlan(s.owner, { clientId: s.clientId, propertyId: property.id, triggerCm: null, pricePerPushCents: 3000, iceMelt: false });
+    await db.job.update({ where: { id: plan.id }, data: { snowBillingMode: "SEASONAL", seasonalPriceCents: 60000 } });
+    expect((await jobProfit(s.bid, plan.id)).revenueCents).toBe(60000);
+  }, 30_000);
+
+  it("an assessment someone has as a task is one block on the calendar, named for the client, that can be moved", async () => {
+    const s = await setup();
+    const at = new Date(Date.now() + 864e5), c = await db.client.findUniqueOrThrow({ where: { id: s.clientId } }), name = `${c.firstName} ${c.lastName}`;
+    const r = await db.request.create({ data: { businessId: s.bid, clientId: s.clientId, number: 900_000_000 + Math.floor(Math.random() * 1e8), title: "Look", source: "PHONE", status: "ASSESSMENT_SCHEDULED", assessmentAt: at } });
+    const mine = async () => (await calendarItems(s.bid)).items.filter((i) => i.title === `Assessment · ${name}`);
+    expect((await mine()).map((i) => i.kind)).toEqual(["assessment"]);
+    await db.task.create({ data: { businessId: s.bid, title: `Assessment: request #${r.number}`, clientId: s.clientId, date: toDbDate(todayLocal(at)), startAt: at, allDay: false } });
+    expect((await mine()).map((i) => [i.kind, i.editable])).toEqual([["task", true]]);
   }, 30_000);
 
   it("a referral reward not used yet leaves when the qualifying payment is removed", async () => {

@@ -57,7 +57,7 @@ export function TeamBoard({ lanes, dates, cards, today }: { lanes: Lane[]; dates
                 <span className="block truncate text-ink-soft">{c.sub}</span>
                 {c.warnings.length > 0 && (
                   <ul className="mt-1 space-y-0.5 rounded border border-amber-200 bg-amber-50 px-1.5 py-1 font-medium text-amber-950">
-                    {c.warnings.map((w) => <li key={w} className="flex gap-1"><TriangleAlert className="mt-px size-3 shrink-0 text-amber-700" strokeWidth={2} aria-hidden />{w}</li>)}
+                    {c.warnings.map((w) => <li key={w} className="flex gap-1"><TriangleAlert className="mt-px size-3 shrink-0 text-amber-700" strokeWidth={2} aria-hidden /><span className="min-w-0 break-words">{w}</span></li>)}
                   </ul>
                 )}
               </div>
