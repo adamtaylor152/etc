@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { seasonFor } from "@/server/booking/create";
 import { todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
-import { invoiceSeasonalInstalments } from "@/server/ops/invoices";
+import { invoiceSeasonalInstalments, sendInvoice } from "@/server/ops/invoices";
 import { createSnowPlan, setJobClosed, updatePlan } from "@/server/ops/jobs";
 import { addVisit, transitionVisit } from "@/server/ops/visits";
 
@@ -30,12 +30,16 @@ describe("snow plan billing modes", () => {
     const first = new Date(Date.UTC(y, m - 3, 1));
     await db.job.update({ where: { id: job.id }, data: { seasonalInstalments: 3, seasonalFirstDueOn: first } });
 
-    // Ended plan: nothing is invoiced. Reopened: everything due is, once.
+    // Ended plan: nothing is invoiced. Reopened: what came due meanwhile is drafted, once, for the owner to send; nothing is emailed.
     await setJobClosed(owner, job.id, true);
     expect(await invoiceSeasonalInstalments({ id: job.id })).toBe(0);
     await setJobClosed(owner, job.id, false);
-    expect(await invoiceSeasonalInstalments({ id: job.id })).toBe(3);
+    await setJobClosed(owner, job.id, false);
     expect(await invoiceSeasonalInstalments({ id: job.id })).toBe(0);
+    const drafts = await db.invoice.findMany({ where: { jobId: job.id }, orderBy: { number: "asc" } });
+    expect(drafts.map((i) => [i.status, i.totalCents])).toEqual([["DRAFT", 16667], ["DRAFT", 16667], ["DRAFT", 16666]]);
+    expect(await db.emailMessage.count({ where: { template: "invoice.sent", entityId: { in: drafts.map((i) => i.id) } } })).toBe(0);
+    for (const i of drafts) await sendInvoice(owner, i.id);
     const invoices = await db.invoice.findMany({ where: { jobId: job.id }, orderBy: { number: "asc" }, include: { lineItems: true } });
     expect(invoices.map((i) => i.totalCents)).toEqual([16667, 16667, 16666]);
     expect(invoices.map((i) => i.instalmentKey)).toEqual([1, 2, 3].map((n) => `${job.id}:${n}`));

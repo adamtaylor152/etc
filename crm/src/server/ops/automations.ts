@@ -86,7 +86,7 @@ export async function winBackList(businessId: string, cfg: AutoConfig, now = new
 }
 
 /**
- * Renewal recipients: on last season's plan, no plan (even an ended one) in the season being renewed into. Classified like
+ * Renewal recipients: an address on last season's plan with no plan (even an ended one) in the season being renewed into. Classified like
  * the existing "Send renewals" email: a notice to an existing plan client, so no marketing-consent test, but it never goes
  * to someone who unsubscribed, bounced or was archived. The first email shares that button's dedupe key, so the two can't both send.
  */
@@ -94,9 +94,10 @@ export async function renewalList(businessId: string, cfg: AutoConfig, today = t
   const season = await renewalSeason(businessId);
   const prev = season && await db.season.findFirst({ where: { businessId, startsOn: { lt: season.startsOn } }, orderBy: { startsOn: "desc" } });
   if (!season || !prev) return { season, firstOn: null, list: [] };
-  const plans = await db.job.findMany({ where: { businessId, kind: "SNOW_PLAN", seasonId: { in: [season.id, prev.id] }, property: { archivedAt: null } }, select: { clientId: true, seasonId: true } });
-  const renewed = new Set(plans.filter((p) => p.seasonId === season.id).map((p) => p.clientId));
-  const clients = await db.client.findMany({ where: { id: { in: plans.filter((p) => p.seasonId === prev.id && !renewed.has(p.clientId)).map((p) => p.clientId) }, marketingOptOut: false, doNotService: false, emailBouncedAt: null, archivedAt: null, email: { not: "" } }, orderBy: { lastName: "asc" } });
+  const plans = await db.job.findMany({ where: { businessId, kind: "SNOW_PLAN", seasonId: { in: [season.id, prev.id] }, property: { archivedAt: null } }, select: { clientId: true, propertyId: true, seasonId: true } });
+  // By property: a client who renewed one driveway is still asked about the other.
+  const renewed = new Set(plans.filter((p) => p.seasonId === season.id).map((p) => p.propertyId));
+  const clients = await db.client.findMany({ where: { id: { in: plans.filter((p) => p.seasonId === prev.id && !renewed.has(p.propertyId)).map((p) => p.clientId) }, marketingOptOut: false, doNotService: false, emailBouncedAt: null, archivedAt: null, email: { not: "" } }, orderBy: { lastName: "asc" } });
   const key = (clientId: string) => `renewal:${season.id}:${clientId}`;
   const msgs = new Map((await db.emailMessage.findMany({ where: { businessId, dedupeKey: { in: clients.flatMap((c) => [key(c.id), `${key(c.id)}:reminder`]) } } })).map((m) => [m.dedupeKey, m]));
   const start = dateOnly(season.startsOn)!;

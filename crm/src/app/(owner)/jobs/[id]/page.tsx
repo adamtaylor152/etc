@@ -113,7 +113,8 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   const close = { action: jobClose, fields: { id: job.id, back: here, closed: closed ? "0" : "1" } };
   const menu: MenuItem[] = [
     ...(plan ? [] : [{ label: "Create similar job", href: `/jobs/new?client=${job.clientId}&from=${job.id}`, icon: <Copy className="size-4 text-ink-soft" aria-hidden /> }, { divider: true as const }]),
-    closed ? { label: "Reopen job", icon: <RotateCcw className="size-4 text-ink-soft" aria-hidden />, ...close }
+    closed ? { label: "Reopen job", icon: <RotateCcw className="size-4 text-ink-soft" aria-hidden />, ...close,
+        ...(plan && mode === "SEASONAL" ? { confirm: "Reopen this plan? Instalments that came due while it was ended are made as draft invoices and nothing is emailed: check them and send them yourself." } : {}) }
       : { label: plan ? "End plan" : "Close job", icon: <Archive className="size-4" aria-hidden />, danger: true, ...close,
         confirm: `${plan ? "End this plan" : "Close this job"}? Visits still to do are cancelled${job.kind === "RECURRING" && job.billingType === "FIXED_PRICE" ? ", and nothing more is invoiced: if this month isn’t invoiced yet, do that first" : ""}${billPrice ? ". Its price hasn’t been invoiced: a closed job is left out of the billing run" : ""}. Reopening brings the coming ones back.` },
   ];

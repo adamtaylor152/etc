@@ -20,7 +20,7 @@ import { signedMediaPath } from "@/server/media";
 import { cad } from "@/server/money";
 import { childToken, peekToken } from "@/server/tokens";
 import { currentCharge, snowPrices } from "@/server/ops/drive-size";
-import { renewalSeason } from "@/server/ops/jobs";
+import { renewable, renewalSeason } from "@/server/ops/jobs";
 import { addOnServices } from "@/server/ops/visits";
 import { stripeEnabled } from "@/server/stripe";
 import { referralCodeFor, referralLink } from "@/server/ops/marketing";
@@ -72,8 +72,9 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
   const invoiceLinks = await Promise.all(invoices.map((i) => link("INVOICE", { invoiceId: i.id })));
   const reportLinks = await Promise.all(past.map((v) => link("VISIT_REPORT", { visitId: v.id })));
   const renewTo = await renewalSeason(c.businessId);
-  const lastPlan = await db.job.findFirst({ where: { clientId: c.id, kind: "SNOW_PLAN", property: { archivedAt: null } }, orderBy: { createdAt: "desc" } }); // the one renewPlan copies
-  const canRenew = !!renewTo && !!lastPlan && !plans.some((p) => p.seasonId === renewTo.id);
+  const toRenew = renewTo ? await renewable(c.businessId, renewTo.id, c.id) : []; // one per address: the plans renewPlan copies
+  // More than one address in it: each says which. (One driveway: as it always read.)
+  const whichAddress = new Set([...toRenew, ...plans.filter((p) => p.seasonId === renewTo?.id)].map((p) => p.propertyId)).size > 1;
   const owing = invoices.filter((i) => i.status === "AWAITING_PAYMENT").reduce((a, i) => a + i.totalCents - i.amountPaidCents, 0);
   const hidden = <input type="hidden" name="t" value={token} />;
   const unpaid = invoices.map((inv, i) => ({ inv, href: `/i/${invoiceLinks[i]}` })).filter(({ inv }) => inv.status === "AWAITING_PAYMENT");
@@ -162,13 +163,18 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
             })}</ul>
           ) : <p className="text-ink-soft">Nothing booked{plans.length ? "; we’ll come when it snows" : " right now. When you need us, book a service below"}.</p>}
         </Card>
-        {canRenew && (
+        {toRenew.length > 0 && (
           <Card title={`Renew your snow plan for ${renewTo!.name}?`}>
-            <p>{lastPlan!.snowBillingMode === "SEASONAL"
-              ? `Same address, same ${cad(lastPlan!.seasonalPriceCents ?? 0)} season price. We’ll send the invoice when the season starts.`
-              : parseTiers(lastPlan!.depthTiers).length ? `Same address, same prices: from ${cad(lastPlan!.pricePerPushCents ?? 3000)} per clearing (${describeTiers(parseTiers(lastPlan!.depthTiers), lastPlan!.pricePerPushCents ?? 3000, cad)}). Nothing to pay now.`
-              : "Same address, same price per clearing. Nothing to pay now."}</p>
-            <form action={hubRenewPlan} className="mt-3">{hidden}<Tap className="w-full sm:w-auto">Renew my plan</Tap></form>
+            <div className="space-y-5">{toRenew.map((lastPlan) => (
+              <div key={lastPlan.id}>
+                {whichAddress && <p className="font-semibold">{lastPlan.property.formatted.split(",")[0]}</p>}
+                <p>{lastPlan.snowBillingMode === "SEASONAL"
+                  ? `Same address, same ${cad(lastPlan.seasonalPriceCents ?? 0)} season price. We’ll send the invoice when the season starts.`
+                  : parseTiers(lastPlan.depthTiers).length ? `Same address, same prices: from ${cad(lastPlan.pricePerPushCents ?? 3000)} per clearing (${describeTiers(parseTiers(lastPlan.depthTiers), lastPlan.pricePerPushCents ?? 3000, cad)}). Nothing to pay now.`
+                  : "Same address, same price per clearing. Nothing to pay now."}</p>
+                <form action={hubRenewPlan} className="mt-3">{hidden}<input type="hidden" name="propertyId" value={lastPlan.propertyId} /><Tap className="w-full sm:w-auto">Renew my plan</Tap></form>
+              </div>
+            ))}</div>
           </Card>
         )}
         {plans.map((p) => {

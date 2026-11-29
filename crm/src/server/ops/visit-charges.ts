@@ -1,5 +1,5 @@
 // What a completed visit charges, written to the database. One place builds it, so completing a visit, reopening a
-// sibling push of the same storm, and changing a storm's measured depth all price the same way.
+// sibling push of the same storm, and correcting a done visit's depth all price the same way.
 import { chargesForVisit, parseOverrides, STORM_CHARGE, WALK_PREFIX } from "../billing/charges";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Tx } from "../db";
@@ -13,6 +13,7 @@ export async function iceMeltPrice(tx: Tx, businessId: string) {
 export type PricedAs = {
   pricePerPushCents: number | null; iceMelt: boolean; addonsIncluded: boolean; depthTiers: unknown;
   lineItems: { name: string; quantity: number; unitPriceCents: number; perVisit: boolean }[]; iceMeltCents: number;
+  depthCm?: number | null; // the snow its depth tier goes by, as it stood when the visit was done (depthForDone)
 };
 type Priced = { businessId: string; pricePerPushCents: number | null; iceMelt: boolean; addonsIncluded: boolean; depthTiers: unknown; lineItems: { name: string; quantity: unknown; unitPriceCents: number; perVisit: boolean }[] };
 export async function pricedNow(tx: Tx, job: Priced): Promise<PricedAs> {
@@ -40,6 +41,19 @@ export async function priceForDone(tx: Tx, v: { pricedAs: unknown; job: Priced &
 }
 
 /**
+ * The snow a visit done now is priced on: what the crew measured, else the storm's depth at this moment. It is kept with
+ * the visit, so a storm depth changed later doesn't re-price it: snow that falls after we leave is the next visit's
+ * (terms 4.4). One done before and reopened to correct it keeps the depth it was done at.
+ * ponytail: a Done sent late by a phone with no signal gets the storm's depth when it arrives, not when it was tapped.
+ */
+export function depthForDone(v: { depthCm: number | null; pushNumber: number | null; pricedAs: unknown; job: { snowBillingMode: string | null }; snowEvent: { measuredCm: number | null; autoPushes: number[] } | null }, crewCm?: number | null) {
+  const storm = v.snowEvent?.measuredCm ?? null;
+  // A storm's one charge goes by the whole storm, even when it lands on an extra day's visit (which carries that day's snow).
+  const day = v.job.snowBillingMode === "PER_EVENT" && storm != null && v.snowEvent!.autoPushes.includes(v.pushNumber ?? 0);
+  return (day ? null : crewCm) ?? (v.pricedAs as PricedAs | null)?.depthCm ?? (day ? null : v.depthCm) ?? storm;
+}
+
+/**
  * Rebuild a completed visit's un-invoiced charges from scratch (so doing it twice never double-bills). Returns the
  * lines it wrote, or null when there is nothing to do: the visit isn't done, or its charges are already on an invoice.
  */
@@ -50,7 +64,7 @@ export async function rebuildCharges(tx: Tx, visitId: string) {
   });
   if (v.state !== "COMPLETED" || v.charges.some((c) => c.invoiceLineItemId)) return null;
   await tx.visitCharge.deleteMany({ where: { visitId, invoiceLineItemId: null } });
-  const { iceMeltCents, ...as } = (v.pricedAs as PricedAs | null) ?? (await pricedNow(tx, v.job));
+  const { iceMeltCents, depthCm: doneAt, ...as } = (v.pricedAs as PricedAs | null) ?? (await pricedNow(tx, v.job));
   const job = { kind: v.job.kind, billingType: v.job.billingType, snowBillingMode: v.job.snowBillingMode, ...as };
   // Two pushes of one storm done at once: the second sees the first's storm charge.
   if (v.job.snowBillingMode === "PER_EVENT") await tx.$queryRaw`SELECT id FROM "Job" WHERE id = ${v.jobId} FOR NO KEY UPDATE`;
@@ -59,11 +73,9 @@ export async function rebuildCharges(tx: Tx, visitId: string) {
     && (await tx.visitCharge.count({ where: { name: { startsWith: STORM_CHARGE }, visit: { jobId: v.jobId, snowEventId: v.snowEventId, id: { not: visitId } } } })) > 0;
   // Read inside the caller's transaction, after it locked the visit row: an extra the client is adding right now is either in or refused.
   const extras = await tx.visitExtra.findMany({ where: { visitId }, orderBy: { createdAt: "asc" } });
-  // A storm's one charge goes by the whole storm, even when it lands on an extra day's visit (which carries that day's snow).
-  const own = v.job.snowBillingMode === "PER_EVENT" && v.snowEvent?.measuredCm != null && v.snowEvent.autoPushes.includes(v.pushNumber ?? 0) ? null : v.depthCm;
   const lines = chargesForVisit(job, {
     iceMeltApplied: v.iceMeltApplied, carsCleared: v.carsCleared, stormCharged, overrides: parseOverrides(v.lineOverrides),
-    depthCm: own ?? v.snowEvent?.measuredCm ?? null, // depth for the tier: what the crew measured here, else the storm's
+    depthCm: doneAt !== undefined ? doneAt : depthForDone(v), // the depth it was done at (none kept: done before depths were)
     isRedo: v.isRedo, isReturn: v.isReturn, returnPriceCents: v.returnPriceCents,
   }, iceMeltCents, extras);
   if (lines.length) await tx.visitCharge.createMany({ data: lines.map((l) => ({ ...l, businessId: v.businessId, visitId })) });
@@ -71,9 +83,8 @@ export async function rebuildCharges(tx: Tx, visitId: string) {
 }
 
 /**
- * Re-price every completed, not-yet-invoiced visit of a storm, oldest first. Called when the storm's measured depth
- * changes (depth tiers) and when a push that carried the once-per-storm charge is reopened or cancelled (the charge
- * must land on another completed push, not vanish).
+ * Re-price every completed, not-yet-invoiced visit of a storm, oldest first. Called when a push that carried the
+ * once-per-storm charge is reopened or cancelled (the charge must land on another completed push, not vanish).
  */
 export async function rebuildStormCharges(tx: Tx, snowEventId: string, jobId?: string) {
   const done = await tx.visit.findMany({ where: { snowEventId, state: "COMPLETED", ...(jobId ? { jobId } : {}) }, orderBy: { completedAt: "asc" }, select: { id: true } });

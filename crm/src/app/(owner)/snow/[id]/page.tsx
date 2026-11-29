@@ -94,7 +94,7 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
       />
       <Flash error={sp.error} />
       {live && <LiveRefresh />}
-      {sp.done === "depth" && <Notice tone="good">Depth saved. Visits and prices follow it.</Notice>}
+      {sp.done === "depth" && <Notice tone="good">Depth saved. Visits still to do follow it; clearings already done keep the depth they were done at.</Notice>}
       {sp.done === "push" && <Notice tone="good">Push added. Its visits are on today’s route.</Notice>}
       <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="To do" value={open} tone={open > 0 && bylaw?.level === "over" ? "bad" : open > 0 && bylaw?.level === "soon" ? "warn" : undefined} />
@@ -155,7 +155,7 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
                 <div className="flex-1"><Field label="Measured depth (cm)"><Input name="cm" type="number" inputMode="numeric" min={0} max={300} defaultValue={ev.measuredCm ?? ""} required /></Field></div>
                 <Button variant="secondary">Update depth</Button>
               </form>
-              <p className="mt-1.5 text-xs text-ink-soft">Deeper adds plans that now qualify; shallower skips visits not started yet.{ev.autoPushes.length > 0 && " Clearings finished before an extra day was added keep the depth they were done at."}</p>
+              <p className="mt-1.5 text-xs text-ink-soft">Deeper adds plans that now qualify; shallower skips visits not started yet. Clearings already done keep the depth they were done at: correct one on its visit page.</p>
               <div className="mt-4 space-y-3 border-t border-line-soft pt-4">
                 {/* Two taps, the second naming what it adds (the server checks the number). A new push closes it again. */}
                 <details key={ev.pushCount} className="group">

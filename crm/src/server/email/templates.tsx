@@ -23,6 +23,7 @@ import { signedMediaPath } from "../media";
 import { clientName } from "../queries";
 import { dayCount, dayLines } from "../runner";
 import { db } from "../db";
+import { renewable } from "../ops/jobs";
 import { CampaignEmail } from "@/emails/campaign";
 import { clickUrl, openPixelUrl, RENEW_LINK, unsubscribeUrl, type Block } from "../ops/campaigns";
 import { env } from "../env";
@@ -403,7 +404,7 @@ const planRenewal: Template<{ clientId: string; seasonId: string }> = {
   async render(p, ctx) {
     const [c, season, last] = await Promise.all([
       db.client.findUniqueOrThrow({ where: { id: p.clientId } }), db.season.findUniqueOrThrow({ where: { id: p.seasonId } }),
-      db.job.findFirst({ where: { clientId: p.clientId, kind: "SNOW_PLAN" }, orderBy: { createdAt: "desc" } }),
+      renewable(ctx.businessId, p.seasonId, p.clientId).then(async (r) => r[0] ?? db.job.findFirst({ where: { clientId: p.clientId, kind: "SNOW_PLAN" }, orderBy: { createdAt: "desc" } })), // the plan still to renew, when one address already is
     ]);
     const raw = await mintToken(db, ctx.businessId, "CLIENT_HUB", { clientId: c.id });
     return <PlanRenewal name={clientName(c)} season={season.name} price={`${parseTiers(last?.depthTiers).length ? "from " : ""}${money(last?.pricePerPushCents ?? 3000)}`} seasonPrice={last?.snowBillingMode === "SEASONAL" && last.seasonalPriceCents ? money(last.seasonalPriceCents) : undefined} url={`${env.appUrl}/hub/${raw}`} site={env.siteUrl} phone={env.phone} />;

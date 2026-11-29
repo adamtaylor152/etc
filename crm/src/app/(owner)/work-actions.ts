@@ -9,7 +9,7 @@ import { z } from "zod";
 import type { SkipReason, VisitState } from "@/generated/prisma/client";
 import { requireOwner } from "@/server/auth";
 import { bookRedo } from "@/server/ops/redo";
-import { addReturnVisit, addVisit, deleteVisit, scheduleVisit, setIceMeltBags, transitionVisit } from "@/server/ops/visits";
+import { addReturnVisit, addVisit, deleteVisit, scheduleVisit, setIceMeltBags, setVisitDepth, transitionVisit } from "@/server/ops/visits";
 import { createSnowPlan, renewalCandidates, renewalSeason, setJobClosed, setPlanPaused, updatePlan, type PlanBilling } from "@/server/ops/jobs";
 import { db } from "@/server/db";
 import { enqueue, kickOutbox } from "@/server/email/outbox";
@@ -78,6 +78,15 @@ export async function visitRedo(f: FormData) {
 export async function visitIceMeltBags(f: FormData) {
   const user = await requireOwner();
   await run(f, () => setIceMeltBags(user, str(f, "id"), str(f, "bags") ? bags.parse(str(f, "bags")) : null));
+}
+
+/** The owner corrects the depth a done visit was priced on: re-prices that visit, while it isn't on an invoice. */
+export async function visitDepth(f: FormData): Promise<Refusal | void> {
+  const user = await requireOwner();
+  const no = await refused(async () => setVisitDepth(user, str(f, "id"), parsedField(f, "depthCm", cm)));
+  if (no) return no;
+  revalidatePath("/", "layout");
+  redirect(`${back(f)}?done=depth`);
 }
 
 export async function visitSchedule(f: FormData) {
