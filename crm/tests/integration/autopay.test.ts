@@ -1,6 +1,7 @@
 // Against a real database, with Stripe replaced by fakes (nothing here talks to Stripe): an invoice sent to a client
 // with auto-pay on is stamped, charged once however often the scheduler or webhook runs, retried on a schedule when the
 // card is declined, and handed to the owner when the tries run out. The key below only makes stripeEnabled() true.
+import pg from "pg";
 import Stripe from "stripe";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { POST } from "@/app/api/stripe/webhook/route";
@@ -10,8 +11,8 @@ import { addDays, dateOnly, todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { renderMessage } from "@/server/email/outbox";
 import { env } from "@/server/env";
-import { runAutoPay, setAutoPay, settleAttempt, type AutoPayDeps } from "@/server/ops/autopay";
-import { createCustomInvoice, sendInvoice } from "@/server/ops/invoices";
+import { cardDetached, runAutoPay, setAutoPay, settleAttempt, type AutoPayDeps } from "@/server/ops/autopay";
+import { createCustomInvoice, recordPayment, sendInvoice } from "@/server/ops/invoices";
 import { parseSettings } from "@/server/settings";
 
 type Args = Parameters<AutoPayDeps["charge"]>[0];
@@ -23,6 +24,26 @@ function fakeStripe(answer: (a: Args, call: number) => ChargeResult) {
     fee: async () => 175, retrieve: async (id) => ({ piId: id, status: "succeeded" }), cancel: async () => {},
   };
   return { calls, deps };
+}
+const paid = (a: Args): ChargeResult => ({ piId: `pi_${a.attemptId}`, status: "succeeded", amountReceived: a.amountCents });
+
+/**
+ * Freezes the next database statement matching `re` (and with it whoever sent it) until release() is called: how a
+ * scheduler is stopped at an exact point, with no timing involved. `reached` resolves once it is frozen there.
+ */
+function freezeAt(re: RegExp) {
+  const proto = pg.Client.prototype as unknown as { query: (...args: unknown[]) => unknown };
+  const orig = proto.query;
+  let release!: () => void, arrived!: () => void;
+  const gate = new Promise<void>((r) => { release = r; }), reached = new Promise<void>((r) => { arrived = r; });
+  proto.query = function (this: unknown, ...args: unknown[]) {
+    const q = args[0] as string | { text?: string };
+    if (!re.test(typeof q === "string" ? q : q?.text ?? "")) return orig.apply(this, args);
+    proto.query = orig;
+    arrived();
+    return gate.then(() => orig.apply(this, args));
+  };
+  return { reached, release };
 }
 
 let bid: string, before: Prisma.JsonValue, keyBefore: string | undefined;
@@ -56,9 +77,19 @@ async function dueInvoice(tag: string, cents = 5000) {
   const sent = await db.invoice.findUniqueOrThrow({ where: { id: draft.id } });
   const scope = { clientId: client.id };
   const makeDue = () => db.invoice.update({ where: { id: draft.id }, data: { autoPayOn: toDbDate(todayLocal()) } }); // as if the days had passed
-  const inv = () => db.invoice.findUniqueOrThrow({ where: { id: draft.id }, include: { payments: true, autoPayAttempts: { orderBy: { n: "asc" } } } });
+  const read = (invoiceId: string) => db.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { payments: true, autoPayAttempts: { orderBy: { n: "asc" } } } });
+  const inv = () => read(draft.id);
   const emails = (template: string) => db.emailMessage.findMany({ where: { template, entityId: draft.id } });
-  return { owner, client, sent, scope, makeDue, inv, emails };
+  /** A second invoice for the same client, due today; the first is made due yesterday, so the scheduler takes it first. */
+  const second = async (cents = 5000) => {
+    const d2 = await createCustomInvoice(owner, { clientId: client.id, subject: "Snow clearing", lines: [{ name: "Walkway", quantity: 1, unitPriceCents: cents }] });
+    await sendInvoice(owner, d2.id);
+    await db.invoice.update({ where: { id: draft.id }, data: { autoPayOn: toDbDate(addDays(todayLocal(), -1)) } });
+    await db.invoice.update({ where: { id: d2.id }, data: { autoPayOn: toDbDate(todayLocal()) } });
+    return { id: d2.id, inv: () => read(d2.id) };
+  };
+  const credits = () => db.clientCredit.count({ where: { clientId: client.id } });
+  return { owner, client, sent, scope, makeDue, inv, emails, second, credits };
 }
 
 describe("auto-pay", () => {
@@ -75,7 +106,14 @@ describe("auto-pay", () => {
     expect(stripe.calls).toHaveLength(0);
 
     await t.makeDue();
-    await Promise.all([runAutoPay(stripe.deps, new Date(), t.scope), runAutoPay(stripe.deps, new Date(), t.scope)]); // two schedulers at once
+    // Two schedulers, stopped at the worst moment rather than raced: B has read its batch and is frozen just before it
+    // reads the attempts (the old code) or takes the invoice lock (now); A then charges and settles; B carries on.
+    const b = freezeAt(/FROM "public"\."AutoPayAttempt"[\s\S]*"invoiceId" IN|FROM "Invoice" WHERE id = \$1 FOR UPDATE/);
+    const runB = runAutoPay(stripe.deps, new Date(), t.scope);
+    await b.reached;
+    await runAutoPay(stripe.deps, new Date(), t.scope); // scheduler A, start to finish
+    b.release();
+    await runB;
     await runAutoPay(stripe.deps, new Date(), t.scope);
     expect(stripe.calls).toHaveLength(1);
     expect(stripe.calls[0]).toMatchObject({ amountCents: 5000, customerId: t.client.stripeCustomerId, paymentMethodId: t.client.cardPaymentMethodId, idempotencyKey: `autopay:${t.sent.id}:1` });
@@ -93,6 +131,105 @@ describe("auto-pay", () => {
     inv = await t.inv();
     expect(inv.payments).toHaveLength(1);
     expect(inv.amountPaidCents).toBe(5000);
+  });
+
+  it("two schedulers truly at once, many invoices: each is charged once", async () => {
+    const t = await dueInvoice("many");
+    const ids = [t.sent.id];
+    for (let i = 0; i < 5; i++) ids.push((await t.second()).id);
+    await db.invoice.updateMany({ where: { id: { in: ids } }, data: { autoPayOn: toDbDate(todayLocal()) } });
+    const stripe = fakeStripe(paid);
+    await Promise.all([1, 2, 3].map(() => runAutoPay(stripe.deps, new Date(), t.scope)));
+    expect(stripe.calls.map((c) => c.idempotencyKey).sort()).toEqual(ids.map((id) => `autopay:${id}:1`).sort());
+    expect(await db.payment.count({ where: { clientId: t.client.id } })).toBe(ids.length);
+    expect(await t.credits()).toBe(0);
+  });
+
+  // ONE scheduler: what it read at the start of the run is old news by the time it reaches the client's second invoice.
+  // Each thing below happens while the first invoice is being charged (inside the Stripe call).
+  const meanwhile = async (tag: string, during: (t: Awaited<ReturnType<typeof dueInvoice>>, secondId: string) => Promise<unknown>) => {
+    const t = await dueInvoice(tag);
+    const two = await t.second();
+    const stripe = fakeStripe(paid);
+    const first = stripe.deps.charge;
+    stripe.deps.charge = async (a) => { if (a.invoiceId === t.sent.id) await during(t, two.id); return first(a); };
+    await runAutoPay(stripe.deps, new Date(), t.scope);
+    expect(stripe.calls[0]).toMatchObject({ invoiceId: t.sent.id, amountCents: 5000 }); // the first one was charged as usual
+    return { t, two, stripe };
+  };
+
+  it("paid by e-Transfer after the batch was read: the card is not charged for it", async () => {
+    const { t, two, stripe } = await meanwhile("et", (t, id) => recordPayment(t.owner, { invoiceId: id, method: "ETRANSFER", amountCents: 5000 }));
+    expect(stripe.calls).toHaveLength(1);
+    const inv = await two.inv();
+    expect(inv).toMatchObject({ status: "PAID", amountPaidCents: 5000 });
+    expect(inv.payments.map((p) => p.method)).toEqual(["ETRANSFER"]);
+    expect(inv.autoPayAttempts).toHaveLength(0);
+    expect(await t.credits()).toBe(0); // no second $50 kept as credit
+  });
+
+  it("auto-pay turned off after the batch was read: nothing more is charged", async () => {
+    const { two, stripe } = await meanwhile("wd", (t) => setAutoPay(t.client.id, false, { actorType: "CLIENT", actorClientId: t.client.id }));
+    expect(stripe.calls).toHaveLength(1);
+    expect(await two.inv()).toMatchObject({ status: "AWAITING_PAYMENT", autoPayState: "STOPPED", amountPaidCents: 0, autoPayAttempts: [] });
+  });
+
+  it("card removed after the batch was read: nothing more is charged", async () => {
+    const { two, stripe } = await meanwhile("rm", (t) => cardDetached(t.client.cardPaymentMethodId!));
+    expect(stripe.calls).toHaveLength(1);
+    expect(await two.inv()).toMatchObject({ status: "AWAITING_PAYMENT", autoPayState: "STOPPED", amountPaidCents: 0, autoPayAttempts: [] });
+  });
+
+  it("part paid after the batch was read: the card is charged what is left, not what was owed", async () => {
+    const { t, two, stripe } = await meanwhile("part", (t, id) => recordPayment(t.owner, { invoiceId: id, method: "ETRANSFER", amountCents: 2000 }));
+    expect(stripe.calls).toHaveLength(2);
+    expect(stripe.calls[1]).toMatchObject({ invoiceId: two.id, amountCents: 3000, idempotencyKey: `autopay:${two.id}:1` });
+    const inv = await two.inv();
+    expect(inv).toMatchObject({ status: "PAID", amountPaidCents: 5000 });
+    expect(inv.autoPayAttempts.map((a) => a.amountCents)).toEqual([3000]);
+    expect(await t.credits()).toBe(0);
+  });
+
+  it("a crash between the claim and Stripe: nothing new is started, and the same request is repeated later", async () => {
+    const t = await dueInvoice("crash");
+    await t.makeDue();
+    let dead = true;
+    const stripe = fakeStripe(paid);
+    const ok = stripe.deps.charge;
+    stripe.deps.charge = async (a) => { if (dead) throw new Error("the process died here"); return ok(a); };
+    await runAutoPay(stripe.deps, new Date(), t.scope); // claimed, then died before Stripe heard anything
+    let inv = await t.inv();
+    expect(inv.autoPayAttempts.map((a) => [a.n, a.status, a.amountCents, a.stripePaymentIntentId])).toEqual([[1, "PENDING", 5000, null]]);
+    dead = false;
+    await runAutoPay(stripe.deps, new Date(), t.scope); // the next run, minutes later: a charge may be in flight, so it starts nothing
+    expect(stripe.calls).toHaveLength(0);
+    await runAutoPay(stripe.deps, new Date(Date.now() + 11 * 60_000), t.scope); // once the claim is stale: the SAME request
+    await runAutoPay(stripe.deps, new Date(Date.now() + 71 * 60_000), t.scope);
+    expect(stripe.calls.map((c) => [c.idempotencyKey, c.amountCents])).toEqual([[`autopay:${t.sent.id}:1`, 5000]]);
+    inv = await t.inv();
+    expect(inv).toMatchObject({ status: "PAID", amountPaidCents: 5000, autoPayState: "PAID" });
+    expect(inv.payments).toHaveLength(1);
+    expect(inv.autoPayAttempts.map((a) => a.status)).toEqual(["SUCCEEDED"]);
+  });
+
+  it("a crash, then the client turns auto-pay off or pays part: the request is not repeated and the owner is told", async () => {
+    for (const change of ["off", "part"] as const) {
+      const t = await dueInvoice(`crash${change}`);
+      await t.makeDue();
+      const stripe = fakeStripe(paid);
+      stripe.deps.charge = async () => { throw new Error("the process died here"); };
+      await runAutoPay(stripe.deps, new Date(), t.scope);
+      if (change === "off") await setAutoPay(t.client.id, false, { actorType: "CLIENT", actorClientId: t.client.id });
+      else await recordPayment(t.owner, { invoiceId: t.sent.id, method: "ETRANSFER", amountCents: 2000 });
+      const later = fakeStripe(paid);
+      await runAutoPay(later.deps, new Date(Date.now() + 11 * 60_000), t.scope);
+      await runAutoPay(later.deps, new Date(Date.now() + 71 * 60_000), t.scope);
+      expect(later.calls).toHaveLength(0);
+      const inv = await t.inv();
+      expect(inv.autoPayAttempts.map((a) => [a.status, a.failureCode])).toEqual([["FAILED", "unknown"]]); // not stranded as PENDING
+      expect(inv).toMatchObject({ status: "AWAITING_PAYMENT", amountPaidCents: change === "part" ? 2000 : 0, autoPayOn: null });
+      expect(await db.emailMessage.count({ where: { template: "owner.notice", dedupeKey: { startsWith: `autopay:${inv.autoPayAttempts[0].id}:unknown` } } })).toBe(env.ownerEmails.length);
+    }
   });
 
   it("webhook first, direct answer second: still one payment", async () => {
