@@ -65,7 +65,9 @@ describe("a person's page", () => {
   it("turning off someone with work booked asks first; their work then shows as nobody's", async () => {
     await setup();
     const { personAccess } = await import("@/app/(owner)/settings/team/actions");
-    const job = await db.job.findFirstOrThrow({ where: { businessId: bid } });
+    const client = await db.client.create({ data: { businessId: bid, firstName: "Booked", lastName: t, email: `booked-${t}@example.test`, source: "MANUAL" } });
+    const property = await db.property.create({ data: { businessId: bid, clientId: client.id, formatted: `${t} Booked St SW`, normalized: `${t} booked st sw` } });
+    const job = await db.job.create({ data: { businessId: bid, number: 900_000 + Math.floor(Math.random() * 90_000), clientId: client.id, propertyId: property.id, kind: "ONE_OFF", title: "Booked", billingType: "PER_VISIT", invoiceSchedule: "ON_COMPLETION" } });
     const v = await db.visit.create({ data: { businessId: bid, jobId: job.id, propertyId: job.propertyId, scheduledDate: toDbDate(todayLocal()), assignees: { create: { userId: id } } } });
     const f = new FormData(); f.set("id", id); f.set("role", "CREW");
     expect(await personAccess(f)).toMatchObject({ confirm: expect.stringContaining("1 visit still to do") });
@@ -73,7 +75,7 @@ describe("a person's page", () => {
     f.set("confirmed", "1");
     await expect(personAccess(f)).rejects.toThrow("tab=access");
     expect((await loadAvailability(bid, todayLocal(), todayLocal())).busy.find((b) => b.id === v.id)?.userIds).toEqual([]);
-    await db.visit.delete({ where: { id: v.id } });
+    await db.visit.delete({ where: { id: v.id } }); await db.job.delete({ where: { id: job.id } }); await db.property.delete({ where: { id: property.id } }); await db.client.delete({ where: { id: client.id } });
     await updateTeamMember(owner.current, id, { active: true });
   });
   it("signing someone out everywhere never signs out the owner doing it", async () => {
