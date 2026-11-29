@@ -8,7 +8,10 @@ export function ScheduleTabs({ active, sub, actions }: { active: (typeof TABS)[n
   return (
     <>
       <PageHeader title="Schedule" actions={actions} />
-      <Tabs items={TABS.map(([href, label]) => ({ href, label }))} active={TABS.find(([href]) => href === active)![1]} />
+      {/* All four fit across a phone. */}
+      <div className="max-sm:[&_nav]:justify-between max-sm:[&_nav]:gap-0 max-sm:[&_a]:px-1.5 max-sm:[&_a]:text-[13px]">
+        <Tabs items={TABS.map(([href, label]) => ({ href, label }))} active={TABS.find(([href]) => href === active)![1]} />
+      </div>
       {sub && <p className="mb-4 max-w-[70ch] text-sm text-ink-soft">{sub}</p>}
     </>
   );

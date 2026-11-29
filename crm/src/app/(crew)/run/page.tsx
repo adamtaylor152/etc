@@ -20,7 +20,7 @@ export default async function Run({ searchParams }: PageProps<"/run">) {
   const stops = await runStops(user.businessId, date, who);
   const seg = (on: boolean) => `inline-flex min-h-9 max-sm:min-h-11 items-center rounded-md px-3 text-sm font-semibold focus-visible:outline-sky ${on ? "bg-white text-night" : "text-white/75 hover:text-white"}`;
   return (
-    <div data-night className={`text-white ${owner ? "lg:mx-auto lg:max-w-5xl lg:rounded-2xl lg:bg-night lg:p-8 lg:shadow-lift" : ""}`}>
+    <div data-night className={`text-white ${owner ? "lg:mx-auto lg:max-w-4xl lg:rounded-2xl lg:bg-night lg:p-8 lg:shadow-lift" : ""}`}>
       {/* The dark backdrop covers the whole page behind the frame's content, whichever frame (crew or owner) is around it. */}
       <div aria-hidden className={`pointer-events-none fixed inset-0 -z-10 bg-night ${owner ? "lg:hidden" : ""}`} />
       <div className="mx-auto mb-4 max-w-lg lg:max-w-none">

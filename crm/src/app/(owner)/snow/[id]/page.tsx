@@ -196,7 +196,7 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
                   {list.map((v) => (
                     <li key={v.id}>
                       <Link href={`/visits/${v.id}`} className="-mx-2 flex min-h-11 items-center justify-between gap-3 rounded-lg px-2 py-2 text-sm hover:bg-tint">
-                        <span className="min-w-0"><span className="font-semibold">{v.property.formatted}</span><span className="block tabular-nums text-ink-soft">{clientName(v.job.client)}{v.pushNumber && v.pushNumber > 1 && ` · push ${v.pushNumber}`}{v.isReturn && " · return visit"}</span>{whoWhen(v) && <span className="block tabular-nums text-ink-soft">{whoWhen(v)}</span>}</span>
+                        <span className="min-w-0"><span className="font-semibold">{v.property.formatted.replace(/, Calgary.*$/, "")}</span><span className="block tabular-nums text-ink-soft">{clientName(v.job.client)}{v.pushNumber && v.pushNumber > 1 && ` · push ${v.pushNumber}`}{v.isReturn && " · return visit"}</span>{whoWhen(v) && <span className="block tabular-nums text-ink-soft">{whoWhen(v)}</span>}</span>
                         <Badge tone={v.state === "COMPLETED" ? "green" : v.state === "SKIPPED" || v.state === "CANCELLED" ? "gray" : "blue"}>{v.state === "COMPLETED" ? "Done" : v.state === "SKIPPED" ? "Skipped" : v.state === "CANCELLED" ? "Cancelled" : v.state === "EN_ROUTE" ? "On the way" : v.state === "IN_PROGRESS" ? "On site" : "To do"}</Badge>
                       </Link>
                     </li>

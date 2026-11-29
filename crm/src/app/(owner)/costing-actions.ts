@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireOwner } from "@/server/auth";
 import { addExpense, addTime, approveTime, deleteExpense, deleteTime, parseHours as minutes, startTimer, stopEntry, stopTimer, unapproveTime, updateExpense, updateTime } from "@/server/ops/costing";
+import { refused, type Refusal } from "@/server/refused";
 import { TransitionError } from "@/server/status/visit";
 import { safePath } from "@/server/safe-path";
 
@@ -37,11 +38,13 @@ export async function timeUnapprove(f: FormData) {
   const user = await requireOwner();
   await run(f, async () => unapproveTime(user, { userId: str(f, "userId"), from: day(f, "from"), to: day(f, "to") }));
 }
-export async function expenseAdd(f: FormData) {
+export async function expenseAdd(f: FormData): Promise<Refusal | void> {
   const user = await requireOwner();
   const file = f.get("receipt");
   const receipt = file instanceof File && file.size > 0 ? { bytes: Buffer.from(await file.arrayBuffer()), contentType: file.type, filename: file.name } : undefined;
-  await run(f, () => addExpense(user, { jobId: str(f, "jobId") || undefined, date: str(f, "date"), category: str(f, "category"), description: str(f, "description"), amountCents: cents(f, "amount"), gstCents: cents(f, "gst"), vendor: str(f, "vendor"), receipt }));
+  const no = await refused(() => addExpense(user, { jobId: str(f, "jobId") || undefined, date: str(f, "date"), category: str(f, "category"), description: str(f, "description"), amountCents: cents(f, "amount"), gstCents: cents(f, "gst"), vendor: str(f, "vendor"), receipt }));
+  if (no) return no;
+  revalidatePath(back(f).split("?")[0]);
   revalidatePath("/expenses");
   redirect(`${back(f)}${back(f).includes("?") ? "&" : "?"}spent=1`);
 }

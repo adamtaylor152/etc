@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Check, ChevronLeft, ChevronRight, Download, Lock, Trash2 } from "lucide-react";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Flash } from "@/components/flash";
+import { ScrollActive } from "@/components/scroll-active";
 import { Button, ButtonLink, Card, PageHeader, btn, inputCls } from "@/components/ui";
 import { timeAdd, timeApprove, timeDelete, timeStop, timeUnapprove, timeUpdate } from "../costing-actions";
 import { addDays, mondayOf, todayLocal } from "@/server/dates";
@@ -81,7 +82,7 @@ export default async function Timesheets({ searchParams }: PageProps<"/timesheet
             <thead>
               <tr className="text-xs font-medium text-ink-soft">
                 <th scope="col" className="sticky left-0 z-10 border-b border-line bg-white px-4 py-2.5 text-left font-medium">Person</th>
-                {days.map((d) => <th key={d} scope="col" className={`whitespace-nowrap border-b border-line px-1.5 py-2.5 text-right font-medium ${d === today ? "bg-tint font-semibold text-navy" : ""}`}>{utc(d, { weekday: "short", day: "numeric" })}{d === today && <span className="block text-[0.7rem] font-medium text-blue-deep">today</span>}</th>)}
+                {days.map((d) => <th key={d} scope="col" aria-current={d === today ? "date" : undefined} className={`whitespace-nowrap border-b border-line px-1.5 py-2.5 text-right font-medium ${d === today ? "bg-tint font-semibold text-navy" : ""}`}>{utc(d, { weekday: "short", day: "numeric" })}{d === today && <span className="block text-[0.7rem] font-medium text-blue-deep">today</span>}</th>)}
                 <th scope="col" className="border-b border-l border-line px-2 py-2.5 text-right font-medium">Total</th>
                 <th scope="col" className="border-b border-line px-2 py-2.5 text-right font-medium">Approved</th>
                 <th scope="col" className="whitespace-nowrap border-b border-line px-2 py-2.5 text-right font-medium">Not yet</th>
@@ -115,6 +116,7 @@ export default async function Timesheets({ searchParams }: PageProps<"/timesheet
               })}
             </tbody>
           </table>
+          <ScrollActive active={monday} />
         </div>
         {!people.length && <p className="px-4 py-8 text-center text-sm text-ink-soft">No team members yet. Add people in Settings.</p>}
         {!who && <form action={timeApprove} className="flex flex-wrap items-end gap-x-3 gap-y-2 border-t border-line bg-tint/50 px-4 py-3 text-sm">

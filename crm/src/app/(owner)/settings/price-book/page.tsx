@@ -4,7 +4,7 @@ import { requireOwner } from "@/server/auth";
 import { DetailHeader } from "@/components/detail-header";
 import { KeepForm } from "@/components/keep-form";
 import { Saved, SwitchRow, primaryWhenOpen, rowToggle } from "@/components/settings/fields";
-import { Badge, Button, Card, Empty, Field, Input, Textarea, btn, inputCls, FormActions } from "@/components/ui";
+import { Badge, Button, Card, Empty, Field, Input, Textarea, btn, chip, inputCls, FormActions } from "@/components/ui";
 import type { Service } from "@/generated/prisma/client";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
@@ -55,7 +55,7 @@ export default async function PriceBook({ searchParams }: PageProps<"/settings/p
     db.service.findMany({ where: { businessId: bid }, orderBy: [{ active: "desc" }, { sortOrder: "asc" }, { name: "asc" }] }),
     db.checklistTemplate.findMany({ where: { businessId: bid, active: true }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } }),
   ]);
-  // Rows stay in the order pickers and the booking page use (the arrows change it), so the category is a column,
+  // Rows stay in the order pickers and the booking page use (the arrows behind Reorder change it), so the category is a column,
   // not a group; archived services sit together at the end under their own heading.
   const category = (sv: Service) => CATEGORIES[sv.category as keyof typeof CATEGORIES] ?? sv.category;
   return (
@@ -65,8 +65,10 @@ export default async function PriceBook({ searchParams }: PageProps<"/settings/p
       <Saved when={!!sp.saved} />
       <div className="space-y-5">
         {services.length === 0 ? <Empty action={<a href="#new" className={btn("secondary")}>Add your first service</a>}>No services yet. Add what you sell and it shows up in quote, job and invoice line pickers.</Empty> : (
-          <section className="overflow-hidden rounded-xl border border-line bg-white shadow-card" aria-label="Services">
-            <div className={`hidden border-b border-line py-2 pl-[5.75rem] pr-[6.25rem] text-xs font-medium text-ink-soft ${COLS} sm:hidden! 2xl:grid!`}>
+          <section className="group/book overflow-hidden rounded-xl border border-line bg-white shadow-card" aria-label="Services">
+            {/* The arrows show while this is ticked (CSS :has). Moving a row reloads the list around it, so it stays ticked. */}
+            <div className="flex justify-end border-b border-line px-3 py-2"><label className={chip}><input type="checkbox" name="reorder" autoComplete="off" className="size-4" />Reorder</label></div>
+            <div className={`hidden border-b border-line py-2 pl-4 group-has-[[name=reorder]:checked]/book:pl-[5.75rem] pr-[6.25rem] text-xs font-medium text-ink-soft ${COLS} sm:hidden! 2xl:grid!`}>
               <span>Service</span><span>Category</span><span className="text-right">Usual time</span><span className="text-right">Our cost</span><span className="text-right">Price</span><span>Unit</span><span />
             </div>
             <ul>
@@ -78,14 +80,14 @@ export default async function PriceBook({ searchParams }: PageProps<"/settings/p
                     {firstArchived && <h2 className="border-b border-line-soft bg-tint px-4 py-2 text-xs font-medium text-ink-soft">Archived: kept on past quotes, jobs and invoices, hidden from pickers and booking</h2>}
                     <div className="group/row relative">
                       {sv.active && (
-                        <form action={serviceMove} className={`absolute left-3 top-3 flex gap-1 max-sm:left-2 max-sm:top-1.5 ${centred}`}>
+                        <form action={serviceMove} className={`absolute left-3 top-3 hidden gap-1 group-has-[[name=reorder]:checked]/book:flex max-sm:left-2 max-sm:top-1.5 ${centred}`}>
                           <input type="hidden" name="id" value={sv.id} />
                           <button name="dir" value="up" disabled={i === 0} aria-label={`Move ${sv.name} up`} title="Move up" className={moveBtn}><ArrowUp className="size-4" aria-hidden /></button>
                           <button name="dir" value="down" disabled={!services[i + 1]?.active} aria-label={`Move ${sv.name} down`} title="Move down" className={moveBtn}><ArrowDown className="size-4" aria-hidden /></button>
                         </form>
                       )}
                       <details className="group">
-                        <summary className={`list-none min-h-14 cursor-pointer py-3 pl-[5.75rem] pr-4 text-sm max-sm:pl-[6.75rem] sm:pr-[6.25rem] hover:bg-tint/60 ${COLS}`}>
+                        <summary className={`list-none min-h-14 cursor-pointer py-3 pl-4 pr-4 text-sm group-has-[[name=reorder]:checked]/book:pl-[5.75rem] max-sm:group-has-[[name=reorder]:checked]/book:pl-[6.75rem] sm:pr-[6.25rem] hover:bg-tint/60 ${COLS}`}>
                           <span className="block min-w-0"><span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span className={`font-semibold ${sv.active ? "" : "text-ink-soft"}`}>{sv.name}</span>
                             {sv.active && sv.bookable && <Badge tone="blue">Bookable</Badge>}

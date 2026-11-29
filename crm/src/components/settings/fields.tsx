@@ -40,8 +40,11 @@ export const primaryWhenOpen = "group-open:border-blue group-open:bg-blue group-
 /** The quiet "Edit / Close" at the end of such a row. */
 export const rowToggle = "inline-flex shrink-0 items-center gap-1 text-sm font-medium text-ink-soft group-hover:text-navy group-open:text-navy";
 
-/** Inline flow (no left margin: a control that starts a line starts where the text does), so a long sentence wraps mid-sentence around its controls instead of dropping whole chunks to new lines. */
-export const inlineRow = "block text-sm [&>input]:mr-1 [&>input]:my-1 [&>input]:align-middle [&>select]:mr-1 [&>select]:my-1 [&>select]:align-middle";
+/** Inline flow (no left margin: a control that starts a line starts where the text does), so a long sentence wraps mid-sentence around its controls instead of dropping whole chunks to new lines. Wrap its phrases in <Keep>. */
+export const inlineRow = "block text-sm [&_:is(input,select)]:mr-1 [&_:is(input,select)]:my-1 [&_:is(input,select)]:align-middle";
+
+/** A phrase of an InlineField ("Send [3] days"): it goes to the next line whole rather than breaking in the middle. */
+export const Keep = ({ children }: { children: ReactNode }) => <span className="inline-block max-w-full">{children}</span>;
 
 /** A sentence with controls in it: reads naturally on a desk, wraps cleanly on a phone. */
 export function InlineField({ children }: { children: ReactNode }) {

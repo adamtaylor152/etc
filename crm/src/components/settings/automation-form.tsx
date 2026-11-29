@@ -6,7 +6,7 @@ import { saveAutomations } from "@/app/(owner)/settings/actions";
 import { SETTING_DAYS, SETTING_LABELS, settingDescription, type Settings, type ToggleKey } from "@/server/settings";
 import { smsEnabled } from "@/server/sms";
 import { stripeEnabled } from "@/server/stripe";
-import { InlineField, inlineCls, numCls, SwitchRow } from "./fields";
+import { InlineField, inlineCls, Keep, numCls, SwitchRow } from "./fields";
 
 export function AutomationForm({ title, keys, settings, back, children }: { title: string; keys: ToggleKey[]; settings: Settings; back: string; children?: ReactNode }) {
   const cards = stripeEnabled(), texting = smsEnabled();
@@ -27,11 +27,11 @@ function Toggle({ k, settings, describe, cards }: { k: ToggleKey; settings: Sett
   const days = k in SETTING_DAYS ? SETTING_DAYS[k as keyof typeof SETTING_DAYS] : null;
   return (
     <SwitchRow name={k} defaultChecked={settings[k]} label={SETTING_LABELS[k][0]} description={describe(SETTING_LABELS[k][1])}>
-      {days && <InlineField>{k === "lateFee" ? "Add it" : "Send"} <input name={days} type="number" min={1} max={60} defaultValue={settings[days]} className={numCls} /> {k === "lateFee" ? "days past due" : "days after the quote is sent"}</InlineField>}
-      {k === "lateFee" && <InlineField>Fee: $<input name="lateFeeDollars" type="number" min={0} max={1000} step="0.01" defaultValue={(settings.lateFeeCents / 100).toFixed(2)} aria-label="Flat late fee" className={`${inlineCls} ml-1 w-24`} /> plus <input name="lateFeePercent" type="number" min={0} max={25} step="0.5" defaultValue={settings.lateFeeBps / 100} aria-label="Percent of balance" className={numCls} /> % of what is owing</InlineField>}
+      {days && <InlineField><Keep>{k === "lateFee" ? "Add it" : "Send"} <input name={days} type="number" min={1} max={60} defaultValue={settings[days]} className={numCls} /> {k === "lateFee" ? "days past due" : "days"}</Keep>{k !== "lateFee" && <> <Keep>after the quote is sent</Keep></>}</InlineField>}
+      {k === "lateFee" && <InlineField><Keep>Fee: $<input name="lateFeeDollars" type="number" min={0} max={1000} step="0.01" defaultValue={(settings.lateFeeCents / 100).toFixed(2)} aria-label="Flat late fee" className={`${inlineCls} ml-1 w-24`} /></Keep> <Keep>plus <input name="lateFeePercent" type="number" min={0} max={25} step="0.5" defaultValue={settings.lateFeeBps / 100} aria-label="Percent of balance" className={numCls} /> %</Keep> <Keep>of what is owing</Keep></InlineField>}
       {k === "autoPay" && (
         <>
-          <InlineField>Wait <input name="autoPayGraceDays" type="number" min={0} max={14} defaultValue={settings.autoPayGraceDays} aria-label="Auto-pay: days between the invoice email and the charge" className={numCls} /> days between the invoice email and the charge</InlineField>
+          <InlineField><Keep>Wait <input name="autoPayGraceDays" type="number" min={0} max={14} defaultValue={settings.autoPayGraceDays} aria-label="Auto-pay: days between the invoice email and the charge" className={numCls} /> days</Keep> <Keep>between the invoice email and the charge</Keep></InlineField>
           <p className="text-xs text-ink-soft">{cards ? "Time for the client to object. 0 = charged the same day. Never before the invoice is due." : "Nothing is charged until card payments are set up."}</p>
         </>
       )}

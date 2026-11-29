@@ -2,6 +2,7 @@ import { requireOwner } from "@/server/auth";
 import { clientTagsBulk } from "../client-actions";
 import { Prisma } from "@/generated/prisma/client";
 import { ListPage, listHref, pageOf, sortRows } from "@/components/list-page";
+import { Menu } from "@/components/menu";
 import { Badge, Button, ButtonLink, btn } from "@/components/ui";
 import { addDays, dateOnly, fromLocalInput, localDayStart, prettyDate, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
@@ -80,7 +81,10 @@ export default async function Clients({ searchParams }: PageProps<"/clients">) {
   return (
     <ListPage
       title="Clients" base="/clients" params={params} at={at} newHref="/clients/new" newLabel="New client"
-      actions={<><ButtonLink href="/clients/import">Import</ButtonLink><a href="/api/export/clients" download className={btn("secondary")}>Export</a></>} searchPlaceholder="Search name, phone, email, address, tag"
+      actions={<>
+        <span className="hidden gap-2 sm:flex"><ButtonLink href="/clients/import">Import</ButtonLink><a href="/api/export/clients" download className={btn("secondary")}>Export</a></span>
+        <span className="sm:hidden"><Menu items={[{ label: "Import", href: "/clients/import" }, { label: "Export", href: "/api/export/clients" }]} /></span>
+      </>} searchPlaceholder="Search name, phone, email, address, tag"
       overview={(["active", "lead", "archived"] as const).map((s, n) => ({ label: s === "lead" ? "Leads" : s === "active" ? "Active" : "Archived", count: counts[n], dot: dot[s], active: status === s, href: listHref("/clients", params, { status: s }) }))}
       metrics={[
         { label: "New leads", value: newLeads, sub: "past 30 days", href: listHref("/clients", {}, { status: "lead" }) },

@@ -130,6 +130,26 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
               )}
             </Card>
           );
+  const payment = canPay && (
+            <>
+              <KeepForm action={paymentRecord} className="space-y-3">
+                <input type="hidden" name="invoiceId" value={inv.id} /><input type="hidden" name="back" value={here} />
+                <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[9rem_10rem_1fr_auto]">
+                  <Field label="Amount ($)"><Input name="amount" type="number" step="0.01" min="0.01" inputMode="decimal" defaultValue={(balance / 100).toFixed(2)} required className="text-right tabular-nums" /></Field>
+                  <Field label="Method">
+                    <select name="method" className={inputCls} defaultValue={inv.client.preferredPayment ?? "ETRANSFER"}>
+                      <option value="ETRANSFER">e-Transfer</option><option value="CASH">Cash</option><option value="CHEQUE">Cheque</option><option value="OTHER">Other</option>
+                    </select>
+                  </Field>
+                  <div className="col-span-2 sm:col-span-1"><Field label="Reference"><Input name="reference" placeholder={inv.etransferRef} /></Field></div>
+                  <Button variant={inv.status === "DRAFT" ? "secondary" : "primary"} className="col-span-2 sm:col-span-1">Save payment</Button>
+                </div>
+                <FieldError name="amount" />
+                <label className="flex items-start gap-2 text-sm max-sm:min-h-11 max-sm:items-center"><input type="checkbox" name="keepExtra" className="mt-0.5 size-4 shrink-0" /> If this is more than the balance, keep the extra as account credit for their next invoice</label>
+              </KeepForm>
+              <p className="mt-3 text-xs text-ink-soft">A receipt is emailed automatically. e-Transfers should mention <span className="font-semibold text-navy">{inv.etransferRef}</span>.</p>
+            </>
+  );
   return (
     <>
       <DetailHeader
@@ -150,7 +170,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
         </>}
         actions={<>
           {inv.status === "DRAFT" && <form action={invoiceSend}>{hidden}<Button>Send invoice</Button></form>}
-          {inv.status !== "DRAFT" && canPay && <a href="#record-payment" className={btn("primary")}>Record payment</a>}
+          {inv.status !== "DRAFT" && canPay && <a href="#record-payment" className={btn("secondary", "lg:hidden")}>Record payment</a>}
           {view === "PAID" && <span className="inline-flex min-h-10 items-center gap-1.5 px-1 text-sm font-semibold text-emerald-700"><CircleCheck className="size-4" strokeWidth={1.75} aria-hidden />Paid in full</span>}
           {inv.status === "AWAITING_PAYMENT" && <form action={invoiceSend}>{hidden}<Button variant="secondary">Resend</Button></form>}
           {inv.status === "DRAFT" && inv.kind !== "DEPOSIT" && <ButtonLink href={`${here}/edit`}>Edit</ButtonLink>}
@@ -206,23 +226,9 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
           </Card>
 
           {canPay && (
-            <Card id="record-payment" title="Record a payment">
-              <KeepForm action={paymentRecord} className="space-y-3">
-                <input type="hidden" name="invoiceId" value={inv.id} /><input type="hidden" name="back" value={here} />
-                <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[9rem_10rem_1fr_auto]">
-                  <Field label="Amount ($)"><Input name="amount" type="number" step="0.01" min="0.01" inputMode="decimal" defaultValue={(balance / 100).toFixed(2)} required className="text-right tabular-nums" /></Field>
-                  <Field label="Method">
-                    <select name="method" className={inputCls} defaultValue={inv.client.preferredPayment === "ETRANSFER" ? "ETRANSFER" : "CASH"}>
-                      <option value="CASH">Cash</option><option value="ETRANSFER">e-Transfer</option><option value="CHEQUE">Cheque</option><option value="OTHER">Other</option>
-                    </select>
-                  </Field>
-                  <div className="col-span-2 sm:col-span-1"><Field label="Reference"><Input name="reference" placeholder={inv.etransferRef} /></Field></div>
-                  <Button variant="secondary" className="col-span-2 sm:col-span-1">Save payment</Button>
-                </div>
-                <FieldError name="amount" />
-                <label className="flex items-start gap-2 text-sm max-sm:min-h-11 max-sm:items-center"><input type="checkbox" name="keepExtra" className="mt-0.5 size-4 shrink-0" /> If this is more than the balance, keep the extra as account credit for their next invoice</label>
-              </KeepForm>
-              <p className="mt-3 text-xs text-ink-soft">A receipt is emailed automatically. e-Transfers should mention <span className="font-semibold text-navy">{inv.etransferRef}</span>.</p>
+            <Card id="record-payment" title={inv.status === "DRAFT" ? undefined : "Record a payment"}>
+              {/* A draft is sent first; money that came early is still one tap away. */}
+              {inv.status === "DRAFT" ? <details><summary className="flex min-h-8 items-center font-display text-[0.95rem] font-semibold">Record a payment</summary><div className="mt-3">{payment}</div></details> : payment}
             </Card>
           )}
 

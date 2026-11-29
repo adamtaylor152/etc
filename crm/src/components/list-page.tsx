@@ -84,7 +84,7 @@ export function ListPage({ title, base, params, newHref, newLabel, actions, over
         <h1 className="font-display text-[1.7rem] font-semibold leading-tight sm:text-[2rem]">{title}</h1>
         <div className="flex flex-wrap items-center gap-2">
           {actions}
-          {newHref && <Link href={newHref} className={btn("primary")}><Plus className="-ml-1 size-4" aria-hidden />{newLabel ?? "New"}</Link>}
+          {newHref && <Link href={newHref} className={btn("primary", "max-sm:order-first")}><Plus className="-ml-1 size-4" aria-hidden />{newLabel ?? "New"}</Link>}
         </div>
       </div>
 
