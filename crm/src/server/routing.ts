@@ -1,6 +1,8 @@
 // Route order: communities in the business's order (Settings › Route), "do first" properties at the front of each,
 // then the visit's own routeSort (a "today only" reorder) or else the property's standing routeSort (auto-order /
 // "every time" reorders, reused every storm), then address.
+import { OPEN_VISIT } from "./status/visit";
+import { toDbDate, todayLocal } from "./dates";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { travelMatrix } from "./routing-matrix";
@@ -16,6 +18,11 @@ const include = {
   assignees: { where: { user: { active: true } }, select: { userId: true } }, // work given to someone who has left is nobody's
 } satisfies Prisma.VisitInclude;
 export type RouteVisit = Prisma.VisitGetPayload<{ include: typeof include }>;
+
+/** A day's visits. Today also has what a storm still going left to do before midnight: the night's route doesn't end there. */
+export const onDay = (date: string, today = todayLocal()): Prisma.VisitWhereInput => (date === today
+  ? { OR: [{ scheduledDate: toDbDate(date) }, { scheduledDate: { lt: toDbDate(date) }, state: { in: OPEN_VISIT }, snowEvent: { status: "ACTIVE" } }] }
+  : { scheduledDate: toDbDate(date) });
 
 export async function routeVisits(businessId: string, where: Prisma.VisitWhereInput) {
   const [visits, order] = await Promise.all([

@@ -174,10 +174,13 @@ describe("recurring jobs", () => {
     await expect(updateRecurrence(owner, job.id, { ...repeat, startsOn: addDays(today, 1) })).rejects.toThrow(/reopen it first/);
     await setJobClosed(owner, job.id, false);
     expect((await visitsOf(job.id)).filter((v) => v.state === "SCHEDULED")).toHaveLength(n);
-    // Every coming visit deleted, and the schedule set again: they're back.
+    // Every coming visit deleted: a new time leaves them off; a new rule brings the days it has.
     for (const v of await visitsOf(job.id)) await deleteVisit(owner, v.id);
-    await updateRecurrence(owner, job.id, repeat);
-    expect((await visitsOf(job.id)).filter((v) => v.state === "SCHEDULED")).toHaveLength(n);
+    const open = async () => (await visitsOf(job.id)).filter((v) => v.state === "SCHEDULED").length;
+    await updateRecurrence(owner, job.id, repeat, { startTime: "09:00" });
+    expect(await open()).toBe(0);
+    await updateRecurrence(owner, job.id, { ...repeat, interval: 2 });
+    expect(await open()).toBe(Math.ceil(n / 2));
   });
 
   it("a new schedule keeps a visit the client ordered something for", async () => {

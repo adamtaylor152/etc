@@ -1,5 +1,6 @@
 // Storm operations (Aspire-style snow events). "Start storm" creates a visit for every every-snowfall plan
 // whose trigger the storm meets. Everything here is safe to re-run: visits are unique per (job, storm, push).
+import { skippedByPerson } from "./visits";
 import type { Prisma, SnowEvent } from "@/generated/prisma/client";
 import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
 import { env } from "../env";
@@ -140,12 +141,12 @@ export async function setStormDepth(user: Actor, id: string, cm: number) {
     const visits = await tx.visit.findMany({ where: { snowEventId: id, isReturn: false, isRedo: false, job: { kind: "SNOW_PLAN" } }, include: { job: true } }); // a return visit was asked for by hand: the trigger doesn't matter
     const keep = new Set(plansTriggered(visits.map((v) => v.job), cm, ev.season.defaultTriggerCm).map((j) => j.id));
     const drop = visits.filter((v) => v.state === "SCHEDULED" && !auto.includes(v.pushNumber ?? 0) && !keep.has(v.jobId)).map((v) => v.id);
-    if (drop.length) await tx.visit.updateMany({ where: { id: { in: drop } }, data: { state: "SKIPPED", skippedAt: new Date(), skipReason: "BELOW_TRIGGER" } });
+    if (drop.length) await tx.visit.updateMany({ where: { id: { in: drop }, state: "SCHEDULED" }, data: { state: "SKIPPED", skippedAt: new Date(), skipReason: "BELOW_TRIGGER" } });
     // ...and a plan's latest one that a depth skipped (nobody who went there) comes back when it qualifies again, if it has none to do.
-    const person = new Set((await tx.activityEvent.findMany({ where: { snowEventId: id, entityType: "Visit", type: "visit.skipped" }, select: { entityId: true } })).map((e) => e.entityId));
+    const person = await skippedByPerson(tx, visits.map((v) => v.id));
     const back = visits.filter((v) => v.state === "SKIPPED" && v.skipReason === "BELOW_TRIGGER" && !auto.includes(v.pushNumber ?? 0) && keep.has(v.jobId) && !person.has(v.id)
       && !visits.some((o) => o.jobId === v.jobId && (OPEN_VISIT.includes(o.state) || (o.pushNumber ?? 0) > (v.pushNumber ?? 0)))).map((v) => v.id);
-    if (back.length) await tx.visit.updateMany({ where: { id: { in: back } }, data: { state: "SCHEDULED", skippedAt: null, skipReason: null } });
+    if (back.length) await tx.visit.updateMany({ where: { id: { in: back }, state: "SKIPPED" }, data: { state: "SCHEDULED", skippedAt: null, skipReason: null } });
     await logActivity(tx, { businessId: user.businessId, type: "storm.depth", entityType: "SnowEvent", entityId: id, actorType: "USER", actorUserId: user.id, snowEventId: id, data: { cm } });
   });
 }
@@ -225,7 +226,7 @@ async function addDay(tx: Tx, s: { id: string; businessId: string }, now: Date, 
   });
   // Skipped as too shallow by a depth, nobody went; by a person (it's in the activity), they looked, and it counts.
   const shallow = near.filter((v) => v.skipReason === "BELOW_TRIGGER").map((v) => v.id);
-  const looked = new Set((shallow.length ? await tx.activityEvent.findMany({ where: { entityType: "Visit", entityId: { in: shallow }, type: "visit.skipped" }, select: { entityId: true } }) : []).map((e) => e.entityId));
+  const looked = await skippedByPerson(tx, shallow);
   const others = near.filter((v) => v.skipReason !== "BELOW_TRIGGER" || looked.has(v.id));
   const day = todayLocal(now);
   let count = ev.pushCount;

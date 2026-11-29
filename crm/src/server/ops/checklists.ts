@@ -104,3 +104,11 @@ export async function assertChecklistDone(tx: Tx, businessId: string, visitId: s
   const missing = missingRequired(vc.items as ChecklistItem[], vc.answers as Answers, await photoTags(tx, visitId));
   if (missing.length) throw new TransitionError(`Finish the checklist first: ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "…" : ""}`);
 }
+
+/** What's left before a visit can be marked done, in words (null: nothing). */
+export async function beforeDone(businessId: string, visitId: string, requireSignature: boolean) {
+  const vc = await visitChecklist(businessId, visitId);
+  const list = vc && missingRequired(vc.items as ChecklistItem[], vc.answers as Answers, await photoTags(db, visitId)).length > 0;
+  const sign = requireSignature && !(await db.signature.count({ where: { businessId, visitId, kind: "VISIT" } }));
+  return list && sign ? "the checklist and the client’s signature" : list ? "the checklist" : sign ? "the client’s signature" : null;
+}

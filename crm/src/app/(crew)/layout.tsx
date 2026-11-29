@@ -5,7 +5,7 @@ import { signOutAction } from "@/app/auth/go/actions";
 import { CrewNav } from "@/components/field/crew-nav";
 import { OwnerChrome } from "@/components/shell/owner-chrome";
 import { Phone } from "@/components/phone-dock/phone";
-import { PushButton, ServiceWorker } from "@/components/sw-register";
+import { WarnUnsent, PushButton, ServiceWorker } from "@/components/sw-register";
 import { Logo } from "@/components/ui";
 import { requireUser } from "@/server/auth";
 import { softphoneEnabled } from "@/server/ops/softphone";
@@ -21,7 +21,7 @@ export default async function CrewLayout({ children }: LayoutProps<"/">) {
           <span className="flex items-baseline gap-1.5 whitespace-nowrap"><Logo className="text-xl" /><span className="text-xs font-medium text-white/70">crew</span></span>
           <CrewNav />
         </div>
-        <form action={signOutAction} className="flex min-w-0 items-center gap-1 whitespace-nowrap text-sm sm:gap-2">
+        <form action={signOutAction} className="flex min-w-0 items-center gap-1 whitespace-nowrap text-sm sm:gap-2"><WarnUnsent />
           <span className="hidden truncate text-white/70 sm:inline">{user.name || user.email}</span>
           {softphoneEnabled() && <Phone dark />}
           <PushButton publicKey={pushPublicKey()} />

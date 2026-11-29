@@ -1,4 +1,5 @@
 // Field-view checklist: answer items, photos for photo items, save. "Done" is blocked server-side until required items are in.
+import { WarnUnsaved } from "./sw-register";
 import { Check } from "lucide-react";
 import { checklistAnswer } from "@/app/(owner)/checklist-actions";
 import { db } from "@/server/db";
@@ -21,6 +22,7 @@ export async function VisitChecklistCard({ businessId, visitId, editable, action
       actions={missing.length ? <span className="text-xs font-semibold tabular-nums text-amber-800">{missing.length} required left</span> : <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><Check className="size-3.5" aria-hidden />Complete</span>}>
       <form action={action}>
         <input type="hidden" name="visitId" value={visitId} />
+        {editable && <WarnUnsaved message="Leave without saving the checklist? Your answers will be lost." />}
         <div className="divide-y divide-line-soft">
           {items.map((it) => (
             <div key={it.id} className="py-2 first:pt-0">

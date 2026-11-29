@@ -6,7 +6,7 @@ import { currentUser } from "@/server/auth";
 import { MAX_CARS_DONE } from "@/server/billing/charges";
 import { todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
-import { addReturnVisit, transitionVisit } from "@/server/ops/visits";
+import { skippedByPerson, addReturnVisit, transitionVisit } from "@/server/ops/visits";
 import { runStops, visitScope } from "@/server/runner";
 import { TransitionError } from "@/server/status/visit";
 
@@ -53,7 +53,7 @@ export async function POST(req: Request) {
   // Done at a stop taken off since: never thrown away without a word. One skipped only because a depth was lowered was
   // cleared all the same, so it is done.
   if (to === "COMPLETED" && (v.state === "SKIPPED" || v.state === "CANCELLED")) {
-    const byDepth = v.state === "SKIPPED" && v.skipReason === "BELOW_TRIGGER" && !(await db.activityEvent.count({ where: { entityType: "Visit", entityId: v.id, type: "visit.skipped" } }));
+    const byDepth = v.state === "SKIPPED" && v.skipReason === "BELOW_TRIGGER" && !(await skippedByPerson(db, [v.id])).size;
     if (!byDepth) return Response.json({ error: v.state === "SKIPPED" ? "it was skipped" : "it was cancelled" }, { status: 409 });
     await db.visit.updateMany({ where: { id: v.id, state: "SKIPPED" }, data: { state: "SCHEDULED", skippedAt: null, skipReason: null } });
     unskipped = v.skippedAt ?? new Date();
@@ -61,7 +61,9 @@ export async function POST(req: Request) {
   }
   // Replays and out-of-order sends: already there (or past it) means nothing to do.
   if (v.state === to || v.state === "SKIPPED" || v.state === "CANCELLED" || (ORDER.indexOf(v.state) >= ORDER.indexOf(to) && to !== "SKIPPED")) {
-    return Response.json({ ok: true, state: v.state, noop: true });
+    // Someone else got there first: said, not swallowed.
+    const by = v.state === "COMPLETED" && v.completedById && v.completedById !== user.id ? await db.user.findUnique({ where: { id: v.completedById }, select: { name: true, email: true } }) : null;
+    return Response.json({ ok: true, state: v.state, noop: true, ...(by ? { by: by.name || by.email.split("@")[0] } : {}) });
   }
   try {
     await transitionVisit(user, v.id, to, {

@@ -1,4 +1,6 @@
 // Route runner data: one person's stops for a day in route order, plus route splitting between people.
+import { OPEN_VISIT } from "./status/visit";
+import { beforeDone } from "./ops/checklists";
 import { activeFieldDefs, filledFields } from "./custom-fields";
 import { addDays, dateOnly, todayLocal, toDbDate } from "./dates";
 import { db } from "./db";
@@ -6,7 +8,7 @@ import { CARS_KEY, carsPlanned, meltPlanned, parseOverrides } from "./billing/ch
 import { carsWords } from "./booking/validate";
 import { clientName } from "./queries";
 import { visitProgress } from "./progress";
-import { routeVisits } from "./routing";
+import { onDay, routeVisits } from "./routing";
 import { isSnowVisit, usualByProperty, usualKey } from "./ops/visit-times";
 
 export type RunStop = {
@@ -21,6 +23,7 @@ export type RunStop = {
   isRedo: boolean; redoReason: string | null; // the client wasn't happy with the last visit, and why
   storm: boolean;    // part of a storm, so a return visit can follow it once it's done
   usualMin: number | null; // what this property usually takes, once it has enough timed visits
+  needs: string | null; // left to do before Done is taken: its required checklist items, the client's signature
   more: boolean; // this job has a checklist or needs the client's signature: the runner links to the stop page for them
 };
 
@@ -58,8 +61,7 @@ export async function runStops(businessId: string, date: string, userId: string 
   const owner = userId !== "all" && (await db.user.findFirst({ where: { id: userId, businessId }, select: { role: true } }))?.role === "OWNER";
   // Same order as the route planner (community order, do-first stops, then the day's or the standing routeSort).
   const { visits } = await routeVisits(businessId, {
-    scheduledDate: toDbDate(date), state: { not: "CANCELLED" },
-    ...(userId === "all" ? {} : owner ? mineOrOpen(userId) : visitScope({ id: userId, role: "CREW" })),
+    state: { not: "CANCELLED" }, AND: [onDay(date), userId === "all" ? {} : owner ? mineOrOpen(userId) : visitScope({ id: userId, role: "CREW" })],
   });
   const extras = await db.visitExtra.findMany({ where: { visitId: { in: visits.map((v) => v.id) } }, orderBy: { createdAt: "asc" }, select: { visitId: true, name: true, serviceKey: true } });
   const cars = await carsByVisit(visits);
@@ -69,6 +71,11 @@ export async function runStops(businessId: string, date: string, userId: string 
   const going = visits.filter((v) => v.state === "EN_ROUTE" || v.state === "IN_PROGRESS").map((v) => v.id);
   const started = new Map((going.length ? await db.activityEvent.findMany({ where: { businessId, entityType: "Visit", entityId: { in: going }, type: { in: ["visit.en_route", "visit.in_progress"] } }, orderBy: { at: "asc" }, select: { entityId: true, actorUserId: true } }) : []).map((e) => [e.entityId, e.actorUserId]));
   const crew = await crewFieldsFor(businessId, visits.map((v) => ({ clientId: v.job.client.id, property: v.property })));
+  const needs = new Map<string, string>();
+  for (const v of visits.filter((x) => OPEN_VISIT.includes(x.state) && (x.job.checklistTemplateId || x.job.requireSignature))) {
+    const left = await beforeDone(businessId, v.id, v.job.requireSignature);
+    if (left) needs.set(v.id, left);
+  }
   return visits.map((v, i): RunStop => ({
     visitId: v.id, client: clientName(v.job.client), phone: v.job.client.phone, address: v.property.formatted.replace(/, Calgary.*$/, ""),
     lat: v.property.lat, lng: v.property.lng, access: [v.property.accessNotes, ...crew[i]].filter(Boolean).join(" · ") || null, gate: v.property.gateCode, pets: v.property.petNotes, hazards: v.property.hazards,
@@ -79,7 +86,7 @@ export async function runStops(businessId: string, date: string, userId: string 
     cars: cars.get(v.id)!,
     extras: [...(melt(v) ? ["Ice melt"] : []), ...(cars.get(v.id) ? [carsWords(cars.get(v.id)!)] : []), ...extras.filter((e) => e.visitId === v.id && e.serviceKey !== CARS_KEY && e.serviceKey !== "ice_melt").map((e) => e.name)],
     isReturn: v.isReturn && !v.isRedo, isRedo: v.isRedo, redoReason: v.redoReason, storm: !!v.snowEventId, usualMin: (!v.isReturn && usual.get(usualKey(v.propertyId, isSnowVisit(v)))) || null,
-    more: !!v.job.checklistTemplateId || v.job.requireSignature,
+    needs: needs.get(v.id) ?? null, more: !!v.job.checklistTemplateId || v.job.requireSignature,
   }));
 }
 
@@ -150,13 +157,14 @@ export function splitRoute(stops: { id: string; community: string | null; weight
 
 /** Today's progress per person (done / total), for Home and the storm page. */
 export async function dayProgress(businessId: string, date: string) {
-  const visits = await db.visit.findMany({ where: { businessId, scheduledDate: toDbDate(date), state: { not: "CANCELLED" } }, select: { state: true, assignees: { select: { userId: true } } } });
+  const visits = await db.visit.findMany({ where: { businessId, AND: [onDay(date)], state: { not: "CANCELLED" } }, select: { state: true, completedById: true, assignees: { select: { userId: true } } } });
+  const whose = (v: (typeof visits)[number]) => (v.assignees.length || !v.completedById ? v.assignees.map((a) => a.userId) : [v.completedById]); // given to nobody: whoever did it
   const users = await db.user.findMany({ where: { businessId }, select: { id: true, name: true, email: true, color: true } }); // deactivated people too: their stops are still in the day's total
   const rows = users.map((u) => {
-    const mine = visits.filter((v) => v.assignees.some((a) => a.userId === u.id));
+    const mine = visits.filter((v) => whose(v).includes(u.id));
     return { id: u.id, name: u.name || u.email.split("@")[0], color: u.color, ...visitProgress(mine) };
   }).filter((r) => r.total > 0);
-  const un = visits.filter((v) => !v.assignees.length);
+  const un = visits.filter((v) => !whose(v).length);
   if (un.length) rows.push({ id: "none", name: "Unassigned", color: "#94a3b8", ...visitProgress(un) });
   return rows;
 }

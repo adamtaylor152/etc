@@ -15,7 +15,7 @@ import { addDays, fromLocalInput, prettyDate, prettyTime, todayLocal, toDbDate }
 import { business, businessId, db } from "@/server/db";
 import { ON_ROUTE } from "@/server/progress";
 import { clientName } from "@/server/queries";
-import { depotOf, mapsLink, routeEtas, routeVisits } from "@/server/routing";
+import { onDay, depotOf, mapsLink, routeEtas, routeVisits } from "@/server/routing";
 import { duration } from "@/server/routing/eta";
 import { carsWords } from "@/server/booking/validate";
 import { carsByVisit, meltByVisit, sizeNote } from "@/server/runner";
@@ -33,7 +33,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(sp.date)) ? String(sp.date) : todayLocal();
   const showDone = sp.done === "1";
   const states = showDone ? undefined : { in: ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"] as ("SCHEDULED" | "EN_ROUTE" | "IN_PROGRESS")[] };
-  const { visits, groups } = await routeVisits(bid, storm ? { snowEventId: storm.id, state: states } : { scheduledDate: toDbDate(day), state: states });
+  const { visits, groups } = await routeVisits(bid, storm ? { snowEventId: storm.id, state: states } : { ...onDay(day), state: states });
   // An empty page is either a day with nothing on it or one that's all finished: only the second has done stops to show.
   const [cars, melt] = await Promise.all([carsByVisit(visits), meltByVisit(visits)]);
   const finished = visits.length || showDone ? 0 : await db.visit.count({ where: { businessId: bid, ...ON_ROUTE, ...(storm ? { snowEventId: storm.id } : { scheduledDate: toDbDate(day) }) } });
