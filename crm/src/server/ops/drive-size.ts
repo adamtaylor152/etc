@@ -19,6 +19,7 @@ export const SIZES: Record<DriveSize, { label: string; short: string }> = {
 };
 /** "$45" or "$45.50" (prices include tax), for texts and emails; pages use `cad`. */
 export const dollars = (c: number) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
+const SIZE_ORDER: DriveSize[] = ["STANDARD", "LARGE", "OVERSIZED"];
 export const sizeFromLabel = (s: unknown): DriveSize => (s === "Large" ? "LARGE" : s === "Oversized" ? "OVERSIZED" : "STANDARD");
 
 export type SnowPrices = { once: Record<"STANDARD" | "LARGE", number>; push: Record<"STANDARD" | "LARGE", number>; walk: number };
@@ -90,40 +91,56 @@ export const openSnowJobs = (businessId: string, propertyId: string) => ({
 
 export type Pending = { size: DriveSize; extraWalk: boolean; base: number; walk: number; quote?: boolean };
 
-/** Someone confirmed the size: an owner from the satellite view, or the crew at the driveway. Returns what happened to each open snow job. */
-export async function confirmSize(user: Actor, propertyId: string, size: DriveSize, extraWalk: boolean) {
+/**
+ * Someone confirmed the size: an owner from the satellite view, or (`crew`, with the size that was booked) the crew at the
+ * driveway. Returns what happened to each open snow job; null when the crew's came after someone else's check.
+ * An owner sets the price book's price for the size. The crew only say what it is: as booked changes no price, smaller only
+ * ever lowers it, bigger only ever asks; a price the owner set, and the extra sidewalk, stay.
+ */
+export async function confirmSize(user: Actor, propertyId: string, size: DriveSize, extraWalk: boolean, crew?: { booked: DriveSize }) {
   const prices = await snowPrices(db, user.businessId);
   const out: ("applied" | "asked" | "quote")[] = [];
-  await db.$transaction(async (tx) => {
-    const prop = await tx.property.update({ where: { id: propertyId, businessId: user.businessId }, data: { driveSize: size, extraWalk, sizeCheckedAt: new Date() }, include: { client: true } });
+  const raced = await db.$transaction(async (tx) => {
+    if (crew) {
+      const { count } = await tx.property.updateMany({ where: { id: propertyId, businessId: user.businessId, sizeCheckedAt: null }, data: { driveSize: size, sizeCheckedAt: new Date() } });
+      if (!count) return true;
+      if (size === crew.booked) return false;
+    } else await tx.property.update({ where: { id: propertyId, businessId: user.businessId }, data: { driveSize: size, extraWalk, sizeCheckedAt: new Date() } });
+    const prop = await tx.property.findUniqueOrThrow({ where: { id: propertyId }, include: { client: true } });
     const jobs = await tx.job.findMany({ where: openSnowJobs(user.businessId, propertyId), include: { lineItems: true } });
     for (const job of jobs) {
-      // A one-time shovel already done: its price stands (nobody is asked about work that's over).
-      if (job.kind === "ONE_OFF" && !(await tx.visit.count({ where: { jobId: job.id, state: { in: OPEN_VISIT } } }))) { out.push("applied"); continue; }
+      // A one-time shovel already done: its price stands (nobody is asked about work that's over). A free redo or a return isn't new work.
+      if (job.kind === "ONE_OFF" && !(await tx.visit.count({ where: { jobId: job.id, isRedo: false, isReturn: false, state: { in: OPEN_VISIT } } }))) { out.push("applied"); continue; }
       if (job.snowBillingMode === "SEASONAL") { out.push("applied"); continue; } // flat season price: the size doesn't reprice it
-      const next = snowCharge(prices, job.kind === "SNOW_PLAN", size, extraWalk);
-      if (!next) {
+      const now = currentCharge(job.lineItems), priced = snowCharge(prices, job.kind === "SNOW_PLAN", size, extraWalk);
+      if (!priced) {
         await tx.job.update({ where: { id: job.id }, data: { sizeHoldAt: new Date(), pendingPrice: { size, extraWalk, base: 0, walk: 0, quote: true } satisfies Pending as unknown as Prisma.InputJsonValue } });
         out.push("quote");
         continue;
       }
-      const now = currentCharge(job.lineItems);
-      if (next.base + next.walk <= now.base + now.walk) { await applyCharge(tx, job, size as "STANDARD" | "LARGE", next); out.push("applied"); continue; }
+      const next = crew ? { base: priced.base, walk: now.walk } : priced;
+      const more = next.base + next.walk > now.base + now.walk, bigger = crew && SIZE_ORDER.indexOf(size) > SIZE_ORDER.indexOf(crew.booked);
+      if (crew && bigger !== more) { out.push("applied"); continue; } // a price of its own already past what the price book would say
+      if (!more) { await applyCharge(tx, job, size as "STANDARD" | "LARGE", next); out.push("applied"); continue; }
+      const was = job.sizeHoldAt ? (job.pendingPrice as unknown as Pending | null) : null;
+      if (was && !was.quote && was.size === size && was.base === next.base && was.walk === next.walk) { out.push("asked"); continue; } // asked already, and waiting
       await tx.job.update({ where: { id: job.id }, data: { sizeHoldAt: new Date(), pendingPrice: { size, extraWalk, ...next } satisfies Pending as unknown as Prisma.InputJsonValue } });
+      const key = `${job.id}:${next.base + next.walk}:${Date.now()}`; // asked again after a correction is a new message
       if (prop.client.email && !prop.client.emailBouncedAt) {
-        await enqueue(tx, { businessId: user.businessId, template: "price.change", to: prop.client.email, replyTo: env.helpEmail, priority: 2, props: { jobId: job.id }, dedupeKey: `price-change:${job.id}:${next.base + next.walk}`, clientId: prop.clientId, entityType: "Job", entityId: job.id });
+        await enqueue(tx, { businessId: user.businessId, template: "price.change", to: prop.client.email, replyTo: env.helpEmail, priority: 2, props: { jobId: job.id }, dedupeKey: `price-change:${key}`, clientId: prop.clientId, entityType: "Job", entityId: job.id });
       }
-      if (prop.client.smsOptIn && prop.client.phone) await enqueueSms(tx, { businessId: user.businessId, template: "sms.price_change", client: prop.client, props: { jobId: job.id }, dedupeKey: `price-change-sms:${job.id}:${next.base + next.walk}` });
+      if (prop.client.smsOptIn && prop.client.phone) await enqueueSms(tx, { businessId: user.businessId, template: "sms.price_change", client: prop.client, props: { jobId: job.id }, dedupeKey: `price-change-sms:${key}` });
       await logActivity(tx, { businessId: user.businessId, type: "job.price_change_sent", entityType: "Job", entityId: job.id, actorType: "USER", actorUserId: user.id, clientId: job.clientId, jobId: job.id, data: { size, cents: next.base + next.walk } });
       out.push("asked");
     }
+    return false;
   });
   kickOutbox();
-  return out;
+  return raced ? null : out;
 }
 
-/** The client's answer from the price-change page. */
-export async function answerPrice(jobId: string, yes: boolean) {
+/** The client's answer: from the price-change page, or told to an owner (`by`). */
+export async function answerPrice(jobId: string, yes: boolean, by?: Actor) {
   await db.$transaction(async (tx) => {
     const job = await tx.job.findUniqueOrThrow({ where: { id: jobId }, include: { client: true, lineItems: true } });
     const p = job.pendingPrice as unknown as Pending | null;
@@ -132,10 +149,10 @@ export async function answerPrice(jobId: string, yes: boolean) {
     if (yes) await applyCharge(tx, job, p.size as "STANDARD" | "LARGE", p);
     else {
       await tx.job.update({ where: { id: job.id }, data: { closedAt: new Date(), sizeHoldAt: null, pendingPrice: Prisma.DbNull } });
-      await tx.visit.updateMany({ where: { jobId: job.id, state: "SCHEDULED" }, data: { state: "CANCELLED" } });
+      await tx.visit.updateMany({ where: { jobId: job.id, state: { in: OPEN_VISIT } }, data: { state: "CANCELLED" } });
     }
-    await logActivity(tx, { businessId: job.businessId, type: yes ? "job.price_accepted" : "job.price_declined", entityType: "Job", entityId: job.id, actorType: "CLIENT", actorClientId: job.clientId, clientId: job.clientId, jobId: job.id });
-    for (const to of env.ownerEmails) {
+    await logActivity(tx, { businessId: job.businessId, type: yes ? "job.price_accepted" : "job.price_declined", entityType: "Job", entityId: job.id, ...(by ? { actorType: "USER" as const, actorUserId: by.id, data: { byPhone: true } } : { actorType: "CLIENT" as const, actorClientId: job.clientId }), clientId: job.clientId, jobId: job.id });
+    if (!by) for (const to of env.ownerEmails) {
       await enqueue(tx, { businessId: job.businessId, template: "owner.notice", to, priority: 2, dedupeKey: `price-answer:${job.id}:${yes}:${p.base + p.walk}:${to}`, props: {
         title: `${clientName(job.client)} ${yes ? "accepted" : "declined"} the new snow price`,
         body: yes ? `${dollars(p.base + p.walk + extra.cents)} per visit${extra.words ? `, ${extra.words} included` : ""}. Back on the route.` : "The snow job was closed and its scheduled visits cancelled.", path: `/jobs/${job.id}`,
@@ -146,23 +163,35 @@ export async function answerPrice(jobId: string, yes: boolean) {
 }
 
 /**
- * The crew are standing at it. Checked by someone already: that stands (and sending this again does nothing). Bigger than
- * booked: same as an owner's check, the client is asked and the job waits, except the stop the crew are at when they
- * cleared the size that was booked (it's done at its price). The owners are told of anything but "as booked".
+ * The crew are standing at it. Checked by someone already: that stands (sending this again does nothing), and the owners
+ * hear when the crew see something bigger. Bigger than booked: the client is asked and the job waits, except the stop the
+ * crew are at when they cleared the size that was booked. The owners are told of anything but "as booked".
  */
-export async function crewSize(user: Actor, visitId: string, size: DriveSize) {
+export async function crewSize(user: Actor, visitId: string, size: DriveSize): Promise<{ held: boolean; checked?: DriveSize }> {
   const v = await db.visit.findFirstOrThrow({ where: { id: visitId, businessId: user.businessId }, include: { property: { include: { client: true } }, job: { select: { kind: true } } } });
-  const p = v.property;
-  if (p.sizeCheckedAt || !(v.job.kind === "SNOW_PLAN" || v.snowEventId)) return [];
-  const res = await confirmSize(user, p.id, size, p.extraWalk);
-  const booked = p.driveSize ?? "STANDARD";
+  const p = v.property, booked = p.driveSize ?? "STANDARD";
+  if (v.isRedo || v.isReturn || !(v.job.kind === "SNOW_PLAN" || v.snowEventId)) return { held: false };
+  const jobs = () => db.job.findMany({ where: openSnowJobs(user.businessId, p.id), include: { lineItems: true } });
+  const total = (j: Awaited<ReturnType<typeof jobs>>) => { const c = j[0] ? currentCharge(j[0].lineItems) : { base: 0, walk: 0 }; return c.base + c.walk; };
+  const tell = async (title: string, body: string) => {
+    for (const to of env.ownerEmails) await enqueue(db, { businessId: user.businessId, template: "owner.notice", to, priority: 2, dedupeKey: `crew-size:${p.id}:${size}:${to}`, props: { title: `${clientName(p.client)}: ${title}`, body, path: "/snow/sizes" } });
+    kickOutbox();
+  };
+  const before = total(await jobs());
+  const res = p.sizeCheckedAt ? null : await confirmSize(user, p.id, size, p.extraWalk, { booked });
+  if (!res) {
+    const checked = (await db.property.findUniqueOrThrow({ where: { id: p.id } })).driveSize ?? "STANDARD";
+    if (SIZE_ORDER.indexOf(size) > SIZE_ORDER.indexOf(checked)) await tell(`the crew say ${SIZES[size].short.toLowerCase()}`, `It was already checked as ${SIZES[checked].short}, so nothing has changed and the client wasn’t asked. Check the size again if the crew are right.`);
+    return { held: false, checked };
+  }
+  const held = res.includes("asked") || res.includes("quote");
   if (size !== booked) {
     const reach = [p.client.email && !p.client.emailBouncedAt && "email", p.client.smsOptIn && p.client.phone && "text"].filter(Boolean).join(" and ");
-    const body = `Booked as ${SIZES[booked].short}. ` + (res.includes("quote") ? "It’s held until you send a quote."
-      : res.includes("asked") ? (reach ? `The new price went to the client by ${reach} to OK; the job waits for their answer.` : "The client has no email or texts to ask by: call them, then set the size again.")
-      : "No higher price to ask about: the size is saved.");
-    for (const to of env.ownerEmails) await enqueue(db, { businessId: user.businessId, template: "owner.notice", to, priority: 2, dedupeKey: `crew-size:${p.id}:${size}:${to}`, props: { title: `${clientName(p.client)}: the crew found a ${SIZES[size].short.toLowerCase()} driveway`, body, path: "/snow/sizes" } });
-    kickOutbox();
+    const after = total(await jobs());
+    await tell(`the crew found a ${SIZES[size].short.toLowerCase()} driveway`, `Booked as ${SIZES[booked].short}. ` + (res.includes("quote") ? "It’s held until you send a quote."
+      : res.includes("asked") ? (reach ? `The new price went to the client by ${reach} to OK; the job waits for their answer.` : "The client has no email or texts to ask by: call them, then record their answer in Size check.")
+      : after < before ? `The price is now ${dollars(after)} (it was ${dollars(before)}). Visits already paid this season are owed the difference as a credit: give it on the client’s page.`
+      : "The price stays as it is: the size is saved."));
   }
-  return res;
+  return { held };
 }

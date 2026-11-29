@@ -4,6 +4,7 @@ import { transitionVisit } from "@/server/ops/visits";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
+import { setStormDepth } from "@/server/ops/storms";
 import { saveAnswers } from "@/server/ops/checklists";
 import { answerPrice } from "@/server/ops/drive-size";
 import { updatePlan } from "@/server/ops/jobs";
@@ -109,6 +110,22 @@ describe("crew add-ons", () => {
     const same = await driveway("SNOW_PLAN", 3000);
     expect((await stop(same.v.id))!.size).toEqual({ booked: "STANDARD", asks: true });
     expect(await send(same.v.id, "STANDARD")).toEqual({ ok: true, held: false });
+    // As booked never touches the price, whatever the price book says now; nor does a bigger one a plan's own price covers.
+    for (const price of [2500, 6000]) {
+      const own = await driveway("SNOW_PLAN", price);
+      expect(await send(own.v.id, "STANDARD")).toEqual({ ok: true, held: false });
+      expect((await job(own.j.id)).pricePerPushCents).toBe(price);
+    }
+    const dear = await driveway("SNOW_PLAN", 6000);
+    expect(await send(dear.v.id, "LARGE")).toEqual({ ok: true, held: false });
+    expect((await job(dear.j.id)).pricePerPushCents).toBe(6000);
+    // Smaller: the lower price, and the extra sidewalk stays.
+    const small = await driveway("SNOW_PLAN", 4500);
+    await db.property.update({ where: { id: small.pr.id }, data: { driveSize: "LARGE" } });
+    await db.jobLineItem.create({ data: { jobId: small.j.id, name: "Extra sidewalk (corner lot / long walk)", unitPriceCents: 1000, totalCents: 1000, perVisit: true } });
+    expect(await send(small.v.id, "STANDARD")).toEqual({ ok: true, held: false });
+    expect(await job(small.j.id)).toMatchObject({ pricePerPushCents: 3000, sizeHoldAt: null });
+    expect(await db.jobLineItem.count({ where: { jobId: small.j.id, name: { startsWith: "Extra sidewalk" } } })).toBe(1);
     expect((await stop(same.v.id))!.size).toBeNull();
 
     // Bigger: the client is asked, the stop waits off the route, and comes back when they say yes. Sent again: nothing more.
@@ -117,7 +134,7 @@ describe("crew add-ons", () => {
     expect(await send(big.v.id, "LARGE")).toEqual({ ok: true, held: true });
     expect(await stop(big.v.id)).toBeUndefined();
     expect(await db.emailMessage.count({ where: { template: "price.change", entityId: big.j.id } })).toBe(1);
-    expect(await send(big.v.id, "STANDARD")).toEqual({ ok: true, held: false }); // checked: that stands
+    expect(await send(big.v.id, "STANDARD")).toEqual({ ok: true, held: false, checked: "LARGE" }); // checked: that stands
     expect((await db.property.findUniqueOrThrow({ where: { id: big.pr.id } })).driveSize).toBe("LARGE");
     await answerPrice(big.j.id, true);
     expect(await stop(big.v.id)).toMatchObject({ state: "SCHEDULED", size: null });
@@ -131,6 +148,37 @@ describe("crew add-ons", () => {
     expect((await db.visitCharge.findMany({ where: { visitId: now.v.id } })).map((x) => x.totalCents)).toEqual([3000]);
     expect((await job(now.j.id)).sizeHoldAt).not.toBeNull();
     expect((await job(once.j.id)).sizeHoldAt).toBeNull();
+    // Agreed since, and the storm's depth changed: the clearing done at the booked size keeps its price (terms 3.6).
+    await answerPrice(now.j.id, true);
+    await setStormDepth(owner, now.v.snowEventId!, 9);
+    expect((await db.visitCharge.findMany({ where: { visitId: now.v.id } })).map((x) => x.totalCents)).toEqual([3000]);
+    // A free redo, or a return, asks nothing.
+    const redo = await db.visit.create({ data: { businessId: bid, jobId: once.j.id, propertyId: once.pr.id, snowEventId: once.v.snowEventId, isRedo: true, scheduledDate: toDbDate(todayLocal()), assignees: { create: { userId: crew.id } } } });
+    await db.property.update({ where: { id: once.pr.id }, data: { sizeCheckedAt: null, driveSize: "STANDARD" } });
+    expect((await stop(redo.id))!.size).toBeNull();
+    expect(await send(redo.id, "LARGE")).toEqual({ ok: true, held: false });
+    expect((await job(once.j.id)).sizeHoldAt).toBeNull();
+    // Two crew at once with different answers: the first stands.
+    const two = await driveway("SNOW_PLAN", 3000);
+    const both = await Promise.all([send(two.v.id, "LARGE"), send(two.v.id, "STANDARD")]);
+    const size = (await db.property.findUniqueOrThrow({ where: { id: two.pr.id } })).driveSize;
+    expect(both.filter((x) => x.checked)).toHaveLength(1);
+    expect(!!(await job(two.j.id)).sizeHoldAt).toBe(size === "LARGE");
+    // Declining cancels every visit still open, one under way too.
+    const no = await driveway("SNOW_PLAN", 3000);
+    await send(no.v.id, "LARGE");
+    await db.visit.update({ where: { id: no.v.id }, data: { state: "IN_PROGRESS" } });
+    await answerPrice(no.j.id, false);
+    expect((await db.visit.findUniqueOrThrow({ where: { id: no.v.id } })).state).toBe("CANCELLED");
+    // Told on the phone, recorded by the owner.
+    const ok = await driveway("SNOW_PLAN", 3000);
+    await send(ok.v.id, "LARGE");
+    await answerPrice(ok.j.id, true, owner);
+    expect(await db.activityEvent.findFirst({ where: { entityId: ok.j.id, type: "job.price_accepted" } })).toMatchObject({ actorType: "USER", actorUserId: owner.id });
+    // The same Done sent twice at once is one Done, not a refusal.
+    const twice = await driveway("ONE_OFF", 3500);
+    const done = () => POST(new Request("http://x/api/run", { method: "POST", body: JSON.stringify({ visitId: twice.v.id, to: "COMPLETED" }) })).then((x) => x.status);
+    expect(await Promise.all([done(), done()])).toEqual([200, 200]);
     expect(await db.emailMessage.count({ where: { template: "price.change", entityId: once.j.id } })).toBe(0);
   });
   it("a stop given only to someone who has left is open to the crew and the owner", async () => {

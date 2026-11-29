@@ -19,7 +19,7 @@ export async function rebuildCharges(tx: Tx, visitId: string) {
   });
   if (v.state !== "COMPLETED" || v.charges.some((c) => c.invoiceLineItemId)) return null;
   await tx.visitCharge.deleteMany({ where: { visitId, invoiceLineItemId: null } });
-  const job = { ...v.job, lineItems: v.job.lineItems.map((l) => ({ ...l, quantity: Number(l.quantity) })) };
+  const job = { ...v.job, pricePerPushCents: v.clearCents ?? v.job.pricePerPushCents, lineItems: v.job.lineItems.map((l) => ({ ...l, quantity: Number(l.quantity) })) };
   // Per storm: the clearing is charged once, on one push. startsWith: a depth tier adds to the name.
   const stormCharged = v.job.snowBillingMode === "PER_EVENT" && !!v.snowEventId
     && (await tx.visitCharge.count({ where: { name: { startsWith: STORM_CHARGE }, visit: { jobId: v.jobId, snowEventId: v.snowEventId, id: { not: visitId } } } })) > 0;

@@ -9,8 +9,8 @@ export function visitProgress(visits: { state: VisitState }[]) {
   return { done, skipped, open, total, pct: total ? Math.round((100 * done) / total) : 0 };
 }
 
-/** A storm's visits as routeVisits() has them: ones held for a price OK are off the route. */
-export const ON_ROUTE = { job: { sizeHoldAt: null } };
+/** A storm's visits as routeVisits() has them: ones held for a price OK are off the route, unless they were already done or skipped. */
+export const ON_ROUTE = { OR: [{ job: { sizeHoldAt: null } }, { state: { in: ["COMPLETED", "SKIPPED"] as VisitState[] } }] };
 
 /** Measured if someone did, else the forecast. */
 export const depthWords = (s: { measuredCm: number | null; forecastCm: number | null }) => {

@@ -6,7 +6,7 @@ import { Camera, Check, ChevronDown, ClipboardCheck, MapPin, Navigation, Phone, 
 import type { RunStop } from "@/server/runner";
 import type { DriveSize, VisitState } from "@/generated/prisma/client";
 import { OPEN_VISIT, SKIP_LABEL } from "@/server/status/visit";
-import { clearWarnings, myActions, myPhotos, photoQueue, queue, holding, release, sendWaiting, setQueue, UNDO_MS, WARNED, warnings as savedWarnings, type Action } from "./run-queue";
+import { clearWarnings, myActions, myPhotos, photoQueue, queue, holding, release, runner, sendWaiting, setQueue, UNDO_MS, WARNED, warnings as savedWarnings, type Action } from "./run-queue";
 
 const SIZE_WORD = { STANDARD: "Standard", LARGE: "Large", OVERSIZED: "Oversized" } as const, SIZE_HINT = { STANDARD: "1–2 cars", LARGE: "3 or more cars", OVERSIZED: "Acreage, lane" } as const;
 const SIZE_ORDER: DriveSize[] = ["STANDARD", "LARGE", "OVERSIZED"];
@@ -57,6 +57,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
 
   // Waiting to send. Someone else's, left on a shared phone, wait for them to sign in again.
   const [picked, setPicked] = useState(""), shown = useRef("");
+  useEffect(() => { runner.open = true; return () => { runner.open = false; }; }, []);
   const mine = useCallback(() => myActions(me), [me]);
   const countPending = useCallback(async () => setPending(myActions(me).length + (await myPhotos(me)).length), [me]);
   const nextSend = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), polling = useRef(false);
@@ -108,7 +109,8 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
       if (document.hidden) { release(); setUndo(null); void flush(); } else poll();
     };
     // Left open over midnight, today's route becomes the new day's.
-    const poll = () => { if (today && navigator.onLine && new Intl.DateTimeFormat("en-CA", { timeZone: "America/Edmonton" }).format(new Date()) !== date.slice(0, 10)) location.reload(); else void flush(true); };
+    const poll = () => { if (today && navigator.onLine && new Intl.DateTimeFormat("en-CA", { timeZone: "America/Edmonton" }).format(new Date()) !== date.slice(0, 10) && !sessionStorage.getItem(`etc-run-reloaded-${date}`)) { sessionStorage.setItem(`etc-run-reloaded-${date}`, "1"); location.reload(); } // once: a phone with the wrong date must not reload for ever
+      else void flush(true); };
     document.addEventListener("visibilitychange", seen);
     const t = setInterval(poll, 30_000);
     void flush();
@@ -199,7 +201,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
     setStops(next);
     localStorage.setItem(cacheKey, JSON.stringify(next));
     setLast(null);
-    setMsg(leave ? `${s.address}: the client is being asked. It comes back to your route if they say yes.` : `${SIZE_WORD[size]} driveway saved for ${s.address}.`);
+    setMsg(leave ? `${s.address}: ${size === "OVERSIZED" ? "the office sends a quote" : navigator.onLine ? "the client is being asked" : "the client is asked once you have signal"}. It comes back to your route if they say yes.` : `${SIZE_WORD[size]} driveway saved for ${s.address}.`);
     await countPending();
     void flush();
   }
@@ -333,7 +335,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
                 <input inputMode="numeric" value={carsDone} onChange={(e) => setCars({ stop: cur.visitId, n: e.target.value.replace(/\D/g, "").slice(0, 3) })} className={`${field} mt-1`} /></label>
             )}
             {cur.needs && <p className="mb-3 rounded-xl bg-amber-300 p-3 text-base font-medium text-amber-950">Before Done: {cur.needs}. <a href={`/stop/${cur.visitId}`} className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2">Open it</a>{!online && " It needs signal, so you can go to another stop and come back."}</p>}
-            <button type="button" disabled={settling || !!cur.needs} onClick={() => act(cur, "COMPLETED", { ...(cur.cars > 0 && carsDone !== "" ? { carsCleared: Math.min(cur.cars, Number(carsDone)) } : {}), depthCm: depth ? Number(depth) : null, iceMeltApplied: cur.snow ? iceMelt : null, iceMeltBags: cur.snow && iceMelt && Number(bags) > 0 ? Math.min(999, Number(bags)) : null })}
+            <button type="button" disabled={settling || !!cur.needs || (bigger?.stop === cur.visitId && !bigger.clear)} onClick={() => act(cur, "COMPLETED", { ...(cur.cars > 0 && carsDone !== "" ? { carsCleared: Math.min(cur.cars, Number(carsDone)) } : {}), depthCm: depth ? Number(depth) : null, iceMeltApplied: cur.snow ? iceMelt : null, iceMeltBags: cur.snow && iceMelt && Number(bags) > 0 ? Math.min(999, Number(bags)) : null })}
               className={`flex min-h-16 w-full items-center justify-center gap-2 rounded-xl text-xl font-semibold focus-visible:outline-white ${cur.needs ? "bg-white/10 text-white/70" : "bg-emerald-400 text-night hover:bg-emerald-300 active:bg-emerald-500 disabled:opacity-60"}`}>{cur.needs ? `${first.charAt(0).toUpperCase()}${first.slice(1)} first` : <><Check className="size-6" aria-hidden />Done</>}</button>
           </div>
 

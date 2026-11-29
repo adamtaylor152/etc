@@ -148,6 +148,16 @@ test("a Done can be taken back for a few seconds: nothing was sent", async ({ br
   await crew.close();
 });
 
+test("with nothing on the route, what was left unsent still goes", async ({ browser }) => {
+  const crew = await browser.newContext({ storageState: STATE.crew });
+  const page = await crew.newPage();
+  await page.addInitScript(() => { if (!sessionStorage.getItem("seeded")) { sessionStorage.setItem("seeded", "1"); localStorage.setItem("etc-run-queue", JSON.stringify([{ id: "y", visitId: "gone", to: "COMPLETED" }])); } });
+  await page.goto("/run?date=2031-01-01");
+  await expect(page.getByText("Nothing on your route")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("etc-run-queue"))).toBe("[]");
+  await crew.close();
+});
+
 test("a Done is sent when they leave the route at once, and on time when they go on to the next stop", async ({ browser }) => {
   const owner = await browser.newContext({ storageState: STATE.owner });
   const op = await owner.newPage();

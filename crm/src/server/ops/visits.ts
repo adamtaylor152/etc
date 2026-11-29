@@ -68,10 +68,11 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
       // How much went down, when someone said. Never without ice melt; the charge is flat either way.
       iceMeltBags: (extra.iceMeltApplied ?? v.iceMeltApplied) === false ? null : extra.iceMeltBags ?? v.iceMeltBags,
       carsCleared: extra.carsCleared ?? v.carsCleared,
+      clearCents: v.job.kind === "SNOW_PLAN" ? v.job.pricePerPushCents : null,
       ...(v.scheduledDate ? {} : { scheduledDate: toDbDate(todayLocal(now)) }),
     });
     if (to === "SKIPPED") Object.assign(data, { skippedAt: now, skipReason: extra.skipReason ?? "OTHER", skipNote: extra.skipNote || null });
-    if (to === "SCHEDULED") Object.assign(data, { completedAt: null, skippedAt: null, skipReason: null, skipNote: null, enRouteAt: null, arrivedAt: null, iceMeltBags: null, carsCleared: null });
+    if (to === "SCHEDULED") Object.assign(data, { completedAt: null, skippedAt: null, skipReason: null, skipNote: null, enRouteAt: null, arrivedAt: null, iceMeltBags: null, carsCleared: null, clearCents: null });
     const updated = await tx.visit.update({ where: { id: visitId }, data });
     // A redo that reopened a closed job closes it again, unless something else is planned on it.
     if (to === "SCHEDULED" && v.isRedo && v.redoReopenedJob) await tx.job.update({ where: { id: v.jobId }, data: { closedAt: null } });

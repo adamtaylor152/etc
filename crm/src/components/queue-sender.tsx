@@ -1,19 +1,17 @@
 "use client";
-// On every page but the route (which sends its own): what's still waiting on this phone goes, and can't be taken back here.
+// Wherever the route runner isn't on screen (it sends its own): what's still waiting on this phone goes, and can't be taken back.
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
-import { release, sendWaiting } from "./run-queue";
+import { release, runner, sendWaiting } from "./run-queue";
 
 export function QueueSender({ me }: { me: string }) {
-  const onRoute = usePathname() === "/run";
+  const path = usePathname();
   useEffect(() => {
-    if (onRoute) return;
-    release();
-    const go = () => void sendWaiting(me);
+    const go = () => { if (!runner.open) { release(); void sendWaiting(me); } };
     go();
     const t = setInterval(go, 30_000);
     window.addEventListener("online", go);
     return () => { clearInterval(t); window.removeEventListener("online", go); };
-  }, [me, onRoute]);
+  }, [me, path]);
   return null;
 }

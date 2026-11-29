@@ -42,8 +42,8 @@ export async function POST(req: Request) {
     if (!a.data.size) return Response.json({ error: "Pick a size" }, { status: 400 });
     const res = await crewSize(user, v.id, a.data.size);
     // Waiting on the client: off the route until they answer, and to be started from the beginning when it's back.
-    if ((res.includes("asked") || res.includes("quote")) && (v.state === "EN_ROUTE" || v.state === "IN_PROGRESS")) await transitionVisit(user, v.id, "SCHEDULED");
-    return Response.json({ ok: true, held: res.includes("asked") || res.includes("quote") });
+    if (res.held && (v.state === "EN_ROUTE" || v.state === "IN_PROGRESS")) await transitionVisit(user, v.id, "SCHEDULED");
+    return Response.json({ ok: true, ...res });
   }
   if (a.data.to === "RETURN") {
     try {
@@ -83,7 +83,11 @@ export async function POST(req: Request) {
     });
   } catch (e) {
     if (unskipped) await db.visit.updateMany({ where: { id: v.id, state: "SCHEDULED" }, data: { state: "SKIPPED", skipReason: "BELOW_TRIGGER", skippedAt: unskipped } }); // not done after all: as it was
-    if (e instanceof TransitionError) return Response.json({ error: e.message }, { status: 409 });
+    if (e instanceof TransitionError) {
+      const now = await db.visit.findUnique({ where: { id: v.id }, select: { state: true } });
+      if (now?.state === to) return Response.json({ ok: true, state: to, noop: true }); // the same tap sent twice at once: the other got there
+      return Response.json({ error: e.message }, { status: 409 });
+    }
     throw e;
   }
   return Response.json({ ok: true, state: to });
