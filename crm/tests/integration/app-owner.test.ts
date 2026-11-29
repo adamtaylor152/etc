@@ -131,7 +131,7 @@ describe("snow", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ properties: { timeseries: [{ time: at, data: { instant: { details: { air_temperature: -8 } }, next_6_hours: { summary: { symbol_code: "heavysnow" }, details: { precipitation_amount: 6 } } } }] } })));
     const s = await snowStatus(bid);
     expect(s.season).toMatchObject({ triggerCm: expect.any(Number), activePlans: expect.any(Number) });
-    expect(s.forecast?.[0]).toMatchObject({ cm: 6, lo: -8, hi: -8 });
+    expect(s.forecast?.[0]).toMatchObject({ cm: 9, lo: -8, hi: -8 }); // 6 mm at 15:1
     expect(Array.isArray(s.storms)).toBe(true);
   });
 });

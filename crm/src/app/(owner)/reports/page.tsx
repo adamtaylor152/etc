@@ -90,7 +90,8 @@ export default async function Reports({ searchParams }: PageProps<"/reports">) {
   const sent = quotes.reduce((a, q) => a + q._count, 0);
   const won = quotes.filter((q) => q.status === "APPROVED" || q.status === "CONVERTED").reduce((a, q) => a + q._count, 0);
   const storms = (season?.events.filter((e) => e.status !== "CANCELLED") ?? []).sort((a, b) => b.number - a.number);
-  const fc = forecastCheck(storms);
+  const depthEvents = await db.activityEvent.findMany({ where: { businessId: bid, entityType: "SnowEvent", type: "storm.depth", entityId: { in: storms.map((s) => s.id) } }, select: { entityId: true } });
+  const fc = forecastCheck(storms, new Set(depthEvents.map((e) => e.entityId)));
   const months = [...byMonth];
   const ranged = `from=${r.from}&to=${r.to}`;
 

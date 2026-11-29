@@ -52,9 +52,10 @@ export function snowByDay(periods: Period[]): { day: string; cm: number; lo: num
 export const AUTO_NOTE = "Created automatically from the forecast.";
 
 /** How finished, forecast-opened storms measured against their forecast. ratio = the cm-per-mm that would have
- *  matched on the whole. ponytail: forecastCm is the snowiest forecast day, a storm can span two; fine as a trend. */
-export function forecastCheck(storms: { status: string; notes: string | null; forecastCm: number | null; measuredCm: number | null }[]) {
-  const s = storms.filter((e) => e.status === "COMPLETED" && e.notes === AUTO_NOTE && e.forecastCm && e.measuredCm != null);
+ *  matched on the whole. ponytail: forecastCm is the snowiest forecast day, a storm can span two; fine as a trend.
+ *  Only storms whose depth was set again after the start count: the depth at the start is snow so far, not the total. */
+export function forecastCheck(storms: { id: string; status: string; notes: string | null; forecastCm: number | null; measuredCm: number | null }[], depthUpdated: ReadonlySet<string>) {
+  const s = storms.filter((e) => e.status === "COMPLETED" && e.notes === AUTO_NOTE && e.forecastCm && e.measuredCm != null && depthUpdated.has(e.id));
   if (!s.length) return null;
   const f = s.reduce((a, e) => a + e.forecastCm!, 0), m = s.reduce((a, e) => a + e.measuredCm!, 0);
   return { n: s.length, under: s.filter((e) => e.measuredCm! > e.forecastCm!).length, avgDiffCm: Math.round(((m - f) / s.length) * 10) / 10, ratio: Math.round(SNOW_RATIO * (m / f) * 10) };

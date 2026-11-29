@@ -44,12 +44,15 @@ describe("forecast", () => {
 });
 
 describe("forecastCheck", () => {
-  const e = (forecastCm: number | null, measuredCm: number | null, o: { status?: string; notes?: string | null } = {}) => ({ status: "COMPLETED", notes: AUTO_NOTE, forecastCm, measuredCm, ...o });
+  const e = (forecastCm: number | null, measuredCm: number | null, o: { status?: string; notes?: string | null } = {}) => ({ id: "s", status: "COMPLETED", notes: AUTO_NOTE, forecastCm, measuredCm, ...o });
   it("compares only finished, forecast-opened storms", () => {
-    expect(forecastCheck([e(10, 10, { status: "ACTIVE" }), e(10, 10, { notes: null }), e(null, 5), e(10, null)])).toBeNull();
+    expect(forecastCheck([e(10, 10, { status: "ACTIVE" }), e(10, 10, { notes: null }), e(null, 5), e(10, null)], new Set(["s"]))).toBeNull();
+  });
+  it("skips a storm whose depth was never updated after the start", () => {
+    expect(forecastCheck([e(10, 10)], new Set())).toBeNull();
   });
   it("reports the miss and the ratio that would have fit", () => {
     // 10+20 forecast at 15:1, 15+25 measured: under both times, +5 cm each, 15 * 40/30 = 20:1.
-    expect(forecastCheck([e(10, 15), e(20, 25)])).toEqual({ n: 2, under: 2, avgDiffCm: 5, ratio: 20 });
+    expect(forecastCheck([e(10, 15), e(20, 25)], new Set(["s"]))).toEqual({ n: 2, under: 2, avgDiffCm: 5, ratio: 20 });
   });
 });

@@ -104,7 +104,8 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
           {ev.status === "FORECAST" && (
             <Card title="Start the storm">
               <form action={stormStart} className="space-y-3">{hidden}
-                <Field label="Snow so far (cm)"><Input name="cm" type="number" inputMode="numeric" min={0} max={300} defaultValue={ev.forecastCm ?? ""} required /></Field>
+                {/* Never prefilled from the forecast: this is saved as the measured depth, which prices depth tiers. */}
+                <Field label="Snow so far (cm)" hint={ev.forecastCm != null ? `Forecast was ${ev.forecastCm} cm. Enter what's on the ground.` : undefined}><Input name="cm" type="number" inputMode="numeric" min={0} max={300} required /></Field>
                 <Button className="w-full">Start storm</Button>
               </form>
             </Card>
