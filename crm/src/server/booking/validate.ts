@@ -141,6 +141,11 @@ export function tomorrowText(b: Pick<Booking, "plan">, day: string): string {
   return `${b.plan === "Every snowfall" ? "after every snowfall. First visit " : ""}tomorrow (${day}): the crew has already been through your area today`;
 }
 
+/** The same when the address's every-snowfall plan stop was already done this round, so a one-time shovel waits (ops/storms.ts stillCleared). */
+export function waitText(phone: string): string {
+  return `the next snowfall: we’ve already cleared your driveway for this one. To have us back sooner, call us at ${phone}`;
+}
+
 /** "Book this again": a past job's services as labels that can still be booked (the catch-all when none can).
  *  services = the active + bookable price book, as for bookingLabels. */
 export function reorderLabels(job: { requested: string[]; lines: string[]; title: string }, services: { name: string; bookingLabel: string | null }[]): string[] {

@@ -449,7 +449,7 @@ export const tools: Record<string, Tool> = {
     if (bool(a.confirmed) !== true || !seen) {
       return { booked: false, read_back: readBack(b, place(b.address, callId), slot ? `an on-site look ${dayOf(slot.date)}` : b.date ? dayOf(b.date) : "", warning), next: "NOT BOOKED YET. Say read_back to them: every item and the price, nothing added. Then wait for their answer. If yes, call book again with exactly the same details and confirmed true. If they change something, call book again with the change." };
     }
-    const res = await placeBooking(b, slot, { businessId: bid, source: "PHONE", clientId: known?.id, propertyId: saved?.id, raw: { ...a, via: "phone assistant", caller } });
+    const res = await placeBooking(b, slot, { businessId: bid, source: "PHONE", clientId: known?.id, propertyId: saved?.id, raw: { ...a, via: "phone assistant", caller }, outOfArea: !!warning });
     if (!res) {
       await noteAssistant(bid, callId, { reason: "Booking failed: that time just filled up", draft: draftFrom(a) });
       return { error: "That time just filled up. Call open_times and offer another." };
@@ -458,7 +458,7 @@ export const tools: Record<string, Tool> = {
     await keepConversation(bid, caller, res.clientId, res.requestId);
     // In writing, to the phone they called from: most phone bookings have no email. (By text, the answer is the record.)
     const texted = onCall(callId) && theirs && !!toE164(caller) && !(await textStopped(bid, caller, known))
-      && await enqueueSms(db, { businessId: bid, template: "sms.booking_confirmed", client: { id: res.clientId, phone: caller, smsOptIn: true, smsOptOutAt: known?.smsOptOutAt }, props: { requestId: res.requestId, ...(res.tomorrow ? { tomorrow: true } : {}) }, entityType: "Request", entityId: res.requestId, dedupeKey: `booked:${res.requestId}` });
+      && await enqueueSms(db, { businessId: bid, template: "sms.booking_confirmed", client: { id: res.clientId, phone: caller, smsOptIn: true, smsOptOutAt: known?.smsOptOutAt }, props: { requestId: res.requestId, ...(res.tomorrow ? { tomorrow: true } : {}), ...(res.waits ? { waits: true } : {}) }, entityType: "Request", entityId: res.requestId, dedupeKey: `booked:${res.requestId}` });
     if (texted) kickOutbox();
     if (warning) { // "a team member will contact you": on today's list, so someone does
       const title = `Out-of-area booking #${res.number}: call ${b.name}`;
@@ -468,7 +468,7 @@ export const tools: Record<string, Tool> = {
     }
     const sent = [b.email && `Emailed to ${b.email}.`, texted && "Texted to the number they're calling from."].filter(Boolean).join(" ");
     return {
-      ok: true, booking_number: res.number, estimate: b.estimate, booked: serviceLines(b), where: place(b.address, callId), when: res.slot ? `On-site look ${slotText(res.slot)}` : res.tomorrow ? `${tomorrowText(b, prettyDate(res.tomorrow))}. Tell them it is tomorrow, not today.` : whenText(b),
+      ok: true, booking_number: res.number, estimate: b.estimate, booked: serviceLines(b), where: place(b.address, callId), when: res.slot ? `On-site look ${slotText(res.slot)}` : res.tomorrow ? `${tomorrowText(b, prettyDate(res.tomorrow))}. Tell them it is tomorrow, not today.` : res.waits ? "At the next snowfall, not this one: their driveway was already cleared for this one on their plan. Tell them that. The team has been told and can arrange an extra visit sooner if they want one." : whenText(b),
       confirmation: sent || "Not emailed (no email given). Say the team will confirm it.",
       ...(res.replaced ? { note: "Their one-time shovel that was waiting for the next snowfall there is cancelled: the plan covers it. Tell them." } : {}), ...(await stormOffer(b)),
       ...(warning ? { area: `${warning} Make sure they heard that.` } : {}),

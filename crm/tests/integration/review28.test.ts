@@ -234,13 +234,10 @@ describe("L5: the same booking sent again", () => {
     expect(again.jobId).not.toBe(first.jobId);
     expect(await db.visit.count({ where: { jobId: again.jobId!, state: "SCHEDULED" } })).toBe(1);
   });
-  it("is a new request when the payment method or the phone number was corrected", async () => {
+  // A corrected payment method or phone number: review 29 (M1) made it a correction of the first booking, not a second one (review29.test.ts).
+  it("is the first booking when nothing was changed", async () => {
     const s = await setup(), raw = (phone: string) => ({ ...s.meta, raw: { phone } });
     const first = await createBooking({ ...booking(s.email, "One-time visit"), phone: "403-555-0100" }, raw("403-555-0100"));
     expect((await createBooking({ ...booking(s.email, "One-time visit"), phone: "403-555-0100" }, raw("403-555-0100"))).requestId).toBe(first.requestId);
-    const paid = await createBooking({ ...booking(s.email, "One-time visit"), phone: "403-555-0100", payment: "e-Transfer" }, raw("403-555-0100"));
-    expect(paid.requestId).not.toBe(first.requestId);
-    const phoned = await createBooking({ ...booking(s.email, "One-time visit"), phone: "403-555-0199" }, raw("403-555-0199"));
-    expect([first.requestId, paid.requestId]).not.toContain(phoned.requestId);
   });
 });
