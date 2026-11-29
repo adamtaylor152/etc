@@ -9,6 +9,7 @@ import { btn, Card, Empty } from "@/components/ui";
 import { conflicts, onTimeOff, unavailable } from "@/server/availability";
 import { addDays, prettyMinutes, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
+import { UNASSIGNED } from "@/server/schedule";
 import { loadAvailability } from "@/server/schedule-data";
 
 export const metadata = { title: "Team schedule" };
@@ -33,7 +34,7 @@ export default async function TeamSchedule({ searchParams }: PageProps<"/schedul
   });
   const lanes: Lane[] = [
     ...av.people.map((p) => ({ id: p.id, name: p.name, color: p.color, offByDate: Object.fromEntries(dates.map((d) => { const why = unavailable(p.hours, av.timeOff, p.id, d, null, null); return [d, why ? why.replace(/^their /, "") : null]; })) })),
-    { id: null, name: "Unassigned", color: "#94a3b8", offByDate: Object.fromEntries(dates.map((d) => [d, onTimeOff(av.timeOff, null, d) ? "closed" : null])) },
+    { id: null, name: "Unassigned", color: UNASSIGNED, offByDate: Object.fromEntries(dates.map((d) => [d, onTimeOff(av.timeOff, null, d) ? "closed" : null])) },
   ];
   const personOf = new Map(av.people.map((p) => [p.id, p]));
   const stops = !week ? av.busy.filter((b) => b.lat != null && b.lng != null && visitState.has(b.id)).map((b, i) => ({

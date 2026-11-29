@@ -13,7 +13,7 @@ import { createSnowPlan, renewalCandidates, renewalSeason, setJobClosed, setPlan
 import { db } from "@/server/db";
 import { enqueue, kickOutbox } from "@/server/email/outbox";
 import { env } from "@/server/env";
-import { addPush, cancelStorm, createStorm, finishStorm, setSnowEnded, setStormDepth, startStorm } from "@/server/ops/storms";
+import { addPush, cancelStorm, finishStorm, setSnowEnded, setStormDepth, startNewStorm, startStorm } from "@/server/ops/storms";
 import { TransitionError } from "@/server/status/visit";
 import { tiersFromRows } from "@/server/snow/tiers";
 import { safePath } from "@/server/safe-path";
@@ -148,16 +148,22 @@ export async function jobClose(f: FormData) {
 // ---------- storms ----------
 export async function stormCreate(f: FormData) {
   const user = await requireOwner();
-  const forecast = str(f, "forecastCm");
-  const ev = await createStorm(user, { forecastCm: forecast ? cm.parse(forecast) : null, notes: str(f, "notes").slice(0, 1000) });
-  if (f.get("start") === "1") await startStorm(user, ev.id, forecast ? cm.parse(forecast) : 0);
+  const depth = cm.safeParse(str(f, "forecastCm") || "none");
+  if (!depth.success) redirect(`/snow?error=${encodeURIComponent("Enter how much snow, from 0 to 300 cm")}`);
+  let id: string;
+  try {
+    ({ ev: { id } } = await startNewStorm(user, { forecastCm: depth.data, notes: str(f, "notes").slice(0, 1000) }, depth.data, { another: f.get("another") === "on" }));
+  } catch (e) {
+    if (e instanceof TransitionError) redirect(`/snow?error=${encodeURIComponent(e.message)}`);
+    throw e;
+  }
   revalidatePath("/", "layout");
-  redirect(`/snow/${ev.id}`);
+  redirect(`/snow/${id}`);
 }
 
 export async function stormStart(f: FormData) {
   const user = await requireOwner();
-  await run(f, () => startStorm(user, str(f, "id"), cm.parse(str(f, "cm"))));
+  await run(f, () => startStorm(user, str(f, "id"), cm.parse(str(f, "cm")), { another: f.get("another") === "on" }));
 }
 
 export async function stormDepth(f: FormData) {
@@ -167,7 +173,7 @@ export async function stormDepth(f: FormData) {
 
 export async function stormPush(f: FormData) {
   const user = await requireOwner();
-  await run(f, () => addPush(user, str(f, "id")));
+  await run(f, () => addPush(user, str(f, "id"), { push: Number(str(f, "push")), visits: Number(str(f, "visits")) }));
 }
 
 export async function stormFinish(f: FormData) {

@@ -2,8 +2,9 @@ import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { STORM } from "@/components/status";
 import { Flash } from "@/components/flash";
-import { Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, figure } from "@/components/ui";
-import { ChevronRight } from "lucide-react";
+import { AnotherStorm } from "@/components/another-storm";
+import { Badge, Button, ButtonLink, Card, Empty, Field, Input, Notice, PageHeader, figure } from "@/components/ui";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
@@ -37,6 +38,9 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
       include: { client: true, property: { include: { community: true } }, invoices: { where: { instalmentKey: { not: null }, status: "PAID" }, select: { id: true } } }, orderBy: { number: "asc" },
     }) : [],
   ]);
+  // A storm already going leads the page; starting a second one is asked for on purpose. Newest first, whatever season it's in.
+  const going = await db.snowEvent.findFirst({ where: { businessId: bid, status: "ACTIVE" }, orderBy: { number: "desc" }, include: { visits: { where: ON_ROUTE, select: { state: true } } } });
+  const now = going && visitProgress(going.visits);
   const active = plans.filter((p) => !p.planPausedAt);
   const toCheck = await db.property.count({ where: { businessId: bid, sizeCheckedAt: null, archivedAt: null, jobs: { some: { closedAt: null, OR: [{ kind: "SNOW_PLAN" }, { kind: "ONE_OFF", title: { startsWith: "Snow" } }] } } } });
   // Long lists are cut to the newest few; ?all=1 (storms) and ?plans=1 (plans) show the rest.
@@ -46,6 +50,10 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
   const listHref = (o: { all?: boolean; plans?: boolean }) => { const q = [o.all ?? allStorms ? "all=1" : "", o.plans ?? allPlans ? "plans=1" : ""].filter(Boolean).join("&"); return q ? `/snow?${q}` : "/snow"; };
   const moreCls = "mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-blue hover:text-blue-deep";
   const row = "group -mx-2 flex min-h-11 items-center justify-between gap-3 rounded-lg px-2 py-2.5 hover:bg-tint";
+  const depthFields = <>
+    <Field label="How much snow (cm)?"><Input name="forecastCm" type="number" inputMode="numeric" min={0} max={300} required /></Field>
+    <Field label="Notes"><Input name="notes" placeholder="e.g. heavy and wet overnight" /></Field>
+  </>;
   return (
     <>
       <PageHeader title="Snow" sub={season ? <span className="tabular-nums">{season.name} · default trigger {season.defaultTriggerCm} cm</span> : "No season covers today"} />
@@ -56,17 +64,33 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
         </Link>
       )}
       <div className="grid items-start gap-5 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
-        {/* Starting a storm is the thing done most here: first on a phone, top of the side column on a desk. */}
+        {/* The storm (the one going, or starting one) is the thing done most here: first on a phone, top of the side column on a desk. */}
         <div className="lg:col-start-3 lg:row-start-1">
-          <Card title="It’s snowing">
-            <form action={stormCreate} className="space-y-3">
-              <Field label="How much snow (cm)?"><Input name="forecastCm" type="number" inputMode="numeric" min={0} max={300} required /></Field>
-              <Field label="Notes"><Input name="notes" placeholder="e.g. heavy and wet overnight" /></Field>
-              <input type="hidden" name="start" value="1" />
-              <Button className="w-full">Start storm</Button>
-              <p className="text-xs text-ink-soft">Creates today’s visits for every plan whose trigger this meets, plus one-time bookings waiting for snow.</p>
-            </form>
-          </Card>
+          {going && now ? (
+            <Card title="Storm in progress" actions={<Badge tone={STORM.ACTIVE[1]}>{STORM.ACTIVE[0]}</Badge>}>
+              <p className="font-semibold">{going.name}</p>
+              <p className="mb-3 text-sm tabular-nums text-ink-soft">{depthWords(going)} · {figure(now.done)} of {figure(now.total)} done{now.open > 0 && ` · ${figure(now.open)} to do`}</p>
+              <ButtonLink href={`/snow/${going.id}`} variant="primary" className="w-full">Open the storm</ButtonLink>
+              <p className="mt-2 text-xs text-ink-soft">Still snowing? Update the depth or add a push there.</p>
+              <details key={going.id} open={!!sp.error} className="group mt-3 border-t border-line-soft pt-1">
+                <summary className="flex min-h-11 list-none items-center justify-between gap-2 text-sm font-semibold text-blue hover:text-blue-deep">Start another storm<ChevronDown className="size-4 transition group-open:rotate-180" aria-hidden /></summary>
+                <form action={stormCreate} className="space-y-3 pb-1">
+                  <Notice tone="warn">{now.open > 0 ? <>{going.name} has <span className="tabular-nums">{figure(now.open)}</span> stop{now.open === 1 ? "" : "s"} still to do. Another storm can book the same driveways again, and clients who get storm messages hear from us again.</> : <>{going.name} isn’t finished. Another storm books a new round, and clients who get storm messages hear from us again.</>}</Notice>
+                  {depthFields}
+                  <AnotherStorm />
+                  <Button variant="secondary" className="w-full">Start another storm</Button>
+                </form>
+              </details>
+            </Card>
+          ) : (
+            <Card title="It’s snowing">
+              <form action={stormCreate} className="space-y-3">
+                {depthFields}
+                <Button className="w-full">Start storm</Button>
+                <p className="text-xs text-ink-soft">Creates today’s visits for every plan whose trigger this meets, plus one-time bookings waiting for snow.</p>
+              </form>
+            </Card>
+          )}
         </div>
         <div className="space-y-5 lg:col-span-2 lg:col-start-1 lg:row-span-2 lg:row-start-1">
           <Card title="Storms" actions={storms.length > 0 && <span className="text-xs font-medium tabular-nums text-ink-soft">{figure(storms.length)} storm{storms.length === 1 ? "" : "s"}</span>}>

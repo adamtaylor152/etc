@@ -1,7 +1,8 @@
 // A free redo: the client books it from their client page within 24 hours; staff can later, after a warning.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { newClient, newJob, sql, STATE } from "./helpers";
+import { fromLocalInput } from "../src/server/dates";
+import { addDays, newClient, newJob, sql, STATE, todayYmd } from "./helpers";
 
 test.use({ storageState: STATE.owner });
 
@@ -36,10 +37,24 @@ test("client books one within 24 hours; staff are warned after, and it shows as 
   await c.getByRole("button", { name: "Book my free redo" }).click();
   await expect(c.getByText("We’ll be in touch with a time.")).toBeVisible();
 
+  // Once it has an arrival window the client sees the window and the address, can move it, and isn't offered a second one.
+  const day = addDays(todayYmd(), 3);
+  await sql(`update "Visit" set "scheduledDate" = $2::date, "startAt" = $3::timestamp, "endAt" = $4::timestamp, anytime = false, "confirmedAt" = now() where "redoOfId" = $1`, [visitId, day, ...["06:00", "11:00"].map((t) => fromLocalInput(`${day}T${t}`)!.toISOString().slice(0, 19))]);
+  await c.reload();
+  await expect(c.getByRole("heading", { name: /^Your redo is booked for .*, Early \(6–11 a\.m\.\)\.$/ })).toBeVisible();
+  await expect(c.getByText(/Window cleaning at 123 Evergreen Dr SW/)).toBeVisible();
+  await c.getByRole("link", { name: "Change the time" }).click();
+  await expect(c.getByText("Confirmed.")).toBeVisible();
+  await c.getByText("Need a different time?").first().click();
+  await expect(c.getByRole("button", { name: "Ask to reschedule" })).toBeVisible();
+  await c.goto(`/v/${await link("VISIT_REPORT", visitId)}`);
+  await expect(c.getByRole("link", { name: /^Your redo: / })).toBeVisible();
+  await expect(c.getByRole("link", { name: /Book a free redo/ })).toHaveCount(0);
+
   await page.goto("/jobs?status=REDO");
   await expect(page.getByRole("link", { name: new RegExp(client.name) }).first()).toBeVisible();
   await page.goto(`/visits/${visitId}`);
-  await page.getByRole("link", { name: /Free redo waiting for a time/ }).click();
+  await page.getByRole("link", { name: /Free redo/ }).click();
   await expect(page.getByText("What wasn’t right: Missed the side walk")).toBeVisible();
 
   // Another visit, done three days ago: not the client's to book any more, but staff can, once they say so.

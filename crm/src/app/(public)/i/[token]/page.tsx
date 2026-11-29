@@ -66,7 +66,7 @@ export default async function PublicInvoice({ params, searchParams }: PageProps<
             </div>
             {tip > 0 && <p className="mt-3 text-sm tabular-nums text-ink-soft">Plus your {cad(tip)} tip: <b className="font-semibold text-navy">{cad(balance + tip)}</b> in all. Thank you!</p>}
             {inv.amountPaidCents > 0 && <p className="mt-3 text-sm text-ink-soft tabular-nums">{cad(inv.amountPaidCents)} of {cad(inv.totalCents)} already paid. Thank you.</p>}
-            <a href="#pay" className={cta("primary", "no-print mt-4")}>{tips ? "Pay or add a tip" : "How to pay"}</a>
+            <a href="#pay" className={cta("primary", "no-print mt-4")}>{tip > 0 && tip === inv.tipChosenCents ? `Pay ${cad(balance + tip)}` : tips ? "Pay or add a tip" : "How to pay"}</a>
           </Card>
         ) : inv.status === "PAID" ? (
           <Done title="Paid in full. Thank you.">

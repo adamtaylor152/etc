@@ -7,8 +7,9 @@ const TABS = [["/schedule", "Calendar"], ["/schedule/team", "Team & map"], ["/sc
 export function ScheduleTabs({ active, sub, actions }: { active: (typeof TABS)[number][0]; sub?: ReactNode; actions?: ReactNode }) {
   return (
     <>
-      <PageHeader title="Schedule" sub={sub} actions={actions} />
+      <PageHeader title="Schedule" actions={actions} />
       <Tabs items={TABS.map(([href, label]) => ({ href, label }))} active={TABS.find(([href]) => href === active)![1]} />
+      {sub && <p className="mb-4 max-w-[70ch] text-sm text-ink-soft">{sub}</p>}
     </>
   );
 }

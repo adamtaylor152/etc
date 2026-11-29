@@ -122,7 +122,7 @@ test("crew route with a stop", async ({ browser }) => {
   });
   await page.goto("/run");
   await expect(page.getByRole("heading", { level: 1, name: "My route" })).toBeVisible();
-  await expect(page.getByRole("region", { name: /^Stop \d+ of \d+$/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Current stop" })).toBeVisible();
   await expectPhoneFriendly(page);
 });
 

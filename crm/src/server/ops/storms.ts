@@ -16,13 +16,20 @@ import { rebuildStormCharges } from "./visit-charges";
 import { alertAssigned } from "./assign-alerts";
 
 type Actor = { id: string; businessId: string };
+type Storm = SnowEvent & { season: { defaultTriggerCm: number } };
 
-/** Create visits for push `push` of this storm. Returns how many new visits were created. */
-async function generate(tx: Tx, ev: SnowEvent & { season: { defaultTriggerCm: number } }, cm: number, push: number, day: string, actorId: string) {
+/** The plans a round at this depth goes to. */
+async function plansHit(tx: Tx, ev: Storm, cm: number) {
   const plans = await tx.job.findMany({
     where: { businessId: ev.businessId, kind: "SNOW_PLAN", seasonId: ev.seasonId, closedAt: null, planPausedAt: null, sizeHoldAt: null }, // held = waiting on a new-price OK
   });
-  const hit = plansTriggered(plans, cm, ev.season.defaultTriggerCm);
+  return plansTriggered(plans, cm, ev.season.defaultTriggerCm);
+}
+const depthOf = (ev: SnowEvent) => ev.measuredCm ?? ev.forecastCm ?? 0;
+
+/** Create visits for push `push` of this storm. Returns how many new visits were created. */
+async function generate(tx: Tx, ev: Storm, cm: number, push: number, day: string, actorId: string) {
+  const hit = await plansHit(tx, ev, cm);
   const res = await tx.visit.createMany({
     skipDuplicates: true,
     data: hit.map((p) => ({
@@ -49,50 +56,67 @@ async function generate(tx: Tx, ev: SnowEvent & { season: { defaultTriggerCm: nu
 const load = (tx: Tx, user: Actor, id: string) =>
   tx.snowEvent.findFirstOrThrow({ where: { id, businessId: user.businessId }, include: { season: true } });
 
-export async function createStorm(user: Actor, input: { forecastCm: number | null; day?: string; notes?: string }) {
+type NewStorm = { forecastCm: number | null; day?: string; notes?: string };
+async function create(tx: Tx, user: Actor, input: NewStorm) {
   const day = input.day || todayLocal();
+  const season = await seasonFor(tx, user.businessId, day);
+  const ev = await tx.snowEvent.create({
+    data: {
+      businessId: user.businessId, seasonId: season.id, number: await nextNumber(tx, user.businessId, "SNOW_EVENT"),
+      name: `${prettyDate(day)} storm`, forecastCm: input.forecastCm, notes: input.notes || null, snowStartedAt: toDbDate(day),
+    },
+  });
+  await logActivity(tx, { businessId: user.businessId, type: "storm.created", entityType: "SnowEvent", entityId: ev.id, actorType: "USER", actorUserId: user.id, snowEventId: ev.id });
+  return ev;
+}
+export const createStorm = (user: Actor, input: NewStorm) => db.$transaction((tx) => create(tx, user, input));
+
+/** `another`: they were shown the storm already going and asked for a second one all the same. */
+type Start = { another?: boolean };
+export async function startStorm(user: Actor, id: string, cm: number, o: Start = {}) {
+  const periods = await forecast(); // network: outside the transaction
+  return db.$transaction((tx) => start(tx, user, id, cm, periods, o));
+}
+
+/** "It's snowing": a storm for today, started at this depth. All or nothing: a refused start leaves no storm behind. */
+export async function startNewStorm(user: Actor, input: NewStorm, cm: number, o: Start = {}) {
+  const periods = await forecast();
   return db.$transaction(async (tx) => {
-    const season = await seasonFor(tx, user.businessId, day);
-    const ev = await tx.snowEvent.create({
-      data: {
-        businessId: user.businessId, seasonId: season.id, number: await nextNumber(tx, user.businessId, "SNOW_EVENT"),
-        name: `${prettyDate(day)} storm`, forecastCm: input.forecastCm, notes: input.notes || null, snowStartedAt: toDbDate(day),
-      },
-    });
-    await logActivity(tx, { businessId: user.businessId, type: "storm.created", entityType: "SnowEvent", entityId: ev.id, actorType: "USER", actorUserId: user.id, snowEventId: ev.id });
-    return ev;
+    const ev = await create(tx, user, input);
+    return { ev, created: await start(tx, user, ev.id, cm, periods, o) };
   });
 }
 
-export async function startStorm(user: Actor, id: string, cm: number) {
-  const periods = await forecast(); // network: outside the transaction
-  return db.$transaction(async (tx) => {
-    const ev = await load(tx, user, id);
-    if (ev.status !== "FORECAST" && ev.status !== "ACTIVE") throw new TransitionError("This storm is already finished");
-    const day = todayLocal();
-    await tx.snowEvent.update({ where: { id }, data: { status: "ACTIVE", measuredCm: cm, activatedAt: ev.activatedAt ?? new Date() } });
-    const created = await generate(tx, ev, cm, 1, day, user.id);
-    // Keep what the forecast said, for "you said it would snow" conversations.
-    if (periods && !ev.forecastSnapshot) await tx.snowEvent.update({ where: { id }, data: { forecastSnapshot: periods.slice(0, 48) as unknown as Prisma.InputJsonValue } });
-    if ((await getSettings(tx, user.businessId)).smsUpdates) {
-      const plans = await tx.visit.findMany({ where: { snowEventId: id, pushNumber: 1, job: { kind: "SNOW_PLAN" } }, include: { job: { include: { client: true } } } });
-      for (const v of plans) {
-        await enqueueSms(tx, { businessId: user.businessId, template: "sms.storm_heads_up", client: v.job.client, props: { visitId: v.id }, dedupeKey: `storm:${id}:sms:${v.job.clientId}`, entityType: "SnowEvent", entityId: id });
-      }
+async function start(tx: Tx, user: Actor, id: string, cm: number, periods: Awaited<ReturnType<typeof forecast>>, o: Start) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`storm:${user.businessId}`}))`; // two taps can't both find nothing active
+  const ev = await load(tx, user, id);
+  if (ev.status !== "FORECAST" && ev.status !== "ACTIVE") throw new TransitionError("This storm is already finished");
+  // A second storm books the stops still to do all over again, and texts their clients again.
+  const other = o.another || ev.status === "ACTIVE" ? null : await tx.snowEvent.findFirst({ where: { businessId: user.businessId, status: "ACTIVE", NOT: { id } }, orderBy: { number: "desc" } });
+  if (other) throw new TransitionError(`${other.name} is still going. Open it to add a push, or tick the box to start another storm`);
+  const day = todayLocal();
+  await tx.snowEvent.update({ where: { id }, data: { status: "ACTIVE", measuredCm: cm, activatedAt: ev.activatedAt ?? new Date() } });
+  const created = await generate(tx, ev, cm, 1, day, user.id);
+  // Keep what the forecast said, for "you said it would snow" conversations.
+  if (periods && !ev.forecastSnapshot) await tx.snowEvent.update({ where: { id }, data: { forecastSnapshot: periods.slice(0, 48) as unknown as Prisma.InputJsonValue } });
+  if ((await getSettings(tx, user.businessId)).smsUpdates) {
+    const plans = await tx.visit.findMany({ where: { snowEventId: id, pushNumber: 1, job: { kind: "SNOW_PLAN" } }, include: { job: { include: { client: true } } } });
+    for (const v of plans) {
+      await enqueueSms(tx, { businessId: user.businessId, template: "sms.storm_heads_up", client: v.job.client, props: { visitId: v.id }, dedupeKey: `storm:${id}:sms:${v.job.clientId}`, entityType: "SnowEvent", entityId: id });
     }
-    if ((await getSettings(tx, user.businessId)).stormHeadsUp) {
-      const visits = await tx.visit.findMany({ where: { snowEventId: id, pushNumber: 1, job: { kind: "SNOW_PLAN" } }, include: { job: { include: { client: true } } } });
-      for (const v of visits) {
-        if (!v.job.client.email || v.job.client.emailBouncedAt || v.job.client.marketingOptOut) continue;
-        await enqueue(tx, {
-          businessId: user.businessId, template: "storm.heads_up", to: v.job.client.email, replyTo: env.helpEmail, priority: 7, props: { visitId: v.id },
-          dedupeKey: `storm:${id}:headsup:${v.job.clientId}`, clientId: v.job.clientId, entityType: "SnowEvent", entityId: id,
-        });
-      }
+  }
+  if ((await getSettings(tx, user.businessId)).stormHeadsUp) {
+    const visits = await tx.visit.findMany({ where: { snowEventId: id, pushNumber: 1, job: { kind: "SNOW_PLAN" } }, include: { job: { include: { client: true } } } });
+    for (const v of visits) {
+      if (!v.job.client.email || v.job.client.emailBouncedAt || v.job.client.marketingOptOut) continue;
+      await enqueue(tx, {
+        businessId: user.businessId, template: "storm.heads_up", to: v.job.client.email, replyTo: env.helpEmail, priority: 7, props: { visitId: v.id },
+        dedupeKey: `storm:${id}:headsup:${v.job.clientId}`, clientId: v.job.clientId, entityType: "SnowEvent", entityId: id,
+      });
     }
-    await logActivity(tx, { businessId: user.businessId, type: "storm.started", entityType: "SnowEvent", entityId: id, actorType: "USER", actorUserId: user.id, snowEventId: id, data: { cm, created } });
-    return created;
-  });
+  }
+  await logActivity(tx, { businessId: user.businessId, type: "storm.started", entityType: "SnowEvent", entityId: id, actorType: "USER", actorUserId: user.id, snowEventId: id, data: { cm, created } });
+  return created;
 }
 
 /** Change the depth. Deeper: plans that now qualify get visits. Shallower: visits not yet started are skipped. */
@@ -117,14 +141,21 @@ export async function setStormDepth(user: Actor, id: string, cm: number) {
   });
 }
 
-/** Snow kept falling: another round for every plan that got push 1. */
-export async function addPush(user: Actor, id: string) {
+/** How many visits another push would add, for the confirm. */
+export const pushSize = async (ev: Storm) => (await plansHit(db, ev, depthOf(ev))).length;
+
+/** Snow kept falling: another round for every plan this depth triggers. `push` and `visits` are what they were shown and agreed to. */
+export async function addPush(user: Actor, id: string, agreed: { push: number; visits: number }) {
   return db.$transaction(async (tx) => {
     const ev = await load(tx, user, id);
     if (ev.status !== "ACTIVE") throw new TransitionError("Start the storm first");
-    const push = ev.pushCount + 1;
-    await tx.snowEvent.update({ where: { id }, data: { pushCount: push } });
-    const created = await generate(tx, ev, ev.measuredCm ?? ev.forecastCm ?? 0, push, todayLocal(), user.id);
+    const push = ev.pushCount + 1, visits = (await plansHit(tx, ev, depthOf(ev))).length;
+    const changed = () => new TransitionError("The storm changed since you looked. Check the number of visits and add the push again");
+    if (agreed.push !== push || agreed.visits !== visits) throw changed();
+    if (!visits) throw new TransitionError("No plan's trigger is met at this depth, so a push would add no visits");
+    const { count } = await tx.snowEvent.updateMany({ where: { id, status: "ACTIVE", pushCount: ev.pushCount }, data: { pushCount: push } }); // a second tap finds it already added
+    if (!count) throw changed();
+    const created = await generate(tx, ev, depthOf(ev), push, todayLocal(), user.id);
     await logActivity(tx, { businessId: user.businessId, type: "storm.push", entityType: "SnowEvent", entityId: id, actorType: "USER", actorUserId: user.id, snowEventId: id, data: { push, created } });
     return created;
   });

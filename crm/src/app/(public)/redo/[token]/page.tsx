@@ -1,15 +1,15 @@
 // Not happy with a visit? The client says what wasn't right and picks when we come back, at no charge.
-import { Cta, Done, Help, LinkProblem, PageTitle } from "@/components/public/kit";
+import { Cta, Done, Help, LinkProblem, PageTitle, tap } from "@/components/public/kit";
 import { KeepForm } from "@/components/keep-form";
 import { Card, inputCls } from "@/components/ui";
 import { redoTimes } from "@/server/booking/slots";
 import { dateOnly, prettyDate } from "@/server/dates";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
-import { loadForRedo, REDO_HOURS, redoRefusal } from "@/server/ops/redo";
+import { loadForRedo, OPEN_REDO, REDO_HOURS, redoRefusal } from "@/server/ops/redo";
 import { getSettings } from "@/server/settings";
-import { peekToken } from "@/server/tokens";
-import { windowHint } from "@/server/windows";
+import { childToken, peekToken } from "@/server/tokens";
+import { arrivalWords, windowHint } from "@/server/windows";
 import { bookMyRedo } from "./actions";
 
 export const metadata = { title: { absolute: "Book a free redo · etc." }, robots: { index: false } };
@@ -19,18 +19,25 @@ export default async function Redo({ params }: PageProps<"/redo/[token]">) {
   const t = await peekToken(db, token, ["VISIT_REPORT"]);
   const v = t.ok && t.token.visitId ? await loadForRedo({ id: t.token.visitId, job: { clientId: t.token.clientId ?? "" } }) : null;
   if (!v) return <LinkProblem title="This link has expired">Give us a call or text and we’ll make it right.</LinkProblem>;
+  const settings = await getSettings(db, v.businessId);
   const help = <Help phone={env.phone} email={env.helpEmail} />;
   const what = v.job.kind === "SNOW_PLAN" ? "Snow clearing" : v.job.title;
-  const booked = v.redos.find((r) => ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(r.state));
+  const booked = v.redos.find((r) => OPEN_REDO.includes(r.state));
   if (booked) {
+    const when = booked.scheduledDate && `${prettyDate(dateOnly(booked.scheduledDate))}${arrivalWords(booked, settings.arrivalWindows)}`;
+    const change = when && booked.state === "SCHEDULED" ? await childToken(db, t.token!, "VISIT_CONFIRM", { clientId: v.job.clientId, visitId: booked.id }) : null;
     return (
       <>
-        <Done page title={booked.scheduledDate ? `Your redo is booked for ${prettyDate(dateOnly(booked.scheduledDate))}.` : "Got it. We’ll be in touch with a time."}>There’s no charge. We’re sorry we missed it the first time.</Done>
+        <Done page title={when ? `Your redo is booked for ${when.replace(/\.$/, "")}.` : "Got it. We’ll be in touch with a time."}>
+          <p>{what} at {v.property.formatted}.</p>
+          <p className="mt-1">There’s no charge. We’re sorry we missed it the first time.</p>
+        </Done>
+        {change && <p className="mt-5"><a href={`/c/${change}`} className={tap("secondary", "w-full sm:w-auto")}>Change the time</a></p>}
         {help}
       </>
     );
   }
-  const no = (await getSettings(db, v.businessId)).clientRedo ? redoRefusal(v, "client") : "Redos can’t be booked online right now";
+  const no = settings.clientRedo ? redoRefusal(v, "client") : "Redos can’t be booked online right now";
   if (no) return <><LinkProblem title="Not happy with this visit?">{no}. Call or text us and we’ll sort it out.</LinkProblem>{help}</>;
   const { days, windows } = await redoTimes(v.businessId);
   const dayLabel = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-CA", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });

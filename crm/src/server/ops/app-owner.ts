@@ -13,7 +13,7 @@ import { clientName, jobsWithStatus, like, nameHas, textHas, words } from "../qu
 import { personName } from "../schedule";
 import { optionTotal, quoteOptions } from "../status/quote";
 import { TransitionError } from "../status/visit";
-import { createStorm, startStorm } from "./storms";
+import { startNewStorm } from "./storms";
 import { rescheduleVisitTimed } from "./visits";
 
 type Actor = { id: string; businessId: string };
@@ -236,9 +236,8 @@ export async function snowStatus(businessId: string, today = todayLocal()) {
   };
 }
 
-/** "It's snowing": a storm for today, started at this depth (the same two steps as the Snow page's form). */
-export async function itsSnowing(user: Actor, cm: number, notes?: string) {
-  const ev = await createStorm(user, { forecastCm: cm, notes: notes?.slice(0, 1000) });
-  const created = await startStorm(user, ev.id, cm);
+/** "It's snowing": a storm for today, started at this depth (the same as the Snow page's form; refused while a storm is going, unless `another`). */
+export async function itsSnowing(user: Actor, cm: number, notes?: string, another = false) {
+  const { ev, created } = await startNewStorm(user, { forecastCm: cm, notes: notes?.slice(0, 1000) }, cm, { another });
   return { id: ev.id, name: ev.name, created };
 }

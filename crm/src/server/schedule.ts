@@ -11,8 +11,10 @@ export type CalItem = {
   color: string; done: boolean; late: boolean; editable: boolean; href: string; people: Person[]; snow?: boolean;
   warnings?: string[]; confirmed?: boolean; rescheduleAsked?: boolean;
 };
-// Jobber's object colours, used when nobody is assigned.
-export const KIND_COLOR = { visit: "#2f7a3b", task: "#173f5e", event: "#b8991f", assessment: "#b36109" } as const;
+/** Nobody's work, on the calendar and on the team board. */
+export const UNASSIGNED = "#94a3b8";
+// Used when nobody is assigned: the calendar's key names each one.
+export const KIND_COLOR = { visit: UNASSIGNED, task: "#173f5e", event: "#b8991f", assessment: "#b36109" } as const;
 
 export const personName = (u: { name: string | null; email: string }) => u.name || u.email.split("@")[0];
 const people = (list: { user: { id: string; name: string | null; email: string; color: string } }[]) => list.map(({ user: u }) => ({ id: u.id, name: personName(u), color: u.color }));

@@ -10,6 +10,28 @@ test("signed-out visitors are sent to sign in", async ({ page }) => {
   await expect(page.getByRole("button", { name: /email me a sign-in link/i })).toBeVisible();
 });
 
+test("an open skip panel doesn't carry over to the next stop", async ({ browser }) => {
+  const owner = await browser.newContext({ storageState: STATE.owner });
+  const op = await owner.newPage();
+  const client = await newClient(op, "Skip");
+  for (const start of ["05:00", "05:30"]) await newJob(op, client.id, { title: unique("Skip"), start, end: "06:00", crew: true });
+  await owner.close();
+  const crew = await browser.newContext({ storageState: STATE.crew });
+  const page = await crew.newPage();
+  await page.goto("/run");
+  const stop = page.getByRole("region", { name: "Current stop" }), reason = stop.getByRole("button", { name: "Too big for the price" });
+  const left = Number((await page.getByText(/^\d+ stops? left/).textContent())!.match(/\d+/)![0]);
+  await stop.getByText("Skip this stop").click();
+  await expect(reason).toBeVisible();
+  await stop.getByLabel("Note for the office (optional)").fill("Dog in the yard");
+  await stop.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText(new RegExp(`^${left - 1} stops? left`))).toBeVisible();
+  await expect(reason).toBeHidden();
+  await stop.getByText("Skip this stop").click();
+  await expect(stop.getByLabel("Note for the office (optional)")).toHaveValue("");
+  await crew.close();
+});
+
 test("crew see their route, are kept out of owner pages, and see no money", async ({ browser }) => {
   const title = unique("Walk");
   const owner = await browser.newContext({ storageState: STATE.owner });
