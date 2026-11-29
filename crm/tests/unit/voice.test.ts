@@ -1,17 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { afterDial, bigStormAfter, callStatus, greeting, ringFirst, snowOutlook, sameAddress } from "@/server/ops/voice";
+import { afterDial, bigStormAfter, callStatus, greeting, snowOutlook, sameAddress } from "@/server/ops/voice";
+import { noAnswerDoc } from "@/server/ops/softphone";
 
 describe("phone assistant call flow", () => {
-  it("rings the cell first, or goes straight to the assistant without one", () => {
-    const xml = ringFirst({ cell: "+14035550100", seconds: 15, action: "https://app.etccrew.ca/api/telnyx/voice/after?a=1&b=2", assistantId: "asst_1" });
-    expect(xml).toContain('<Dial timeout="15" action="https://app.etccrew.ca/api/telnyx/voice/after?a=1&amp;b=2" method="POST"><Number>+14035550100</Number></Dial>');
-    expect(ringFirst({ cell: null, seconds: 15, action: "x", assistantId: "asst_1" })).toContain('<Connect><AIAssistant id="asst_1"/></Connect>');
-  });
   it("hands over only when nobody picked up", () => {
-    expect(afterDial("completed", "a")).toContain("<Hangup/>"); // we talked
-    expect(afterDial("canceled", "a")).toContain("<Hangup/>"); // caller gave up while it rang
-    for (const s of ["no-answer", "busy", "failed", ""]) expect(afterDial(s, "a")).toContain('<AIAssistant id="a"/>');
-    expect([callStatus("completed"), callStatus("canceled"), callStatus("no-answer")]).toEqual(["answered", "missed", "assistant"]);
+    const ai = noAnswerDoc("asst_1");
+    expect(ai).toContain('<Connect><AIAssistant id="asst_1"/></Connect>');
+    expect(noAnswerDoc("")).toContain("<Say>Sorry"); // no assistant: say so and hang up
+    expect(noAnswerDoc("")).toContain("<Hangup/>");
+    for (const s of ["completed", "answered", "canceled"]) expect(afterDial(s, ai)).toContain("<Hangup/>"); // we talked, or they gave up while it rang
+    for (const s of ["no-answer", "busy", "failed", ""]) expect(afterDial(s, ai)).toBe(ai);
+    expect([callStatus("completed"), callStatus("canceled"), callStatus("no-answer"), callStatus("no-answer", false)]).toEqual(["answered", "missed", "assistant", "missed"]);
   });
   it("matches a spoken address on house number and street", () => {
     expect(sameAddress("123 Main Street", "123 Main St NW, Calgary, AB")).toBe(true);

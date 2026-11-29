@@ -28,27 +28,23 @@ import { stormStatus } from "./storm-status";
 import { clientByPhone } from "./texts";
 
 export const voiceEnabled = () => !!process.env.TELNYX_ASSISTANT_ID;
+/** Does the phone line (TeXML) run at all: for the assistant, the browser phone, or both. */
+export const phoneLineEnabled = () => voiceEnabled() || !!process.env.TELNYX_SOFTPHONE_CONNECTION_ID;
 /** Seconds the cell rings before the assistant takes the call. Keep it under the cell's own voicemail pickup (~20-25 s). */
 export const ringSeconds = () => Math.min(60, Math.max(5, Number(process.env.VOICE_RING_SECONDS) || 15));
 
 // ---------- TeXML (pure, unit-tested) ----------
-const esc = (s: string) => s.replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]!);
-const doc = (body: string) => `<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`;
-const assistant = (id: string) => doc(`<Connect><AIAssistant id="${esc(id)}"/></Connect>`);
+export const esc = (s: string) => s.replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]!);
+export const doc = (body: string) => `<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`;
+export const assistant = (id: string) => doc(`<Connect><AIAssistant id="${esc(id)}"/></Connect>`);
 
-/** Inbound call: ring the cell, then ask `action` what next. No cell set: straight to the assistant. */
-export function ringFirst(o: { cell: string | null; seconds: number; action: string; assistantId: string }) {
-  if (!o.cell) return assistant(o.assistantId);
-  return doc(`<Dial timeout="${o.seconds}" action="${esc(o.action)}" method="POST"><Number>${esc(o.cell)}</Number></Dial>`);
+/** After the ring: someone answered, or the caller hung up first -> done. Otherwise `unanswered` (the assistant, or a sorry). */
+export function afterDial(dialStatus: string, unanswered: string) {
+  return dialStatus === "completed" || dialStatus === "answered" || dialStatus === "canceled" ? doc("<Hangup/>") : unanswered;
 }
 
-/** After the ring: someone answered, or the caller hung up first -> done. Otherwise the assistant picks up. */
-export function afterDial(dialStatus: string, assistantId: string) {
-  return dialStatus === "completed" || dialStatus === "canceled" ? doc("<Hangup/>") : assistant(assistantId);
-}
-
-/** CallLog status for a Dial outcome: answered by us, missed (caller hung up while it rang), or the assistant took it. */
-export const callStatus = (dialStatus: string) => (dialStatus === "completed" ? "answered" : dialStatus === "canceled" ? "missed" : "assistant");
+/** CallLog status for a Dial outcome: answered by us, missed (caller hung up while it rang, or nobody could take it), or the assistant took it. */
+export const callStatus = (dialStatus: string, toAssistant = true) => (dialStatus === "completed" || dialStatus === "answered" ? "answered" : dialStatus === "canceled" || !toAssistant ? "missed" : "assistant");
 
 /** Log an inbound call once per CallSid (Telnyx retries callbacks, sometimes at once). Returns the row, new or existing. */
 export async function recordCall(form: URLSearchParams, status: string) {

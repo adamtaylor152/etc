@@ -99,10 +99,22 @@ export async function logoPng(id: string): Promise<Uint8Array | null> {
   return f ? new Uint8Array(await new Response(f.stream).arrayBuffer()) : null;
 }
 
+// ---------- hold music (Settings › Phone) ----------
+export const HOLD_MAX_BYTES = 15 * 1024 * 1024;
+/** An MP3 as it starts: an ID3 tag or an MPEG audio frame. Pure, unit-tested. */
+export const isMp3 = (b: Uint8Array) => (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) || (b[0] === 0xff && (b[1] & 0xe6) === 0xe2);
+export async function saveHoldMusic(businessId: string, file: { bytes: Buffer; filename?: string }, userId: string) {
+  if (file.bytes.length > HOLD_MAX_BYTES) throw new MediaError("That file is too big (15 MB max)");
+  if (!isMp3(file.bytes)) throw new MediaError("That isn’t an MP3 file");
+  const id = randomUUID(), prefix = `${businessId}/${id}`;
+  await put(`${prefix}/hold.mp3`, file.bytes);
+  return db.attachment.create({ data: { id, businessId, kind: "OTHER", mediaType: "FILE", storageKey: prefix, contentType: "audio/mpeg", bytes: file.bytes.length, sha256: createHash("sha256").update(file.bytes).digest("hex"), uploadedByType: "USER", uploadedById: userId, filename: file.filename?.slice(0, 200) ?? null } });
+}
+
 // ---------- signed URLs (stateless HMAC; emails embed several images, no DB row per link) ----------
 const sign = (id: string, variant: string, exp: number) => createHmac("sha256", signingSecret()).update(`${id}.${variant}.${exp}`).digest("base64url");
 
-export function signedMediaPath(id: string, variant: Variant | "mms" | "file" | "logo", ttlDays = 365, now = Date.now()) {
+export function signedMediaPath(id: string, variant: Variant | "mms" | "file" | "logo" | "hold", ttlDays = 365, now = Date.now()) {
   const exp = Math.floor(now / 1000) + ttlDays * 86_400;
   return `/api/media/${id}/${variant}?exp=${exp}&sig=${sign(id, variant, exp)}`;
 }

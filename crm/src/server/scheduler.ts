@@ -11,6 +11,7 @@ import { syncTelnyxCalls } from "./ops/calls";
 import { retryTranscripts } from "./ops/call-summary";
 import { db } from "./db";
 import { env } from "./env";
+import { sweepSoftphones } from "./ops/softphone";
 import { sweepRateLimits } from "./http";
 import { sweepExpiredTokens } from "./tokens";
 import { reminderDue } from "./billing/invoice";
@@ -101,6 +102,7 @@ async function hourly() {
   await automation("campaignsSent", async () => { await markScheduledSent(); });
   await daily("dailyDigest", hour, 6, 9, dailyDigest);
   await automation("rateLimitSweep", () => sweepRateLimits());
+  await daily("softphoneSweep", hour, 4, 23, () => sweepSoftphones()); // once a day: browser phones of people who left
   if (hour === 4) await automation("linkTokenSweep", () => sweepExpiredTokens(db)); // once a day: links that expired
   await automation("opsAlerts", opsAlerts);
 }

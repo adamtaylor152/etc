@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bell, BellOff, ChevronDown, LogOut, Menu, MessageSquare, Plus, Settings, X } from "lucide-react";
 import { usePush } from "@/components/sw-register";
+import { Phone } from "@/components/phone-dock/phone";
 import { figure } from "@/components/ui";
 import { CREATE, NAV, isActive } from "./nav";
 import { GlobalSearch } from "./global-search";
@@ -116,7 +117,7 @@ function AccountMenu({ email, signOut, pushKey }: { email: string; signOut: (f: 
   );
 }
 
-export function AppShell({ children, counts, email, signOut, pushKey }: { children: ReactNode; counts: { unread: number; toMatch: number }; email: string; signOut: (f: FormData) => Promise<void>; pushKey: string | null }) {
+export function AppShell({ children, counts, email, signOut, pushKey, phone }: { children: ReactNode; counts: { unread: number; toMatch: number }; email: string; signOut: (f: FormData) => Promise<void>; pushKey: string | null; phone: boolean }) {
   const [drawer, setDrawer] = useState<string | null>(null); // the path the drawer was opened on: navigating closes it
   const path = usePathname();
   // Ask the service worker to keep a copy of each page opened here, to show with no signal (public/sw.js "message").
@@ -153,6 +154,7 @@ export function AppShell({ children, counts, email, signOut, pushKey }: { childr
         <button type="button" onClick={() => setDrawer(path)} className="grid size-11 place-items-center rounded-lg hover:bg-tint sm:size-9 lg:hidden" aria-label="Open menu"><Menu className="size-5" aria-hidden /></button>
         <Link href="/" aria-label="Home" className="flex min-h-11 items-center px-1 font-display text-xl font-bold lg:hidden">etc<span className="text-blue">.</span></Link>
         <div className="flex min-w-0 flex-1 justify-end lg:block"><GlobalSearch /></div>
+        {phone && <Phone />}
         <Link href="/messages" className="relative grid size-11 place-items-center rounded-full hover:bg-tint sm:size-9" aria-label={`Messages${counts.unread ? `, ${figure(counts.unread)} unread` : ""}`}>
           <MessageSquare className="size-5 text-navy" aria-hidden />
           {counts.unread > 0 && <span className="absolute right-0.5 top-0.5 min-w-4 rounded-full bg-blue px-1 text-center text-[10px] font-bold leading-4 text-white sm:-right-0.5 sm:-top-0.5">{figure(counts.unread)}</span>}
