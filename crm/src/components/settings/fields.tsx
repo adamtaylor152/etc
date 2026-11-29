@@ -45,7 +45,7 @@ export const inlineRow = "block text-sm [&>input]:mr-1 [&>input]:my-1 [&>input]:
 
 /** A sentence with controls in it: reads naturally on a desk, wraps cleanly on a phone. */
 export function InlineField({ children }: { children: ReactNode }) {
-  return <label className={inlineRow}>{children}</label>;
+  return <label data-sentence className={inlineRow}>{children}</label>;
 }
 
 /** "Saved." (or a longer message). A new one for every save, so the second on a page shows too. */

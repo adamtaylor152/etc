@@ -124,7 +124,7 @@ export function ScheduleCalendar({ items, unscheduled, team, colors, initialDate
             initialView={phone ? "listDay" : "timeGridWeek"}
             datesSet={(d) => { setView({ list: d.view.type.startsWith("list"), from: ymd(d.start), to: ymd(d.end) }); setShowAll(false); }}
             initialDate={initialDate}
-            headerToolbar={{ left: "today prev,next", center: "title", right: "dayGridMonth,timeGridWeek,timeGridDay,listWeek" }}
+            headerToolbar={{ left: "today prev,next", center: "title", right: `dayGridMonth,timeGridWeek,timeGridDay,${phone ? "listDay" : "listWeek"}` }}
             firstDay={1} height="auto" slotMinTime="06:00:00" slotMaxTime="21:00:00" nowIndicator allDayText="Any time"
             // A one-hour block is a 44px target on a phone (two half-hour slots); a desk keeps the theme's height.
             {...(phone ? { slotMinHeight: 23 } : {})}

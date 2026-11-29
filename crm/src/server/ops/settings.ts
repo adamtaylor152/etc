@@ -3,7 +3,7 @@
 // reminder timing and arrival windows, the time at a stop, and quick replies.
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
-import { toDbDate } from "../dates";
+import { dateOnly, toDbDate } from "../dates";
 import { db } from "../db";
 import { parsed } from "../refused";
 import { SETTING_DAYS, SETTING_LABELS, SettingsSchema, type Settings, type ToggleKey , parseSettings } from "../settings";
@@ -76,7 +76,9 @@ export const SeasonInput = z.object({ id: z.string().nullable().optional(), name
 export async function saveSeason(user: Owner, s: z.infer<typeof SeasonInput>) {
   const d = parsed(SeasonInput, s);
   if (d.endsOn < d.startsOn) throw new TransitionError("The season ends before it starts");
-  const over = await db.season.findFirst({ where: { businessId: user.businessId, NOT: { id: d.id ?? "" }, startsOn: { lte: toDbDate(d.endsOn) }, endsOn: { gte: toDbDate(d.startsOn) } } });
+  const old = d.id ? await db.season.findFirst({ where: { id: d.id, businessId: user.businessId } }) : null;
+  const moved = !old || dateOnly(old.startsOn) !== d.startsOn || dateOnly(old.endsOn) !== d.endsOn; // two that overlapped already can still be edited
+  const over = moved && await db.season.findFirst({ where: { businessId: user.businessId, NOT: { id: d.id ?? "" }, startsOn: { lte: toDbDate(d.endsOn) }, endsOn: { gte: toDbDate(d.startsOn) } } });
   if (over) throw new TransitionError(`${over.name} already covers some of those days`, "startsOn");
   const data = { name: d.name, startsOn: toDbDate(d.startsOn), endsOn: toDbDate(d.endsOn), defaultTriggerCm: d.defaultTriggerCm };
   if (d.id) await db.season.updateMany({ where: { id: d.id, businessId: user.businessId }, data });

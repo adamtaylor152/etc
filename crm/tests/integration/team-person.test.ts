@@ -2,7 +2,7 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { businessId, db } from "@/server/db";
 import { setPersonRings } from "@/server/ops/call-settings";
-import { saveAssistantFacts } from "@/server/ops/settings";
+import { patchSettings, saveAssistantFacts, saveSeason } from "@/server/ops/settings";
 import { saveWorkHours, updateTeamMember } from "@/server/ops/team";
 import { loadAvailability } from "@/server/schedule-data";
 import { todayLocal, toDbDate } from "@/server/dates";
@@ -21,7 +21,8 @@ async function setup() {
   before ??= (await db.business.findUniqueOrThrow({ where: { id: bid } })).settings;
   id ??= (await db.user.create({ data: { businessId: bid, email: `person-${t}@example.test`, name: `Pat ${t}`, role: "CREW", phone: "4035550177", color: "#7c3aed", hourlyCostCents: 2750, startAddress: "1 Start St", startLat: 51, startLng: -114 } })).id;
 }
-afterAll(async () => { await db.user.deleteMany({ where: { id } }); await db.business.update({ where: { id: bid }, data: { settings: before as object } }); });
+afterAll(async () => { await db.user.deleteMany({ where: { id } }); // Only what this file changed: other files use the same business's settings at the same time.
+  const was = before as Record<string, unknown>; await patchSettings(owner.current, { quoteFollowUp: was.quoteFollowUp, quoteFollowUp2: was.quoteFollowUp2, dailyDigest: was.dailyDigest }); });
 
 describe("a person's page", () => {
   it("each tab changes its own part only", async () => {
@@ -93,10 +94,10 @@ describe("settings pages", () => {
   it("save only the switches they show, and refuse out-of-range numbers without changing anything", async () => {
     await setup();
     const { saveAutomations, saveBusiness, saveTax } = await import("@/app/(owner)/settings/actions");
-    await db.business.update({ where: { id: bid }, data: { settings: { ...(before as object), tipsEnabled: true, dailyDigest: true } } });
+    await patchSettings(owner.current, { dailyDigest: true, quoteFollowUp2: true });
     const f = new FormData(); f.set("back", "/settings/quotes"); f.append("keys", "quoteFollowUp"); f.append("keys", "quoteFollowUp2"); f.set("quoteFollowUp", "on");
     await expect(saveAutomations(f)).rejects.toThrow("to:/settings/quotes?saved=1");
-    expect(await getSettings(db, bid)).toMatchObject({ quoteFollowUp: true, quoteFollowUp2: false, tipsEnabled: true, dailyDigest: true });
+    expect(await getSettings(db, bid)).toMatchObject({ quoteFollowUp: true, quoteFollowUp2: false, dailyDigest: true });
     const away = new FormData(); away.set("back", "https://evil.example");
     await expect(saveAutomations(away)).rejects.toThrow("to:/settings?saved=1");
     const biz = await db.business.findUniqueOrThrow({ where: { id: bid } });
@@ -105,6 +106,21 @@ describe("settings pages", () => {
     const x = new FormData(); x.set("taxRate", "500"); x.set("terms", "NET_7");
     expect(await saveTax(x)).toMatchObject({ error: expect.any(String) });
     expect((await db.business.findUniqueOrThrow({ where: { id: bid } })).taxRateBps).toBe(biz.taxRateBps);
+  });
+  it("two seasons that already overlap can still be edited; a new overlap is refused", async () => {
+    await setup();
+    const mk = (name: string, a: string, b: string) => db.season.create({ data: { businessId: bid, name: `${name} ${t}`, startsOn: toDbDate(a), endsOn: toDbDate(b), defaultTriggerCm: 2 } });
+    const [x, y] = [await mk("X", "2041-10-01", "2042-04-01"), await mk("Y", "2042-03-01", "2042-05-01")];
+    await saveSeason(owner.current, { id: x.id, name: x.name, startsOn: "2041-10-01", endsOn: "2042-04-01", defaultTriggerCm: 4 });
+    expect((await db.season.findUniqueOrThrow({ where: { id: x.id } })).defaultTriggerCm).toBe(4);
+    await expect(saveSeason(owner.current, { name: "Z", startsOn: "2042-01-01", endsOn: "2042-02-01", defaultTriggerCm: 2 })).rejects.toThrow("already covers");
+    await db.season.deleteMany({ where: { id: { in: [x.id, y.id] } } });
+  });
+  it("a blank late fee is refused, not put back quietly", async () => {
+    await setup();
+    const { saveAutomations } = await import("@/app/(owner)/settings/actions");
+    const f = new FormData(); f.append("keys", "lateFee"); f.set("lateFee", "on"); f.set("lateFeeDollars", ""); f.set("lateFeePercent", "0");
+    expect(await saveAutomations(f)).toMatchObject({ field: "lateFeeDollars" });
   });
   it("a half-written answer is refused by name", async () => {
     await setup();

@@ -17,14 +17,15 @@ export const UNASSIGNED = "#94a3b8";
 export const KIND_COLOR = { visit: UNASSIGNED, task: "#173f5e", event: "#b8991f", assessment: "#b36109" } as const;
 
 export const personName = (u: { name: string | null; email: string }) => u.name || u.email.split("@")[0];
-const people = (list: { user: { id: string; name: string | null; email: string; color: string } }[]) => list.map(({ user: u }) => ({ id: u.id, name: personName(u), color: u.color }));
+/** Whoever a piece of work is given to. Someone who has left doesn't count, unless it is their own page asking (`keep`). */
+const people = (list: { user: { id: string; name: string | null; email: string; color: string; active: boolean } }[], keep?: string) => list.filter(({ user: u }) => u.active || u.id === keep).map(({ user: u }) => ({ id: u.id, name: personName(u), color: u.color }));
 
 export async function team(businessId: string): Promise<Person[]> {
   const users = await db.user.findMany({ where: { businessId, active: true }, orderBy: { createdAt: "asc" } });
   return users.map((u) => ({ id: u.id, name: personName(u), color: u.color }));
 }
 
-export async function calendarItems(businessId: string, from = addDays(todayLocal(), -62), to = addDays(todayLocal(), 120)) {
+export async function calendarItems(businessId: string, from = addDays(todayLocal(), -62), to = addDays(todayLocal(), 120), keep?: string) {
   const today = todayLocal();
   const range = { gte: toDbDate(from), lte: toDbDate(to) };
   const [visits, tasks, requests] = await Promise.all([
@@ -40,7 +41,7 @@ export async function calendarItems(businessId: string, from = addDays(todayLoca
   const items: CalItem[] = [];
   const unscheduled: CalItem[] = [];
   for (const v of visits) {
-    const p = people(v.assignees);
+    const p = people(v.assignees, keep);
     const d = dateOnly(v.scheduledDate);
     const done = v.state === "COMPLETED" || v.state === "SKIPPED";
     const it: CalItem = {
@@ -52,7 +53,7 @@ export async function calendarItems(businessId: string, from = addDays(todayLoca
     (d ? items : unscheduled).push(it);
   }
   for (const t of tasks) {
-    const p = people(t.assignees);
+    const p = people(t.assignees, keep);
     const d = dateOnly(t.date);
     const it: CalItem = {
       id: t.id, kind: t.kind === "EVENT" ? "event" : "task", title: t.title, sub: t.clientId ? clients.get(t.clientId) ?? "" : t.kind === "EVENT" ? "Event" : "Task",

@@ -68,6 +68,9 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
     }),
   ]);
   const today = todayLocal();
+  // No day yet first, then what's coming, soonest first, then what's done, newest first.
+  const rank = (v: (typeof job.visits)[number]) => !v.scheduledDate ? 0 : OPEN_VISIT.includes(v.state) ? 1 : 2;
+  job.visits.sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? +a.scheduledDate! - +b.scheduledDate! : 0)); // the rest keep the order they came in
   const checklists = await db.checklistTemplate.findMany({ where: { businessId: bid, active: true }, orderBy: { name: "asc" } });
   const here = `/jobs/${id}`;
   const plan = job.kind === "SNOW_PLAN";

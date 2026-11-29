@@ -151,7 +151,7 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
         if (held!.auto) await voidInvoice(user, inv.id, "The visit was reopened before this was sent", tx); else await sendInvoice({ id: null, businessId: user.businessId }, inv.id, tx); // no actor: a client with no email doesn't stop the reopen
       }
       // A price already billed (sent, part-paid, covered by a credit) is the owner's to keep or take back: tell them.
-      const stands = v.job.kind === "ONE_OFF" && v.job.billingType === "FIXED_PRICE" && !v.isRedo
+      const stands = v.state === "COMPLETED" && v.job.kind === "ONE_OFF" && v.job.billingType === "FIXED_PRICE" && !v.isRedo
         ? await tx.invoice.findFirst({ where: { jobId: v.jobId, kind: "STANDARD", status: { in: ["AWAITING_PAYMENT", "PAID"] } }, orderBy: { number: "desc" } }) : null;
       if (stands) for (const to of env.ownerEmails) await enqueue(tx, {
         businessId: user.businessId, template: "owner.notice", to, priority: 4, dedupeKey: `invoice:${stands.id}:reopened:${visitId}:${to}`,
