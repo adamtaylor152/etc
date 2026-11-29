@@ -4,7 +4,7 @@
 // the Stripe call carries that row's idempotency key, and the payment row is unique on the PaymentIntent id, so two
 // scheduler runs, a crash mid-charge, or the webhook racing the direct answer all end in one charge and one payment.
 import type { AutoPayAttempt, Client, Invoice } from "@/generated/prisma/client";
-import { AUTOPAY_TROUBLE, autoPayDecision, autoPayPending, autoPayReady, cardLabel, chargeOutcome, nextAttemptOn, type ChargeResult } from "../billing/autopay";
+import { AUTOPAY_TROUBLE, autoPayDecision, autoPayPending, autoPayReady, cardLabel, chargeOutcome, nextAttemptOn, type ChargeResult, type Decision } from "../billing/autopay";
 import { dateOnly, todayLocal, toDbDate } from "../dates";
 import { db, type Db, type Tx } from "../db";
 import { enqueue, kickOutbox } from "../email/outbox";
@@ -12,7 +12,7 @@ import { env } from "../env";
 import { money } from "../money";
 import { clientName } from "../queries";
 import { logActivity } from "../records";
-import { getSettings, type Settings } from "../settings";
+import { getSettings } from "../settings";
 import { TransitionError } from "../status/visit";
 import { cancelPi, cardOf, chargeSavedCard, createCustomer, detachCard, retrievePi, stripeEnabled, stripeFee } from "../stripe";
 import { billingEmailFor, recordPayment } from "./invoices";
@@ -107,53 +107,72 @@ const chargeArgs = (a: AutoPayAttempt, inv: Pick<Invoice, "number">, customerId:
   customerId, paymentMethodId: a.stripePaymentMethodId, idempotencyKey: `autopay:${a.invoiceId}:${a.n}`,
 });
 
+/**
+ * The invoice as it is NOW, and what to do with it. Locks the invoice row first (the same lock a payment, a void and an
+ * edit take), so whatever is decided here was decided after every payment that has landed and before any that hasn't.
+ * The batch runAutoPay read is only a list of candidates: a payment, a withdrawn consent or a removed card since then
+ * is seen here. `ownAttemptId` leaves one attempt out of the count (reconcile asking about its own unanswered try).
+ */
+async function decide(tx: Tx, invoiceId: string, today: string, ownAttemptId?: string) {
+  await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${invoiceId} FOR UPDATE`;
+  const inv = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { client: true, autoPayAttempts: true, payments: { where: { refundedCents: { gt: 0 } }, select: { id: true }, take: 1 } } });
+  const balanceCents = inv.totalCents - inv.amountPaidCents;
+  const ready = autoPayReady(inv.client, await getSettings(tx, inv.businessId), true);
+  // Never an invoice with a refund on it: it is owing again because money went back, not because it was never paid.
+  const d: Decision = inv.payments.length ? { do: "wait" }
+    : autoPayDecision({ ...inv, balanceCents, autoPayOn: dateOnly(inv.autoPayOn), attempts: inv.autoPayAttempts.filter((a) => a.id !== ownAttemptId) }, ready, today);
+  return { inv, balanceCents, d };
+}
+
 /** Hourly: settle attempts that never got an answer, then charge every auto-pay invoice whose day has come. No-op without Stripe. */
 export async function runAutoPay(deps: AutoPayDeps = real, now = new Date(), where: { businessId?: string; clientId?: string } = {}) {
   if (!stripeEnabled()) return;
-  const stuck = await db.autoPayAttempt.findMany({ where: { ...where, status: "PENDING", createdAt: { lt: new Date(now.getTime() - STALE_MS) } }, include: { invoice: { include: { client: true } } } });
-  for (const a of stuck) await reconcile(a, deps, now).catch((e) => console.error(`auto-pay reconcile failed (attempt ${a.id})`, e));
   const today = todayLocal(now);
+  const stuck = await db.autoPayAttempt.findMany({ where: { ...where, status: "PENDING", createdAt: { lt: new Date(now.getTime() - STALE_MS) } }, include: { invoice: { include: { client: true } } } });
+  for (const a of stuck) await reconcile(a, deps, now, today).catch((e) => console.error(`auto-pay reconcile failed (attempt ${a.id})`, e));
+  // Candidates only: chargeInvoice reads each one again under its lock before anything is charged.
   const due = await db.invoice.findMany({
-    // Never an invoice with a refund on it: it is owing again because money went back, not because it was never paid.
     where: { ...where, status: "AWAITING_PAYMENT", autoPayState: { in: ["SCHEDULED", "RETRYING"] }, autoPayOn: { lte: toDbDate(today) }, payments: { none: { refundedCents: { gt: 0 } } } },
-    include: { client: true, autoPayAttempts: true }, orderBy: { autoPayOn: "asc" }, take: BATCH,
+    select: { id: true }, orderBy: [{ autoPayOn: "asc" }, { number: "asc" }], take: BATCH,
   });
-  const settings = new Map<string, Settings>();
-  for (const inv of due) {
-    if (!settings.has(inv.businessId)) settings.set(inv.businessId, await getSettings(db, inv.businessId));
-    await chargeInvoice(inv, settings.get(inv.businessId)!, today, deps).catch((e) => console.error(`auto-pay failed (invoice ${inv.id})`, e));
-  }
+  for (const inv of due) await chargeInvoice(inv.id, today, deps).catch((e) => console.error(`auto-pay failed (invoice ${inv.id})`, e));
 }
 
-async function chargeInvoice(inv: Invoice & { client: Client; autoPayAttempts: AutoPayAttempt[] }, settings: Settings, today: string, deps: AutoPayDeps) {
-  const c = inv.client, balanceCents = inv.totalCents - inv.amountPaidCents;
-  const d = autoPayDecision({ ...inv, balanceCents, autoPayOn: dateOnly(inv.autoPayOn), attempts: inv.autoPayAttempts }, autoPayReady(c, settings, true), today);
-  if (d.do === "wait") return;
-  if (d.do === "stop") {
-    await db.invoice.update({ where: { id: inv.id }, data: { autoPayState: "STOPPED", autoPayOn: null } });
-    return;
-  }
-  let a: AutoPayAttempt;
-  try {
-    // The claim. A second runner gets a unique violation here and never reaches Stripe.
-    a = await db.autoPayAttempt.create({
+/**
+ * One charge: lock the invoice, read it, the client and the attempts again, decide, and claim (the attempt row, with
+ * the balance and card as they are now) in ONE transaction; commit; only then call Stripe; then record the answer.
+ * A second scheduler waits on the lock and then finds the claim, or the payment. Stripe is never called while a lock
+ * is held. If the process dies after the claim, the attempt stays PENDING (so nothing new is started) and reconcile
+ * repeats the same request, with the same idempotency key, on a later run.
+ */
+async function chargeInvoice(invoiceId: string, today: string, deps: AutoPayDeps) {
+  const claim = await db.$transaction(async (tx) => {
+    const { inv, balanceCents, d } = await decide(tx, invoiceId, today);
+    if (d.do === "wait") return null;
+    if (d.do === "stop") {
+      await tx.invoice.update({ where: { id: inv.id }, data: { autoPayState: "STOPPED", autoPayOn: null } });
+      return null;
+    }
+    const c = inv.client;
+    const a = await tx.autoPayAttempt.create({
       data: { businessId: inv.businessId, invoiceId: inv.id, clientId: c.id, n: inv.autoPayAttempts.length + 1, amountCents: balanceCents, stripePaymentMethodId: c.cardPaymentMethodId!, cardLabel: cardLabel(c) ?? "Card" },
     });
-  } catch (e) {
-    if ((e as { code?: string }).code === "P2002") return;
-    throw e;
-  }
-  await settleAttempt(a.id, await deps.charge(chargeArgs(a, inv, c.stripeCustomerId!)), deps);
+    return { a, inv, customerId: c.stripeCustomerId! };
+  });
+  if (claim) await settleAttempt(claim.a.id, await deps.charge(chargeArgs(claim.a, claim.inv, claim.customerId)), deps);
 }
 
 /** An attempt with no recorded answer (crash, timeout, Stripe still "processing"): ask Stripe, never guess. */
-async function reconcile(a: AutoPayAttempt & { invoice: Invoice & { client: Client } }, deps: AutoPayDeps, now: Date) {
+async function reconcile(a: AutoPayAttempt & { invoice: Invoice & { client: Client } }, deps: AutoPayDeps, now: Date, today: string) {
   if (a.stripePaymentIntentId) return settleAttempt(a.id, await deps.retrieve(a.stripePaymentIntentId), deps);
-  const customerId = a.invoice.client.stripeCustomerId;
-  if (a.invoice.status === "AWAITING_PAYMENT" && customerId && now.getTime() - a.createdAt.getTime() < REPEATABLE_MS) {
-    return settleAttempt(a.id, await deps.charge(chargeArgs(a, a.invoice, customerId)), deps); // same key: Stripe replays its first answer, or charges for the first time
-  }
-  // No answer on file and too late to repeat the request safely.
+  // Stripe never answered, so it may or may not have charged. The same request (same key: Stripe replays its first
+  // answer, or charges for the first time) is only repeated if a charge decided now would be this very charge: still
+  // owing the same amount, auto-pay still on, the same card. Anything else, or too late to repeat safely: a person looks.
+  const customerId = now.getTime() - a.createdAt.getTime() < REPEATABLE_MS && await db.$transaction(async (tx) => {
+    const { inv, balanceCents, d } = await decide(tx, a.invoiceId, today, a.id);
+    return d.do === "charge" && balanceCents === a.amountCents && inv.client.cardPaymentMethodId === a.stripePaymentMethodId && inv.client.stripeCustomerId;
+  });
+  if (customerId) return settleAttempt(a.id, await deps.charge(chargeArgs(a, a.invoice, customerId)), deps);
   await stopForOwner(a, "unknown", "No answer from Stripe", "we never got an answer. Look for the payment in Stripe before collecting it another way.");
 }
 

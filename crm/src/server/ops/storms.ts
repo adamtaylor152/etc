@@ -13,6 +13,7 @@ import { dueDepth, mergeLog, readLog } from "../snow/days";
 import { plansTriggered } from "../snow/select";
 import { seasonFor } from "../booking/create";
 import { OPEN_VISIT, TransitionError } from "../status/visit";
+import { CARS_KEY, ICE_MELT, isCars, WALK_PREFIX } from "../billing/charges";
 import { invoiceUnbilled } from "./invoices";
 import { alertAssigned } from "./assign-alerts";
 
@@ -25,7 +26,8 @@ type Storm = SnowEvent & { season: { defaultTriggerCm: number } };
  *  1. An address has one clearing a storm round, and one charge, whichever job (plan or one-time) it is on: `covers`.
  *  2. A job has one storm stop still to do, whichever storm it is on: `openElsewhere`. A new round takes over the one left
  *     on a storm that is over (planStops; a one-time shovel left there rides, waitingForSnow) instead of adding a second.
- * Who goes by it: plansHit and planStops (start, a new depth, a push, joinStorm, planTakesOver), waitingForSnow (the same,
+ * A round is the address's own: the one its plan's latest stop of the storm is in (`addressRound`), not the latest any plan got.
+ * Who goes by it: plansHit and planStops (start, a new depth, a push, joinStorm, planTakesOver), rideAlong (the same,
  * for one-time shovels), addDay, inTheWay (putBack: a plan resumed, a job reopened; visits.ts: a stop reopened by hand),
  * doneCovers (visits.ts: every Done, so a late one too: what comes off the route, and whether it is charged), stillCleared (booking/create.ts: what a client is told).
  * auto-insert.ts only re-dates a stop (tomorrow): it stays its storm's, and the next storm takes it over here.
@@ -38,13 +40,22 @@ const covers = (snowEventId: string, since: Date, doneBy?: "SNOW_PLAN"): Prisma.
   snowEventId, isReturn: false, isRedo: false,
   OR: [{ state: { in: OPEN_VISIT } }, { state: "COMPLETED", completedAt: { gte: since }, ...(doneBy ? { job: { kind: doneBy } } : {}) }],
 });
-/** Rule 2. This job's stop still to do on another storm. */
-const openElsewhere = (snowEventId: string): Prisma.VisitWhereInput => ({ snowEventId: { not: null }, NOT: { snowEventId }, isReturn: false, isRedo: false, state: { in: OPEN_VISIT } });
+/** Rule 2. A job's storm stop still to do, on any storm; and on another storm than this one. */
+const openStorm: Prisma.VisitWhereInput = { snowEventId: { not: null }, isReturn: false, isRedo: false, state: { in: OPEN_VISIT } };
+const openElsewhere = (snowEventId: string): Prisma.VisitWhereInput => ({ ...openStorm, NOT: { snowEventId } });
 /** When round `push` of a storm began: the storm's start, or when that round was added (it's in the activity). One not added yet begins now. */
 async function roundStart(tx: Tx | typeof db, ev: { id: string; activatedAt: Date | null }, push: number) {
   if (push <= 1) return ev.activatedAt ?? new Date();
   const added = await tx.activityEvent.findFirst({ where: { entityType: "SnowEvent", entityId: ev.id, type: "storm.push", data: { path: ["push"], equals: push } }, orderBy: { at: "asc" }, select: { at: true } });
   return added?.at ?? new Date();
+}
+/**
+ * When the round an address is in began: its plan's latest stop of this storm. Another plan's extra day, or a push this
+ * one got no stop in, starts no new round here. No plan stop there: the storm's latest round.
+ */
+async function addressRound(tx: Tx | typeof db, ev: { id: string; activatedAt: Date | null; pushCount: number }, propertyId: string) {
+  const last = await tx.visit.findFirst({ where: { snowEventId: ev.id, propertyId, isReturn: false, isRedo: false, job: { kind: "SNOW_PLAN" } }, orderBy: { pushNumber: "desc" }, select: { pushNumber: true } });
+  return roundStart(tx, ev, last?.pushNumber ?? ev.pushCount);
 }
 /** Not while a storm is starting, or another change to who it visits is being made. Take it before any row of a visit or job. */
 export const stormLock = (tx: Tx, businessId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`storm:${businessId}`}))`;
@@ -95,38 +106,106 @@ async function planStops(tx: Tx, ev: SnowEvent, plans: { id: string; propertyId:
 }
 /** One-time shovelling bookings waiting for snow: "as soon as possible", dated on/before `day`, or left on a storm that is
  *  over with its day still to come (booked behind the crew: tomorrow's). ponytail: one left there from a day gone by stays
- *  as it was, off every route; it isn't brought back by itself. Not where this storm has a stop to do at the address, or their plan's was done in the round that's on (`since`): it waits for the next snow. */
-const waitingForSnow = (businessId: string, day: string, snowEventId: string, since: Date) => ({
+ *  as it was, off every route; it isn't brought back by itself. Which of them a storm takes: rideAlong. */
+const waitingForSnow = (businessId: string, day: string) => ({
   businessId, state: "SCHEDULED" as const, isRedo: false, isReturn: false, // a redo keeps the day it was booked for
   job: { kind: "ONE_OFF" as const, closedAt: null, sizeHoldAt: null, title: { startsWith: "Snow" } },
-  property: { visits: { none: covers(snowEventId, since, "SNOW_PLAN") } },
   OR: [{ snowEventId: null, OR: [{ scheduledDate: null }, { scheduledDate: { lte: toDbDate(day) } }] }, { snowEvent: { status: { not: "ACTIVE" as const } }, scheduledDate: { gte: toDbDate(day) } }],
 });
 /** Of those, the ones booked with no day ("as soon as possible"): a plan at the address takes the next snowfall instead. */
 const UNDATED = { snowEventId: null, scheduledDate: null };
 
 /**
+ * Rule 1 for one-time shovels waiting for snow (`which` of them): the ones this storm takes, from `day`. By address:
+ *  - another one-time shovel's stop of this storm is still to do there, or the plan's was done in the address's own round:
+ *    it waits for the next snow;
+ *  - the plan's stop is still to do there: one booked for "the next snowfall" waits (the plan takes it: supersede). One with
+ *    a day of its own rides, and the plan's stop nobody has started on comes off, as it is never made when a storm starts
+ *    (plansHit): one stop, the one-time's price. A plan stop someone is on the way to or at stays: the first Done there
+ *    takes the other off, or saves the second with no charge (doneCovers).
+ * `actorId`: whoever was already on one of those bookings is told it is today's.
+ */
+async function rideAlong(tx: Tx, ev: SnowEvent, day: string, which: Prisma.VisitWhereInput, actorId?: string) {
+  const waiting = await tx.visit.findMany({ where: { AND: [waitingForSnow(ev.businessId, day), which] }, select: { id: true, propertyId: true, scheduledDate: true, snowEventId: true } });
+  if (!waiting.length) return;
+  const there = await tx.visit.findMany({
+    where: { snowEventId: ev.id, isReturn: false, isRedo: false, propertyId: { in: waiting.map((w) => w.propertyId) } },
+    select: { id: true, jobId: true, propertyId: true, state: true, completedAt: true, pushNumber: true, job: { select: { kind: true, clientId: true } } },
+  });
+  const ride: string[] = [];
+  for (const w of waiting) {
+    const at = there.filter((v) => v.propertyId === w.propertyId), plan = at.filter((v) => v.job.kind === "SNOW_PLAN"), toDo = plan.filter((v) => OPEN_VISIT.includes(v.state));
+    const since = await roundStart(tx, ev, plan.length ? Math.max(...plan.map((v) => v.pushNumber ?? 1)) : ev.pushCount); // as addressRound
+    if (at.some((v) => v.job.kind !== "SNOW_PLAN" && OPEN_VISIT.includes(v.state)) || plan.some((v) => v.state === "COMPLETED" && v.completedAt! >= since)) continue;
+    if (toDo.length && w.snowEventId === null && w.scheduledDate === null) continue;
+    ride.push(w.id);
+    for (const v of toDo.filter((v) => v.state === "SCHEDULED")) {
+      await tx.visit.updateMany({ where: { id: v.id, state: "SCHEDULED" }, data: { state: "CANCELLED" } });
+      await logActivity(tx, { businessId: ev.businessId, type: "visit.cancelled", entityType: "Visit", entityId: v.id, actorType: "SYSTEM", clientId: v.job.clientId, jobId: v.jobId, snowEventId: ev.id, data: { coveredBy: w.id } });
+    }
+  }
+  const where = { id: { in: ride }, state: "SCHEDULED" as const };
+  // Whoever was already on one of those bookings (on another day, or none) now has it today.
+  const riders = actorId ? await tx.visitAssignee.findMany({ where: { visit: { ...where, OR: [{ scheduledDate: null }, { scheduledDate: { not: toDbDate(day) } }] } }, select: { userId: true } }) : [];
+  await tx.visit.updateMany({ where, data: { snowEventId: ev.id, scheduledDate: toDbDate(day) } });
+  if (actorId) await alertAssigned(tx, ev.businessId, actorId, riders.map((r) => r.userId), day);
+}
+/** Did this stop come off the route because another job's stop covered its address (rideAlong, doneCovers), and not by a person since? */
+async function cameOff(tx: Tx, visitId: string) {
+  const last = await tx.activityEvent.findFirst({ where: { entityType: "Visit", entityId: visitId, type: "visit.cancelled" }, orderBy: { at: "desc" }, select: { data: true } });
+  return !!(last?.data as { coveredBy?: string } | null)?.coveredBy;
+}
+
+/**
  * A one-time shovel still waiting for snow, with no day of its own, where an every-snowfall plan covers that snowfall: it
  * would be a second visit and a second charge (or the dearer of the two). Closed the way the office closes a job, so
  * reopening brings the visit back. `by`: the client who bought the plan; nobody = a storm found the plan's stop there.
  */
-export async function supersede(tx: Tx, businessId: string, where: Prisma.JobWhereInput, planId: (propertyId: string) => string | undefined, by?: string) {
+export async function supersede(tx: Tx, businessId: string, where: Prisma.JobWhereInput, planAt: (propertyId: string) => { jobId: string; visitId?: string } | undefined, by?: string) {
   const waiting = await tx.job.findMany({
     where: { ...where, businessId, kind: "ONE_OFF", closedAt: null, title: { startsWith: "Snow" }, visits: { some: {}, every: { state: "SCHEDULED", ...UNDATED, isRedo: false } } },
-    select: { id: true, clientId: true, propertyId: true, visits: { select: { id: true } } },
+    select: { id: true, number: true, clientId: true, propertyId: true, lineItems: { orderBy: { sortOrder: "asc" } }, visits: { select: { id: true, extras: true } }, property: { select: { formatted: true } } },
   });
   for (const w of waiting) {
     const cancelled = w.visits.map((v) => v.id);
     await tx.visit.updateMany({ where: { id: { in: cancelled } }, data: { state: "CANCELLED" } });
     await tx.job.update({ where: { id: w.id }, data: { closedAt: new Date(), closeReason: "Replaced by their every-snowfall plan" } });
-    await logActivity(tx, { businessId, type: "job.closed", entityType: "Job", entityId: w.id, clientId: w.clientId, jobId: w.id, data: { cancelled, replacedBy: planId(w.propertyId) }, ...(by ? { actorType: "CLIENT" as const, actorClientId: by } : { actorType: "SYSTEM" as const }) });
+    await logActivity(tx, { businessId, type: "job.closed", entityType: "Job", entityId: w.id, clientId: w.clientId, jobId: w.id, data: { cancelled, replacedBy: planAt(w.propertyId)?.jobId }, ...(by ? { actorType: "CLIENT" as const, actorClientId: by } : { actorType: "SYSTEM" as const }) });
     if (by) continue; // they bought the plan just now, and were told then
     // A storm did it: they are told once, as their booking was confirmed (email; a text only if they opted in). No price.
     const client = await tx.client.findUniqueOrThrow({ where: { id: w.clientId } }), m = { businessId, props: { jobId: w.id }, entityType: "Job", entityId: w.id };
     if (client.email && !client.emailBouncedAt) await enqueue(tx, { ...m, template: "booking.replaced", to: client.email, replyTo: env.helpEmail, priority: 4, dedupeKey: `job:${w.id}:replaced`, clientId: client.id });
     await enqueueSms(tx, { ...m, template: "sms.booking_replaced", client, dedupeKey: `job:${w.id}:replaced:sms` });
+    await carryAddOns(tx, businessId, w, planAt(w.propertyId));
   }
   return waiting.length;
+}
+/**
+ * What the client ordered on top of a one-time shovel a storm closed as replaced (ice melt, cars, an extra added to the
+ * visit) isn't dropped: it goes on the plan's stop for that storm as that visit's extras, at the price they booked it at
+ * (VisitExtra: billed once with that visit, and never where the plan already charges or includes the same thing), and
+ * the owner is told what it was. Any other line the one-time job had is named for the owner to add by hand.
+ */
+async function carryAddOns(tx: Tx, businessId: string, w: { id: string; number: number; propertyId: string; property: { formatted: string }; lineItems: { name: string; quantity: Prisma.Decimal | number; unitPriceCents: number }[]; visits: { extras: { serviceKey: string; name: string; quantity: number; unitPriceCents: number }[] }[] }, to?: { jobId: string; visitId?: string }) {
+  const [, ...top] = w.lineItems; // the first line is the clearing itself
+  const asked = [
+    ...top.filter((l) => !l.name.startsWith(WALK_PREFIX)).map((l) => ({ serviceKey: l.name === "Ice melt" ? ICE_MELT : isCars(l.name) ? CARS_KEY : null, name: l.name, quantity: Number(l.quantity), unitPriceCents: l.unitPriceCents })), // the sidewalk is the address's: the plan has its own line
+    ...w.visits.flatMap((v) => v.extras.map((e) => ({ serviceKey: e.serviceKey as string | null, name: e.name, quantity: e.quantity, unitPriceCents: e.unitPriceCents }))),
+  ].filter((a, i, all) => !a.serviceKey || all.findIndex((o) => o.serviceKey === a.serviceKey) === i);
+  if (!asked.length) return;
+  const plan = to?.visitId ? await tx.job.findUnique({ where: { id: to.jobId }, select: { iceMelt: true, addonsIncluded: true, snowBillingMode: true, lineItems: { select: { name: true } } } }) : null;
+  const has = (a: { serviceKey: string | null }) => !!plan && ((plan.snowBillingMode === "SEASONAL" && plan.addonsIncluded) || (a.serviceKey === ICE_MELT && (plan.iceMelt || plan.lineItems.some((l) => l.name === "Ice melt"))) || (a.serviceKey === CARS_KEY && plan.lineItems.some((l) => isCars(l.name))));
+  const carried = plan ? asked.filter((a): a is typeof a & { serviceKey: string } => !!a.serviceKey && !has(a)) : [];
+  if (carried.length) await tx.visitExtra.createMany({ skipDuplicates: true, data: carried.map((a) => ({ businessId, visitId: to!.visitId!, serviceKey: a.serviceKey, name: a.name, quantity: Math.max(1, Math.round(a.quantity)), unitPriceCents: a.unitPriceCents })) });
+  const words = (list: typeof asked) => list.map((a) => (a.quantity > 1 ? `${a.name} × ${a.quantity}` : a.name)).join(", ");
+  const theirs = asked.filter((a) => has(a)), left = asked.filter((a) => !carried.includes(a as (typeof carried)[number]) && !has(a));
+  const body = [
+    `Their one-time shovel (job #${w.number}) was waiting for snow with this on it: ${words(asked)}. This storm their every-snowfall plan’s visit is the one on the route, so the one-time job was closed as replaced.`,
+    carried.length && `Added to the plan’s visit for this storm only, at the price they booked it at: ${words(carried)}.`,
+    theirs.length && `Already part of their plan: ${words(theirs)}.`,
+    left.length && `Not added: ${words(left)}. Add it to the visit if they still want it.`,
+  ].filter(Boolean).join(" ");
+  for (const email of env.ownerEmails) await enqueue(tx, { businessId, template: "owner.notice", to: email, priority: 2, dedupeKey: `job:${w.id}:replaced:addons:${email}`, props: { title: `${w.property.formatted.split(",")[0]}: the plan took over a one-time shovel that had add-ons`, body, path: to?.visitId ? `/visits/${to.visitId}` : `/jobs/${to?.jobId ?? w.id}` } });
 }
 /** The round that's on now: the last one a person added (not one a long storm added by itself). */
 const onNow = (ev: SnowEvent) => Array.from({ length: ev.pushCount }, (_, i) => i + 1).findLast((n) => !ev.autoPushes.includes(n)) ?? 1;
@@ -134,13 +213,7 @@ const onNow = (ev: SnowEvent) => Array.from({ length: ev.pushCount }, (_, i) => 
 /** Create visits for push `push` of this storm. Returns how many new visits were created. `last`: no other round follows in this change. */
 async function generate(tx: Tx, ev: Storm, cm: number, push: number, day: string, actorId: string, only: (p: { id: string; oneVisitPerStorm: boolean }) => boolean = () => true, last = true) {
   // One-time shovelling bookings waiting for snow ride along.
-  const ride = async (which: Prisma.VisitWhereInput) => {
-    const where = { AND: [waitingForSnow(ev.businessId, day, ev.id, await roundStart(tx, ev, ev.pushCount)), which] };
-    // Whoever was already on one of those bookings (on another day, or none) now has it today.
-    const riders = await tx.visitAssignee.findMany({ where: { visit: { AND: [where, { OR: [{ scheduledDate: null }, { scheduledDate: { not: toDbDate(day) } }] }] } }, select: { userId: true } });
-    await tx.visit.updateMany({ where, data: { snowEventId: ev.id, scheduledDate: toDbDate(day) } });
-    await alertAssigned(tx, ev.businessId, actorId, riders.map((r) => r.userId), day);
-  };
+  const ride = (which: Prisma.VisitWhereInput) => rideAlong(tx, ev, day, which, actorId);
   // First, the ones with a day of their own (or left on a storm that is over): a plan at the same address then adds no second stop.
   if (push === 1) await ride({ NOT: UNDATED });
   const hit = (await plansHit(tx, ev, cm, push)).filter(only);
@@ -148,8 +221,8 @@ async function generate(tx: Tx, ev: Storm, cm: number, push: number, day: string
   if (!last) return made;
   // Then the ones for "the next snowfall". Where the address's plan has this storm's stop to do, the plan takes it (its
   // price), and the one-time shovel is closed as replaced; the rest ride.
-  const plans = await tx.visit.findMany({ where: { snowEventId: ev.id, isReturn: false, isRedo: false, state: { in: OPEN_VISIT }, job: { kind: "SNOW_PLAN" } }, select: { jobId: true, propertyId: true } });
-  await supersede(tx, ev.businessId, { propertyId: { in: plans.map((v) => v.propertyId) } }, (at) => plans.find((v) => v.propertyId === at)?.jobId);
+  const plans = await tx.visit.findMany({ where: { snowEventId: ev.id, isReturn: false, isRedo: false, state: { in: OPEN_VISIT }, job: { kind: "SNOW_PLAN" } }, select: { id: true, jobId: true, propertyId: true } });
+  await supersede(tx, ev.businessId, { propertyId: { in: plans.map((v) => v.propertyId) } }, (at) => { const v = plans.find((p) => p.propertyId === at); return v && { jobId: v.jobId, visitId: v.id }; });
   await ride(UNDATED);
   return made;
 }
@@ -165,11 +238,18 @@ export async function joinStorm(tx: Tx, businessId: string, jobId: string) {
   const job = ev && await tx.job.findFirst({ where: { id: jobId, businessId }, select: { kind: true, oneVisitPerStorm: true } });
   if (!ev || !job) return;
   const day = todayLocal();
-  if (job.kind !== "SNOW_PLAN") return void await tx.visit.updateMany({ where: { AND: [waitingForSnow(businessId, day, ev.id, await roundStart(tx, ev, ev.pushCount)), { jobId }] }, data: { snowEventId: ev.id, scheduledDate: toDbDate(day) } });
-  if (await tx.visit.count({ where: { jobId, snowEventId: ev.id, isReturn: false, isRedo: false } })) return;
+  if (job.kind !== "SNOW_PLAN") return rideAlong(tx, ev, day, { jobId });
+  const mine = await tx.visit.findMany({ where: { jobId, snowEventId: ev.id, isReturn: false, isRedo: false }, orderBy: { pushNumber: "desc" }, select: { ...STOP, state: true } });
+  // On it already: nothing, but for its latest stop that came off because a one-time shovel's covered the address. With that
+  // one gone (planTakesOver), the plan's stop goes back, where it is no second one.
+  const back = mine.length ? mine[0].state === "CANCELLED" && await cameOff(tx, mine[0].id) && !(await inTheWay(tx, mine[0])) && mine[0] : null;
+  if (mine.length && !back) return;
   const push = job.oneVisitPerStorm ? 1 : onNow(ev);
-  const plan = (await plansHit(tx, ev, depthOf(ev), push)).find((p) => p.id === jobId);
-  if (plan) await planStops(tx, ev, [plan], push, day);
+  const plan = (await plansHit(tx, ev, depthOf(ev), back ? back.pushNumber ?? 1 : push)).find((p) => p.id === jobId);
+  if (!plan) return;
+  if (!back) return void await planStops(tx, ev, [plan], push, day);
+  await tx.visit.update({ where: { id: back.id }, data: { state: "SCHEDULED", scheduledDate: toDbDate(day), routeSort: null } });
+  await logActivity(tx, { businessId, type: "visit.scheduled", entityType: "Visit", entityId: back.id, actorType: "SYSTEM", jobId, snowEventId: ev.id });
 }
 
 /**
@@ -181,19 +261,19 @@ export async function stillCleared(businessId: string, jobId: string) {
   const ev = await db.snowEvent.findFirst({ where: { businessId, status: "ACTIVE" }, orderBy: { activatedAt: "desc" } });
   const v = ev && await db.visit.findFirst({ where: { businessId, jobId, state: "SCHEDULED", ...UNDATED, job: { kind: "ONE_OFF", title: { startsWith: "Snow" } } }, select: { propertyId: true } });
   if (!ev || !v) return null;
-  return db.visit.findFirst({ where: { ...covers(ev.id, await roundStart(db, ev, ev.pushCount)), state: "COMPLETED", propertyId: v.propertyId, job: { kind: "SNOW_PLAN" } }, orderBy: { completedAt: "desc" }, select: { id: true } });
+  return db.visit.findFirst({ where: { ...covers(ev.id, await addressRound(db, ev, v.propertyId)), state: "COMPLETED", propertyId: v.propertyId, job: { kind: "SNOW_PLAN" } }, orderBy: { completedAt: "desc" }, select: { id: true } });
 }
 
 /** What inTheWay reads of a stop. */
 export const STOP = { id: true, jobId: true, propertyId: true, pushNumber: true, isReturn: true, isRedo: true, job: { select: { kind: true } }, snowEvent: { select: { id: true, activatedAt: true, pushCount: true, status: true } } } satisfies Prisma.VisitSelect;
 type Stop = { id: string; jobId: string; propertyId: string; pushNumber: number | null; isReturn: boolean; isRedo: boolean; job: { kind: string }; snowEvent: { id: string; activatedAt: Date | null; pushCount: number; status: string } | null };
 /** Rules 1 and 2 for a stop about to go back on the route of a storm that's going: would it be a second one (another
- *  job's covers the address for that round by now, or its own job has one to do on another storm)? Call stormLock first. */
+ *  job's covers the address for that round by now, or its own job has one to do: another round's, or on another storm)? Call stormLock first. */
 export async function inTheWay(tx: Tx, v: Stop) {
   const ev = v.snowEvent;
   if (ev?.status !== "ACTIVE" || v.isReturn || v.isRedo) return false;
-  const since = await roundStart(tx, ev, v.job.kind === "SNOW_PLAN" ? v.pushNumber ?? 1 : ev.pushCount);
-  return !!(await tx.visit.count({ where: { OR: [{ ...covers(ev.id, since), propertyId: v.propertyId, jobId: { not: v.jobId } }, { ...openElsewhere(ev.id), jobId: v.jobId }] } }));
+  const since = v.job.kind === "SNOW_PLAN" ? await roundStart(tx, ev, v.pushNumber ?? 1) : await addressRound(tx, ev, v.propertyId);
+  return !!(await tx.visit.count({ where: { OR: [{ ...covers(ev.id, since), propertyId: v.propertyId, jobId: { not: v.jobId } }, { ...openStorm, jobId: v.jobId, id: { not: v.id } }] } }));
 }
 
 /**
@@ -206,7 +286,7 @@ export async function inTheWay(tx: Tx, v: Stop) {
 export async function doneCovers(tx: Tx, v: { id: string; businessId: string; jobId: string; propertyId: string; pushNumber: number | null; snowEventId: string | null; isReturn: boolean; isRedo: boolean; job: { kind: string } }) {
   if (!v.snowEventId || v.isReturn || v.isRedo) return { off: [], charged: null };
   const ev = await tx.snowEvent.findUniqueOrThrow({ where: { id: v.snowEventId }, select: { id: true, activatedAt: true, pushCount: true } });
-  const since = await roundStart(tx, ev, v.job.kind === "SNOW_PLAN" ? v.pushNumber ?? 1 : ev.pushCount);
+  const since = v.job.kind === "SNOW_PLAN" ? await roundStart(tx, ev, v.pushNumber ?? 1) : await addressRound(tx, ev, v.propertyId);
   const done = await tx.visit.findMany({ where: { ...covers(ev.id, since), state: "COMPLETED", businessId: v.businessId, propertyId: v.propertyId, jobId: { not: v.jobId } }, orderBy: { completedAt: "asc" }, select: { id: true, pricedAs: true, job: { select: { kind: true, number: true } } } });
   const charged = done.find((o) => !(o.pricedAs as { coveredBy?: string } | null)?.coveredBy) ?? null; // not one that is itself saved with no charge
   const where = { businessId: v.businessId, snowEventId: v.snowEventId, propertyId: v.propertyId, jobId: { not: v.jobId }, isReturn: false, isRedo: false, state: { in: ["SCHEDULED", "EN_ROUTE"] satisfies VisitState[] } };
