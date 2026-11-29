@@ -13,6 +13,7 @@ import { BASE_NAME, carsPrice, snowCharge, snowPrices, sizeFromLabel, WALK_NAME 
 import { bookAssessment, claimSlot, slotText } from "./slots";
 import { money } from "../money";
 import { carsOn, CARS_NAME } from "../billing/charges";
+import { autoInsert } from "../ops/auto-insert";
 import { carsAddOn, OTHER, priceLabels, SEED_PRICES, serviceLines, whenText, type Booking, type EstimatePrices } from "./validate";
 
 export type BookingMeta = {
@@ -66,6 +67,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
   const community = await communityFor(b.lat, b.lng);
   const today = todayLocal(meta.createdAt);
 
+  let booked: string | null = null; // a job made here: new work, which may belong on a route that's out now
   const result = await db.$transaction(async (tx) => {
     // 1. Client: match on email. Never overwrite an existing name from a public form.
     const email = b.email.toLowerCase();
@@ -159,6 +161,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
           },
         });
         jobId = job.id;
+        if (!open) booked = job.id;
         // The plan covers the next snowfall there: a one-time shovel still waiting for it would be a second visit and a second charge.
         // One booked for a day of its own stays. Closed the way the office closes a job, so reopening brings the visit back.
         const waiting = await tx.job.findMany({
@@ -196,7 +199,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
             }] },
           },
         });
-        jobId = job.id;
+        jobId = booked = job.id;
       }
       if (!quoted.length) await tx.request.update({ where: { id: request.id }, data: { status: "CONVERTED", convertedAt: meta.createdAt ?? new Date() } });
     }
@@ -237,6 +240,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
     return { requestId: request.id, number, clientId: client.id, clientCreated, jobId, replaced, uploadUrl: uploadToken ? `${env.appUrl}/u/${uploadToken}` : null };
   });
 
+  if (booked && meta.source !== "IMPORT") await autoInsert(businessId, booked); // the public form, the client hub and the phone assistant all book through here
   if (meta.sendEmails !== false) kickOutbox();
   return result;
 }

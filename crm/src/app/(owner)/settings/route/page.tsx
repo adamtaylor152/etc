@@ -3,6 +3,7 @@ import { requireOwner } from "@/server/auth";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
 import { KeepForm } from "@/components/keep-form";
+import { AutomationForm } from "@/components/settings/automation-form";
 import { ReorderList } from "@/components/reorder-list";
 import { Saved } from "@/components/settings/fields";
 import { Button, Card, Empty, Field, Input, FormActions } from "@/components/ui";
@@ -40,6 +41,7 @@ export default async function RouteSettings({ searchParams }: PageProps<"/settin
           </KeepForm>
           <p className="mt-3 text-xs text-ink-soft">Drive times: {env.routingUrl ? "worked out along real roads." : "straight-line estimates at 30 km/h. Real road times aren’t set up yet; ask whoever runs your hosting to turn them on."} Each person’s start and end points are on Settings › People.</p>
         </Card>
+        <AutomationForm title="New bookings" keys={["autoInsert"]} settings={settings} back="/settings/route" />
       </div>
     </>
   );
