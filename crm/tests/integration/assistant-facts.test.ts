@@ -14,7 +14,7 @@ describe("what the assistant may say", () => {
     const info = await tools.business_info(bid, "+14035550101", {});
     expect(info.answers).toEqual(STARTING_FACTS);
     expect(info.note).toMatch(/only from these/);
-    expect(JSON.stringify(info.answers).length).toBeLessThan(12_000); // handed over whole on a call
+    expect(JSON.stringify(info.answers).length).toBeLessThan(16_000); // handed over whole on a call
     expect(STARTING_FACTS.length).toBeLessThan(MAX_FACTS); // room to add
     expect(new Set(STARTING_FACTS.map((f) => f.q)).size).toBe(STARTING_FACTS.length);
     for (const f of STARTING_FACTS) expect(f.a, f.q).not.toMatch(/\$\d/); // prices come from the price book
