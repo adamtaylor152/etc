@@ -1,6 +1,6 @@
 # Jobber audit: handover
 
-Written 2026-11-29, rewritten after review 27 the same day, for whoever picks this up next. The audit is [Jobber parity depth audit.md](Jobber%20parity%20depth%20audit.md). Check anything marked "then" before relying on it: several sessions merge to and deploy `main`.
+Written 2026-11-29, rewritten after review 27 and updated after review 28 the same day, for whoever picks this up next. The audit is [Jobber parity depth audit.md](Jobber%20parity%20depth%20audit.md). Check anything marked "then" before relying on it: several sessions merge to and deploy `main`.
 
 ## The goal, as given
 
@@ -12,8 +12,8 @@ On 2026-11-29 the owner also asked for: profit per property and staff pace from 
 
 - **Features:** the audit's recommendations are built, except QuickBooks/Xero sync. The audit lists that under "Later", only if the bookkeeper needs it after the CSV export.
 - **Redesign:** done across the app. No reviewer has scored it 10/10: review 27 gave 8.8 to 9.2 by area.
-- **Reviews:** 27 rounds. Every round has found real bugs, in old code and in the previous round's fixes, so none has come back clean. Review 27's fixes (196 and 197) have not been reviewed.
-- **Production then:** 8578b32 (PR 164). Nothing from 165 on was live. The owner said "Not now" to deploying, on 2026-11-29. Don't deploy or ask again unless something new comes up; check what is live before saying so.
+- **Reviews:** 28 rounds. Every round has found real bugs, in old code and in the previous round's fixes, so none has come back clean. Review 28's fixes (202) and the two route rules after it (203) have not been reviewed.
+- **Production then:** 68daebe (PR 198), deployed 2026-11-29 20:02 UTC by the route-building session with road routing on (`ROUTING_URL`, an OSRM container). So 165 to 198 are live and all four migrations are applied: never edit an existing migration. 200, 202 and 203 were merged after that and were not live. **202 fixes two faults that are live** (below): deploy it when the owner says so. He said "Not now" to deploying earlier the same day; check what is live before saying so.
 
 | Review | 23 | 24 | 25 | 26 (design) | 27 |
 |---|---|---|---|---|---|
@@ -26,6 +26,8 @@ Review 27, code (everything since 181): 182's core held (a done visit keeps its 
 
 Review 27, design (every page at 390 and 1440): home and schedule 8.9, clients and sales 9.1, field ops 8.8, billing and reports 9.1, settings and messaging 9.1, client pages 9.2. No High findings. Its owner and crew findings are fixed in 197 (team goals no longer save untouched suggestions; a "Now" card on the planner; a list Day view on a phone; "Labour not costed" where someone has no hourly cost).
 
+Review 28 (196 and 197): billing code 8, field ops 7.5, no High. Every path review 27 reported was fixed, but one driveway could still be billed twice in a storm round once the first stop was done (a plan bought after the one-time shovel was finished: $65), and closing a one-time job mid-storm left the plan's driveway with no stop. Both were live on 68daebe. Fixed in 202 with five smaller faults: an address is covered for a round when a stop there is open or was completed in it, wherever a stop is created or put back.
+
 ## Built on 2026-11-29 (189 to 195), then reviewed in round 27
 
 - **189, owner decisions:** renewals per property; reopening an ended season plan drafts the missed instalments and emails nothing; pausing a plan takes its storm stop off the route (resuming puts it back); a done visit keeps the depth it was done at, and correcting it is its own action on the visit page.
@@ -36,21 +38,27 @@ Review 27, design (every page at 390 and 1440): home and schedule 8.9, clients a
 - **194, auto-insert:** a booking during an ACTIVE storm, or for today while someone has open stops, is slotted into the nearest route by cheapest insertion (`auto-insert.ts`), stored as that day's order only. Setting in Settings > Route, on by default.
 - **195, offline forms:** checklists and signatures are filled in on the route with no signal, queued, and sent before that stop's Done. An "on my way" more than 10 minutes old messages nobody.
 
+After review 28, from the owner's answers:
+- **200, client pages:** a new-link offer on expired review and photo links; Renew as the hub's main button; paired before and after photos and plain sentences on the visit report; the address and how to cancel on the booking confirmation.
+- **203, behind the crew means tomorrow:** a client's booking goes onto a live route only ahead of the crew. An address is behind a person when its cheapest insertion place among its community's stops comes before the stop they are at or last finished; behind everyone working that community (or everyone out, if nobody is), it is booked for the next day. Only `createBooking` paths defer; a job the office dates for today stays today. The client is told "booked for tomorrow: the crew has already been through your area today".
+- **203, depth reminder:** `snowSince` adds up the snow at an address since it was last cleared (storms within three days). Spanning two 24-hour periods without service, or over the first deep-snow tier on a stop outside an active storm, the crew see "Booked after a large snowfall: check the depth" and Done asks for one. Depth is per visit: what they enter prices that visit only.
+
 Earlier the same day: 182 (a done visit keeps what it was priced with), 183 and 186 (design), 188 (the crew's checklist and time pages are dark: one `@scope (.crew-night)` block in `globals.css`).
 
 ## Not live yet, and matters most
 
-- 166 to 175: storm pricing and extra days, jobs closed and reopened, deleted repeating visits, double conversions, offline Dones lost.
-- 176 to 179: the crew's route after midnight, phones seeing each other, double taps, shared phones, undo, the live storm page, the crew's driveway size check.
-- Migrations since 164, in order: `20261129100000_task_request` (173), `20261129110000_visit_clear_price` (181), `20261129120000_visit_priced_as` (182; edited in 196 before any deploy), `20261129150000_visit_priced_depth` (189). **Don't deploy 178 without 181, 182, 189 and 196.**
+- 202: one stop a driveway a round, and a cancelled one-time handing over to the plan. Both faults are live without it.
+- 200 and 203: client pages, behind-the-crew, the depth reminder. No migrations in 200 to 203.
+- Open from another session, not merged: 199 (order communities by drive time; it rewrites `ServiceCommunity.sortOrder`, which "behind the crew" reads at booking time).
 
 ## Waiting on the owner
 
-1. Terms 4.3 say every-snowfall clients come before one-time bookings. Auto-insert slots a one-time shovel booked mid-storm by distance, so it can land ahead of some plan clients. The alternative: slot one-time bookings after that person's remaining plan stops.
-2. 196 changed two things worth a look: at storm start a waiting one-time shovel takes the place of that address's plan stop for that round; a one-time shovel booked while the plan's stop is open waits for the next snow.
-3. A per-storm plan's one charge now keeps the depth it was done at; a storm that grows doesn't raise it unless the depth is corrected on the visit.
-4. Client-visible findings from design review 27, not built: the review and photo-upload expired pages have no "get a new link"; "Renew my plan" is a secondary button; the visit report stacks before and after photos; the /book confirmation leaves out the address and what happens next. Ask before merging anything clients will notice.
-5. Changing the Interac secret: the owner said "Not now".
+Settled on 2026-11-29: efficiency wins over plan-first when a booking fits a route in progress (terms 4.3 still say every-snowfall clients come before one-time bookings, then "Route order can change during a storm"; the terms were left alone); behind the crew means the next day; depth is per visit.
+
+1. Deploying 202 (two live billing faults).
+2. The booking confirmation email says Silas will "reach out shortly to lock it in"; the page says "we'll be there as soon as we can", and nothing reaches out automatically. Which is true?
+3. A stop on today's storm alone gets no depth reminder, even over a tier. A job closed after a Done was tapped is saved and billed; a visit or storm cancelled after the tap is refused and the owner is told. Worth a look.
+4. Changing the Interac secret: the owner said "Not now".
 
 ## Known and left
 
@@ -74,6 +82,6 @@ Earlier the same day: 182 (a done visit keeps what it was priced with), 183 and 
 
 ## Next steps
 
-1. Independent review of 196 and 197, money first. Stop the rounds when one finds no real defects.
+1. Independent review of 202 and 203, money first. Stop the rounds when one finds no real defects.
 2. The owner's answers above.
-3. When the owner says deploy: back up the database, deploy, check health, the four migrations, and the crew route on a phone.
+3. When the owner says deploy: back up the database, deploy, check health and the crew route on a phone. Tell the other sessions before and after: they deploy main too.
