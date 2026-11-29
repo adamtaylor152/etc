@@ -25,7 +25,9 @@ Review 25 (181, money first): field ops code 8, billing code 6.5. 181 kept only 
 
 Design review 26 (after `aj/design25`; every page at 390 and 1440): home and schedule 8.6, clients and sales 9.0, field ops 8.3, billing and reports 9.0, settings and messaging 9.1, client pages 8.9. Fixed on `aj/design26` (not reviewed): the route planner (times start from where each person is, no stop numbers when people are mixed, street-only rows, stops before the tools on a phone); the phone calendar (month shows a count per day, week is a list); an undo on the crew's "Ask the client and move on"; whole rows tappable in the crew's "All stops"; a main button on a phone invoice; plan pages titled by address.
 
-Left from review 26: the crew's checklist (`/stop`) and `/time` pages are white, reached from the dark route (they share the owner's light components: a night theme is its own piece of work); report tables cut off on a phone with no cue; quote options read as a flat list on the owner's page; the price book is one long page. Client-visible, so waiting on the owner: tip tiles before how to pay on the client invoice; expired-link pages with no "get a new link"; 18px footer links on client pages; the referral link breaking inside ".html".
+The crew's checklist (`/stop`) and `/time` pages are dark now too (`aj/crew-night`): one `@scope (.crew-night)` block in `globals.css` re-colours the shared components inside the crew's frame, stopping at the route and at the signature box. Not reviewed.
+
+Left from review 26: report tables cut off on a phone with no cue; quote options read as a flat list on the owner's page; the price book is one long page. Client-visible, so waiting on the owner: tip tiles before how to pay on the client invoice; expired-link pages with no "get a new link"; 18px footer links on client pages; the referral link breaking inside ".html".
 
 ## Not live yet, and matters most
 

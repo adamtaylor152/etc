@@ -30,7 +30,7 @@ export function SignaturePad({ name = "signature", height = 160 }: { name?: stri
   const tool = "inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line bg-white px-3 text-sm font-semibold text-navy hover:bg-tint disabled:opacity-50";
   return (
     <div ref={box} role="group" aria-label="Signature" tabIndex={-1} className="group rounded-xl">
-      <div className="relative rounded-xl border border-line bg-white shadow-card group-aria-invalid:border-red-600">
+      <div className="crew-day relative rounded-xl border border-line bg-white shadow-card group-aria-invalid:border-red-600">
         <canvas ref={canvas} style={{ height, touchAction: "none" }} className="block w-full cursor-crosshair rounded-xl" aria-label="Signature pad: sign with your finger or mouse"
           onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drawing.current = [pos(e)]; redraw([...strokes, drawing.current]); }}
           onPointerMove={(e) => { if (!drawing.current) return; drawing.current.push(pos(e)); redraw([...strokes, drawing.current]); }}
