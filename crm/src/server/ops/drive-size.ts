@@ -1,7 +1,7 @@
 // Driveway size pricing for snow shovelling. Clients pick a size when booking; an owner checks it on the satellite view
 // before the first visit. Smaller or same: price applied. Bigger: the job is held and the client gets a link to OK the
 // new price (or cancel). Oversized: held until someone sends a quote.
-import { WALK_PREFIX } from "../billing/charges";
+import { CARS_KEY, CARS_NAME, carsOn, isCars, WALK_PREFIX } from "../billing/charges";
 import { Prisma, type DriveSize } from "@/generated/prisma/client";
 import { db, type Tx } from "../db";
 import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
@@ -24,6 +24,11 @@ export async function snowPrices(tx: Tx | typeof db, businessId: string): Promis
   const rows = await tx.service.findMany({ where: { businessId, key: { in: ["snow_once", "snow_once_large", "snow_plan_push", "snow_plan_push_large", "extra_walk"] } } });
   const p = (k: string, fallback: number) => rows.find((r) => r.key === k)?.unitPriceCents ?? fallback;
   return { once: { STANDARD: p("snow_once", 3500), LARGE: p("snow_once_large", 5000) }, push: { STANDARD: p("snow_plan_push", 3000), LARGE: p("snow_plan_push_large", 4500) }, walk: p("extra_walk", 1000) };
+}
+
+/** What cleaning off one car costs: the price book's fixed-price add-on, or null when it isn't offered. */
+export async function carsPrice(tx: Tx | typeof db, businessId: string): Promise<number | null> {
+  return (await tx.service.findFirst({ where: { businessId, key: CARS_KEY, active: true, isAddon: true, pricingMode: "FIXED" } }))?.unitPriceCents ?? null;
 }
 
 /** Price for a size (null = oversized, needs a quote). Pure. */
@@ -59,6 +64,14 @@ export async function setWalkLine(tx: Tx, jobId: string, cents: number) {
   if (cents && walk) await tx.jobLineItem.update({ where: { id: walk.id }, data: { unitPriceCents: cents, totalCents: cents } });
   else if (cents) await tx.jobLineItem.create({ data: { jobId, name: WALK_NAME, unitPriceCents: cents, totalCents: cents, perVisit: true, sortOrder: 2 } });
   else if (walk) await tx.jobLineItem.delete({ where: { id: walk.id } });
+}
+
+/** How many cars the job cleans off each visit (0 = none), at this price a car. */
+export async function setCarsLine(tx: Tx, jobId: string, n: number, cents: number) {
+  const lines = (await tx.jobLineItem.findMany({ where: { jobId } })).filter((l) => isCars(l.name));
+  if (n === carsOn(lines)) return;
+  await tx.jobLineItem.deleteMany({ where: { id: { in: lines.map((l) => l.id) } } });
+  if (n) await tx.jobLineItem.create({ data: { jobId, name: CARS_NAME, quantity: n, unitPriceCents: cents, totalCents: cents * n, perVisit: true, sortOrder: 3 } });
 }
 
 export const openSnowJobs = (businessId: string, propertyId: string) => ({

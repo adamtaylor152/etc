@@ -602,6 +602,7 @@ model Request {
   services         String[] // booking labels as submitted
   snowPlan         SnowPlanChoice?
   iceMelt          Boolean         @default(false)
+  clearCars        Int             @default(0) // cars to clean the snow off, each visit
   preferredDate    DateTime?       @db.Date
   preferredPayment PaymentMethod?
   notes            String?
@@ -873,6 +874,7 @@ model Visit {
   redoReason             String? // what the client wasn't happy with
   redoReopenedJob        Boolean     @default(false) // the job was closed: close it again once this is done
   iceMeltBags            Decimal?    @db.Decimal(6, 2) // how much ice melt went down (the charge stays flat per visit)
+  carsCleared      Int? // cars the crew cleaned off, when it isn't all the ones asked for; null = all of them
   createdAt              DateTime    @default(now())
 
   charges      VisitCharge[]
@@ -896,6 +898,7 @@ model VisitExtra {
   visit           Visit    @relation(fields: [visitId], references: [id], onDelete: Cascade)
   serviceKey      String // price-book key (keys never change)
   name            String
+  quantity        Int      @default(1) // cars to clean off; everything else is 1
   unitPriceCents  Int // the price the client saw when they added it
   addedByClientId String?
   createdAt       DateTime @default(now())

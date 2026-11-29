@@ -4,7 +4,7 @@ import { visitInvoice, type DoneProps } from "./visit-invoice";
 import { assertChecklistDone } from "./checklists";
 import { assertSigned } from "./signatures";
 import { Prisma, type SkipReason, type VisitState } from "@/generated/prisma/client";
-import { extrasOffered, STORM_CHARGE, type OverrideLine } from "../billing/charges";
+import { CARS_KEY, extrasOffered, MAX_CARS, STORM_CHARGE, type OverrideLine } from "../billing/charges";
 import { visitLinesLock } from "../status/job";
 import { dateOnly, todayLocal, toDbDate } from "../dates";
 import { billingEmailFor, invoiceFixedJob, invoiceUnbilled, issueInvoice, sendInvoice, lockDone, voidInvoice } from "./invoices";
@@ -21,7 +21,7 @@ import { returnVisitPrice } from "../snow/tiers";
 type Actor = { id: string; businessId: string };
 export type TransitionExtra = {
   skipReason?: SkipReason; skipNote?: string; depthCm?: number | null; iceMeltApplied?: boolean | null;
-  lat?: number | null; lng?: number | null; iceMeltBags?: number | null;
+  lat?: number | null; lng?: number | null; iceMeltBags?: number | null; carsCleared?: number | null;
 };
 
 export async function transitionVisit(user: Actor, visitId: string, to: VisitState, extra: TransitionExtra = {}) {
@@ -54,10 +54,11 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
       depthCm: extra.depthCm ?? v.depthCm, iceMeltApplied: extra.iceMeltApplied ?? v.iceMeltApplied,
       // How much went down, when someone said. Never without ice melt; the charge is flat either way.
       iceMeltBags: (extra.iceMeltApplied ?? v.iceMeltApplied) === false ? null : extra.iceMeltBags ?? v.iceMeltBags,
+      carsCleared: extra.carsCleared ?? v.carsCleared,
       ...(v.scheduledDate ? {} : { scheduledDate: toDbDate(todayLocal(now)) }),
     });
     if (to === "SKIPPED") Object.assign(data, { skippedAt: now, skipReason: extra.skipReason ?? "OTHER", skipNote: extra.skipNote || null });
-    if (to === "SCHEDULED") Object.assign(data, { completedAt: null, skippedAt: null, skipReason: null, skipNote: null, enRouteAt: null, arrivedAt: null, iceMeltBags: null });
+    if (to === "SCHEDULED") Object.assign(data, { completedAt: null, skippedAt: null, skipReason: null, skipNote: null, enRouteAt: null, arrivedAt: null, iceMeltBags: null, carsCleared: null });
     const updated = await tx.visit.update({ where: { id: visitId }, data });
     // A redo that reopened a closed job closes it again, unless something else is planned on it.
     if (to === "SCHEDULED" && v.isRedo && v.redoReopenedJob) await tx.job.update({ where: { id: v.jobId }, data: { closedAt: null } });
@@ -181,17 +182,19 @@ export const addOnServices = (businessId: string) =>
   db.service.findMany({ where: { businessId, active: true, isAddon: true, pricingMode: "FIXED", unitPriceCents: { not: null } }, orderBy: { sortOrder: "asc" } });
 
 /** The client adds an add-on to one of their own visits that hasn't started. Charged when the visit is completed (chargesForVisit). */
-export async function addVisitExtra(client: { id: string; businessId: string }, visitId: string, serviceId: string) {
+export async function addVisitExtra(client: { id: string; businessId: string }, visitId: string, serviceId: string, count = 1) {
   return db.$transaction(async (tx) => {
     const service = (await addOnServices(client.businessId)).find((s) => s.id === serviceId);
     // Locks the visit row, so this can't slip in while the visit is being completed (see transitionTx).
     const locked = await tx.visit.updateMany({ where: { id: visitId, businessId: client.businessId, state: "SCHEDULED", isRedo: false, job: { clientId: client.id, closedAt: null, sizeHoldAt: null } }, data: { state: "SCHEDULED" } });
     if (!service || locked.count !== 1) throw new TransitionError("That can't be added to this visit any more");
     const v = await tx.visit.findUniqueOrThrow({ where: { id: visitId }, include: { job: { include: { lineItems: true } }, extras: true } });
+    const quantity = service.key === CARS_KEY ? count : 1; // only cars are priced each
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_CARS) throw new TransitionError(`Cars to clean off must be 1 to ${MAX_CARS}`);
     if (!extrasOffered([service], v.job, v.extras).length) throw new TransitionError("That's already part of this visit");
-    await tx.visitExtra.create({ data: { businessId: client.businessId, visitId, serviceKey: service.key, name: service.name, unitPriceCents: service.unitPriceCents!, addedByClientId: client.id } });
-    await logActivity(tx, { businessId: client.businessId, type: "visit.extra_added", entityType: "Visit", entityId: visitId, actorType: "CLIENT", actorClientId: client.id, clientId: client.id, jobId: v.jobId, data: { name: service.name, cents: service.unitPriceCents } });
-    return { visit: v, name: service.name, cents: service.unitPriceCents! };
+    await tx.visitExtra.create({ data: { businessId: client.businessId, visitId, serviceKey: service.key, name: service.name, quantity, unitPriceCents: service.unitPriceCents!, addedByClientId: client.id } });
+    await logActivity(tx, { businessId: client.businessId, type: "visit.extra_added", entityType: "Visit", entityId: visitId, actorType: "CLIENT", actorClientId: client.id, clientId: client.id, jobId: v.jobId, data: { name: service.name, cents: service.unitPriceCents! * quantity, ...(quantity > 1 ? { quantity } : {}) } });
+    return { visit: v, name: service.name, quantity, cents: service.unitPriceCents! * quantity };
   });
 }
 

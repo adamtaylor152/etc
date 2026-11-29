@@ -3,6 +3,7 @@
 import { z } from "zod";
 import type { SkipReason, VisitState } from "@/generated/prisma/client";
 import { currentUser } from "@/server/auth";
+import { MAX_CARS } from "@/server/billing/charges";
 import { todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
 import { addReturnVisit, transitionVisit } from "@/server/ops/visits";
@@ -21,7 +22,7 @@ export async function GET(req: Request) {
 const Action = z.object({
   // RETURN isn't a state: it adds a return visit after this (completed) storm stop. Crew choose billable or not, never a price.
   visitId: z.string().min(1), to: z.enum(["EN_ROUTE", "IN_PROGRESS", "COMPLETED", "SKIPPED", "RETURN"]), billable: z.boolean().nullish(),
-  depthCm: z.number().int().min(0).max(200).nullish(), iceMeltApplied: z.boolean().nullish(), iceMeltBags: z.number().min(0).max(999).nullish(),
+  depthCm: z.number().int().min(0).max(200).nullish(), iceMeltApplied: z.boolean().nullish(), iceMeltBags: z.number().min(0).max(999).nullish(), carsCleared: z.number().int().min(0).max(MAX_CARS).nullish(),
   skipReason: z.enum(["ALREADY_CLEARED", "BLOCKED_BY_CAR", "NO_ACCESS", "BELOW_TRIGGER", "CLIENT_CANCELLED", "WEATHER", "OTHER"]).nullish(),
   skipNote: z.string().max(500).nullish(), lat: z.number().nullish(), lng: z.number().nullish(),
 });
@@ -50,7 +51,7 @@ export async function POST(req: Request) {
   }
   try {
     await transitionVisit(user, v.id, to, {
-      depthCm: a.data.depthCm ?? undefined, iceMeltApplied: a.data.iceMeltApplied ?? undefined, iceMeltBags: a.data.iceMeltBags ?? undefined,
+      depthCm: a.data.depthCm ?? undefined, iceMeltApplied: a.data.iceMeltApplied ?? undefined, iceMeltBags: a.data.iceMeltBags ?? undefined, carsCleared: a.data.carsCleared ?? undefined,
       skipReason: (a.data.skipReason ?? undefined) as SkipReason | undefined, skipNote: a.data.skipNote ?? undefined, lat: a.data.lat ?? null, lng: a.data.lng ?? null,
     });
   } catch (e) {

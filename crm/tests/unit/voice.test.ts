@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { afterDial, assistant, bigStormAfter, callStatus, greeting, sayAddress, sayNumber, sameAddress, snowOutlook, writtenNumber } from "@/server/ops/voice";
+import { afterDial, assistant, bigStormAfter, callStatus, greeting, sayAddress, sayNumber, sameAddress, snowOutlook, snowPriceWords, writtenNumber } from "@/server/ops/voice";
+import { SEED_PRICES } from "@/server/booking/validate";
 
 describe("phone assistant call flow", () => {
   it("hands over only when nobody picked up", () => {
@@ -8,6 +9,10 @@ describe("phone assistant call flow", () => {
     for (const s of ["completed", "answered", "canceled"]) expect(afterDial(s, ai)).toContain("<Hangup/>"); // we talked, or they gave up while it rang
     for (const s of ["no-answer", "busy", "failed", ""]) expect(afterDial(s, ai)).toBe(ai);
     expect([callStatus("completed"), callStatus("canceled"), callStatus("no-answer"), callStatus("no-answer", false)]).toEqual(["answered", "missed", "assistant", "missed"]);
+  });
+  it("gives each extra its own price, from the price book", () => {
+    expect(snowPriceWords(SEED_PRICES)).toContain("ice melt $5, corner lot or extra sidewalk $10");
+    expect(snowPriceWords({ ...SEED_PRICES, iceMelt: 750 })).toContain("ice melt is $7.50"); // the owner's price, not ours
   });
   it("matches a spoken address on house number and street", () => {
     expect(sameAddress("123 Main Street", "123 Main St NW, Calgary, AB")).toBe(true);

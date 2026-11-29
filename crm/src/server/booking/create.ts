@@ -9,9 +9,10 @@ import { enqueue, kickOutbox } from "../email/outbox";
 import { limited } from "../http";
 import { logActivity, nextNumber } from "../records";
 import { mintToken } from "../tokens";
-import { BASE_NAME, snowCharge, snowPrices, sizeFromLabel, WALK_NAME } from "../ops/drive-size";
+import { BASE_NAME, carsPrice, snowCharge, snowPrices, sizeFromLabel, WALK_NAME } from "../ops/drive-size";
 import { bookAssessment, claimSlot, slotText } from "./slots";
 import { money } from "../money";
+import { CARS_NAME } from "../billing/charges";
 import { OTHER, priceLabels, SEED_PRICES, serviceLines, whenText, type Booking, type EstimatePrices } from "./validate";
 
 export type BookingMeta = {
@@ -33,8 +34,8 @@ async function price(tx: Tx | typeof db, businessId: string, key: string, fallba
 
 /** The price book's prices for a booking estimate: the same rows the shovelling job is made from below. */
 export async function bookingPrices(tx: Tx | typeof db, businessId: string): Promise<EstimatePrices> {
-  const [snow, iceMelt] = await Promise.all([snowPrices(tx, businessId), price(tx, businessId, "ice_melt", SEED_PRICES.iceMelt)]);
-  return { ...snow, iceMelt };
+  const [snow, iceMelt, cars] = await Promise.all([snowPrices(tx, businessId), price(tx, businessId, "ice_melt", SEED_PRICES.iceMelt), carsPrice(tx, businessId)]);
+  return { ...snow, iceMelt, cars };
 }
 
 /**
@@ -70,7 +71,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
     const email = b.email.toLowerCase();
     let client = meta.clientId
       ? await tx.client.findFirstOrThrow({ where: { id: meta.clientId, businessId } })
-      : await tx.client.findFirst({ where: { businessId, email }, orderBy: { createdAt: "asc" } });
+      : email ? await tx.client.findFirst({ where: { businessId, email }, orderBy: { createdAt: "asc" } }) : null; // no email (by phone) is not a match on everyone without one
     const [first, ...rest] = b.name.split(" ");
     const clientCreated = !client;
     // Knowing an email is not being that client: a public booking that lands on an existing client still makes its
@@ -122,7 +123,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
         businessId, number, clientId: client.id, propertyId: property.id, source: meta.source,
         title: b.services.join(", "), services: b.services,
         snowPlan: !shovelPicked ? null : b.plan === "Every snowfall" ? "EVERY_SNOWFALL" : "ONE_TIME",
-        iceMelt: b.icemelt, preferredDate: b.date ? toDbDate(b.date) : null, preferredPayment: PAYMENT[b.payment],
+        iceMelt: b.icemelt, clearCars: b.clearCars, preferredDate: b.date ? toDbDate(b.date) : null, preferredPayment: PAYMENT[b.payment],
         notes: b.notes || null, accessNotes: b.access || null, estimateText: b.estimate,
         rawPayload: (meta.raw ?? null) as Prisma.InputJsonValue, ip: meta.ip, userAgent: meta.userAgent?.slice(0, 300),
         legacyBookingId: meta.legacyBookingId, createdAt: meta.createdAt,
@@ -136,6 +137,8 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
       const prices = await snowPrices(tx, businessId);
       const sz = size as "STANDARD" | "LARGE";
       const walkLine = (perVisit: boolean) => (property.extraWalk ? [{ name: WALK_NAME, unitPriceCents: prices.walk, totalCents: prices.walk, perVisit, sortOrder: 2 }] : []);
+      const cars = b.clearCars ? await carsPrice(tx, businessId) : null;
+      const carsLine = cars != null ? [{ name: CARS_NAME, quantity: b.clearCars, unitPriceCents: cars, totalCents: cars * b.clearCars, perVisit: true, sortOrder: 3 }] : [];
       if (b.plan === "Every snowfall") {
         const season = await seasonFor(tx, businessId, b.date || today);
         const push = snowCharge(prices, true, sz, false)!.base;
@@ -150,7 +153,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
             lineItems: { create: [
               { name: BASE_NAME.plan[sz], unitPriceCents: push, totalCents: push, perVisit: true },
               ...(b.icemelt ? [{ name: "Ice melt", unitPriceCents: iceMelt, totalCents: iceMelt, perVisit: true, sortOrder: 1 }] : []),
-              ...walkLine(true),
+              ...walkLine(true), ...carsLine,
             ] },
           },
         });
@@ -165,7 +168,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
             lineItems: { create: [
               { name: BASE_NAME.once[sz], unitPriceCents: base, totalCents: base },
               ...(b.icemelt ? [{ name: "Ice melt", unitPriceCents: iceMelt, totalCents: iceMelt, sortOrder: 1 }] : []),
-              ...walkLine(true),
+              ...walkLine(true), ...carsLine,
             ] },
             visits: { create: [{
               businessId, propertyId: property.id, scheduledDate: b.date ? toDbDate(b.date) : null, anytime: true,

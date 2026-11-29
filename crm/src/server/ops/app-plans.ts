@@ -2,6 +2,7 @@
 // job's schedule / plan terms are shown on its screen. Every write goes through ops/jobs.ts (createRecurringJob,
 // updateRecurrence, setRecurringPause, setRecurringInvoicing, createSnowPlan, updatePlan, setPlanPaused): this file
 // only validates the app's input into the same shapes the web forms build (recurring-actions.ts, work-actions.ts).
+import { carsOn, MAX_CARS } from "../billing/charges";
 import { z } from "zod";
 import { db } from "@/server/db";
 import { dateOnly, toDbDate, todayLocal } from "@/server/dates";
@@ -62,7 +63,7 @@ export const toTiers = (t: z.infer<typeof TiersIn> | undefined): DepthTier[] | u
   t === undefined ? undefined : tiersFromRows(t.map((x) => String(x.overCm)), t.map((x) => String(x.addCents / 100)));
 
 export const PlanTermsIn = z.object({
-  triggerCm: cm.nullable(), pricePerPushCents: cents, iceMelt: z.boolean(), billing: PlanBillingIn.optional(), depthTiers: TiersIn.optional(),
+  triggerCm: cm.nullable(), pricePerPushCents: cents, iceMelt: z.boolean(), clearCars: z.number().int().min(0).max(MAX_CARS).optional(), billing: PlanBillingIn.optional(), depthTiers: TiersIn.optional(),
 });
 
 /** Visit time for a schedule change. The app doesn't pick people, so the job keeps the ones it has (the web form re-sends them). */
@@ -76,7 +77,7 @@ type JobRow = {
   recurrenceStartsOn: Date | null; pausedFrom: Date | null; pausedUntil: Date | null;
   seasonId: string | null; triggerCm: number | null; pricePerPushCents: number | null; iceMelt: boolean; depthTiers: unknown; planPausedAt: Date | null;
   snowBillingMode: string | null; seasonalPriceCents: number | null; seasonalInstalments: number | null; seasonalFirstDueOn: Date | null; addonsIncluded: boolean;
-  lineItems: { name: string; unitPriceCents: number }[];
+  lineItems: { name: string; quantity: unknown; unitPriceCents: number }[];
 };
 
 /** A job's set-up as its screen shows it: the repeat rule and invoicing (recurring), or the plan's terms (snow plan). */
@@ -104,7 +105,7 @@ export async function jobSetup(j: JobRow, today = todayLocal()) {
       recurring: null,
       plan: {
         season: season?.name ?? null, seasonTriggerCm: season?.defaultTriggerCm ?? null, paused: !!j.planPausedAt,
-        triggerCm: j.triggerCm, pricePerPushCents: j.pricePerPushCents ?? 3000, iceMelt: j.iceMelt, extraWalk: currentCharge(j.lineItems).walk > 0,
+        triggerCm: j.triggerCm, pricePerPushCents: j.pricePerPushCents ?? 3000, iceMelt: j.iceMelt, extraWalk: currentCharge(j.lineItems).walk > 0, clearCars: carsOn(j.lineItems),
         depthTiers: parseTiers(j.depthTiers),
         billing: {
           mode: (j.snowBillingMode ?? "PER_PUSH") as PlanBilling["mode"], seasonalPriceCents: j.seasonalPriceCents, instalments: j.seasonalInstalments,

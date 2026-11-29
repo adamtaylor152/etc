@@ -80,6 +80,7 @@ export default async function RequestPage({ params, searchParams }: PageProps<"/
               ["Services", r.services.join("\n")],
               ["Plan", r.snowPlan === "EVERY_SNOWFALL" ? "Every snowfall" : r.snowPlan === "ONE_TIME" ? "One-time visit" : null],
               ["Ice melt", r.iceMelt ? "Yes" : null],
+              ["Cars to clean off", r.clearCars || null],
               ["When", r.preferredDate ? prettyDate(dateOnly(r.preferredDate)) : r.snowPlan === "EVERY_SNOWFALL" ? "After every snowfall" : "As soon as possible"],
               ["Estimate", r.estimateText],
               ["Payment", r.preferredPayment === "ETRANSFER" ? "e-Transfer" : r.preferredPayment === "CASH" ? "Cash" : null],

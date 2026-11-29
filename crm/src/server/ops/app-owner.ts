@@ -123,7 +123,7 @@ export async function requestDetail(businessId: string, id: string) {
   return {
     id: r.id, number: r.number, title: r.title, status: r.status, source: r.source, createdAt: r.createdAt,
     client: { id: r.clientId, name: clientName(r.client), phone: r.client.phone, email: r.client.email || null, doNotService: r.client.doNotService },
-    services: r.services, snowPlan: r.snowPlan, iceMelt: r.iceMelt, preferredDate: dateOnly(r.preferredDate), estimate: r.estimateText,
+    services: r.services, snowPlan: r.snowPlan, iceMelt: r.iceMelt, clearCars: r.clearCars, preferredDate: dateOnly(r.preferredDate), estimate: r.estimateText,
     propertyId: r.propertyId, address: r.property?.formatted ?? null, community: r.property?.community?.name ?? null, accessNotes: r.accessNotes, notes: r.notes,
     assessmentAt: r.assessmentAt, lostReason: r.lostReason, photos,
     jobs: r.jobs, quotes: r.quotes,

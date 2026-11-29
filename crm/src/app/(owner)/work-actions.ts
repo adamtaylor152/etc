@@ -1,6 +1,7 @@
 "use server";
 // Jobs, visits, plans and storms. Each action re-checks the session, validates input, and sends the user
 // back where they came from (with ?error= on a rule violation).
+import { MAX_CARS } from "@/server/billing/charges";
 import { fromLocalInput } from "@/server/dates";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -23,6 +24,7 @@ const back = (f: FormData) => { const p = str(f, "back"); return safePath(p, "/"
 const date = z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).transform((s) => s || null);
 const cm = z.coerce.number().int().min(0).max(300);
 const bags = z.coerce.number().min(0).max(999).transform((b) => Math.round(b * 100) / 100);
+const cars = z.coerce.number().int().min(0).max(MAX_CARS);
 const dollars = z.coerce.number().min(0).max(100_000).transform((d) => Math.round(d * 100));
 
 async function run(f: FormData, fn: () => Promise<unknown>, said?: string) {
@@ -55,6 +57,7 @@ export async function visitTransition(f: FormData) {
       depthCm: str(f, "depthCm") ? cm.parse(str(f, "depthCm")) : undefined,
       iceMeltApplied: f.has("iceMeltShown") ? f.get("iceMeltApplied") === "on" : undefined,
       iceMeltBags: str(f, "iceMeltBags") ? bags.parse(str(f, "iceMeltBags")) : undefined,
+      carsCleared: str(f, "carsCleared") ? cars.parse(str(f, "carsCleared")) : undefined,
       lat: num("lat"), lng: num("lng"),
     });
   });
@@ -117,7 +120,7 @@ export async function planCreate(f: FormData) {
     job = await createSnowPlan(user, {
       clientId: str(f, "clientId"), propertyId: str(f, "propertyId"),
       triggerCm: str(f, "triggerCm") ? cm.parse(str(f, "triggerCm")) : null,
-      pricePerPushCents: dollars.parse(str(f, "price") || "30"), iceMelt: f.get("iceMelt") === "on", billing: planBilling(f), depthTiers: planTiers(f),
+      pricePerPushCents: dollars.parse(str(f, "price") || "30"), iceMelt: f.get("iceMelt") === "on", clearCars: cars.parse(str(f, "clearCars") || "0"), billing: planBilling(f), depthTiers: planTiers(f),
     });
   } catch (e) {
     if (!(e instanceof TransitionError || e instanceof z.ZodError)) throw e;
@@ -131,7 +134,7 @@ export async function planUpdate(f: FormData) {
   const user = await requireOwner();
   await run(f, () => updatePlan(user, str(f, "id"), {
     triggerCm: str(f, "triggerCm") ? cm.parse(str(f, "triggerCm")) : null,
-    pricePerPushCents: dollars.parse(str(f, "price")), iceMelt: f.get("iceMelt") === "on", extraWalk: f.get("extraWalk") === "on", billing: planBilling(f), depthTiers: planTiers(f),
+    pricePerPushCents: dollars.parse(str(f, "price")), iceMelt: f.get("iceMelt") === "on", extraWalk: f.get("extraWalk") === "on", clearCars: f.has("clearCars") ? cars.parse(str(f, "clearCars") || "0") : undefined, billing: planBilling(f), depthTiers: planTiers(f),
   }));
 }
 
