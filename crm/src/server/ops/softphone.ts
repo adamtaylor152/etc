@@ -6,7 +6,7 @@
 //    our audio while the rest talk. `want*` columns say what was asked; advance() does whatever is still outstanding, when
 //    it's asked and again on each Telnyx event, so it doesn't matter which comes first.
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import type { LiveCall, Prisma, RingLeg, User } from "@/generated/prisma/client";
+import { Prisma, type LiveCall, type RingLeg, type User } from "@/generated/prisma/client";
 import { dateOnly, dayWord, todayLocal, toDbDate } from "../dates";
 import { db } from "../db";
 import { kickOutbox } from "../email/outbox";
@@ -214,22 +214,71 @@ const live = (businessId: string, now = new Date()): Prisma.LiveCallWhereInput =
   OR: [{ state: { not: "RINGING" } }, { startedAt: { gte: new Date(now.getTime() - RING_MS) } }, { direction: "OUT" }],
 });
 
-/** Who it is. Crew get the name, address and next visit; never money, and no way into the client's file. */
-async function card(businessId: string, c: Pick<LiveCall, "clientId" | "number">, owner: boolean) {
+// What the assistant had when it handed the call over. Nothing is booked until its `book` goes through, so this is all there is.
+export type Draft = Partial<Record<(typeof DRAFT_KEYS)[number], string>> & { services?: string[] };
+const DRAFT_KEYS = ["name", "address", "plan", "date", "window", "payment", "cars", "access", "notes"] as const;
+/** The booking so far, from a tool's arguments (or back out of the database). Null when there's nothing in it. */
+export function draftFrom(a: unknown): Draft | null {
+  if (!a || typeof a !== "object" || Array.isArray(a)) return null;
+  const o = a as Record<string, unknown>, d: Draft = {};
+  for (const k of DRAFT_KEYS) {
+    const v = typeof o[k] === "string" || typeof o[k] === "number" ? String(o[k]).trim().slice(0, k === "notes" ? 1000 : 200) : "";
+    if (v) d[k] = v;
+  }
+  const s = Array.isArray(o.services) ? o.services.filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim().slice(0, 80)).slice(0, 10) : [];
+  if (s.length) d.services = s;
+  return Object.keys(d).length ? d : null;
+}
+export const draftLines = (d: Draft) => [
+  [d.services?.join(", "), d.plan].filter(Boolean).join(" · "), d.address, [d.date, d.window].filter(Boolean).join(", "),
+  d.cars && `Driveway fits ${d.cars}`, d.payment && `Pays by ${d.payment}`, d.name && `Name: ${d.name}`, d.access && `Access: ${d.access}`, d.notes,
+].filter((x): x is string => !!x);
+/** Kept on the call for its card: why it's coming over, the booking so far, or the one that was made. Only what's given changes. */
+export async function noteAssistant(businessId: string, callId: string, o: { reason?: string | null; draft?: Draft | null; requestId?: string }) {
+  if (!callId) return;
+  await db.liveCall.updateMany({ where: { businessId, customerSid: callId }, data: {
+    ...(o.reason !== undefined ? { aiReason: o.reason } : {}), ...(o.draft !== undefined ? { aiDraft: o.draft ?? Prisma.DbNull } : {}), ...(o.requestId ? { aiRequestId: o.requestId } : {}),
+  } });
+}
+
+/** Who it is, and what the call is about. Crew get the name, address, visits and why; never money, notes, or a way into the client's file. */
+async function card(businessId: string, c: Pick<LiveCall, "id" | "clientId" | "number" | "fromAi" | "aiReason" | "aiDraft" | "aiRequestId">, owner: boolean) {
   const base = { name: prettyPhone(c.number), number: prettyPhone(c.number) };
   const client = c.clientId ? await db.client.findFirst({ where: { id: c.clientId, businessId } }) : null;
-  if (!client) return { ...base, known: false };
-  const [prop, next, redo, owing] = await Promise.all([
+  const draft = c.fromAi ? draftFrom(c.aiDraft) : null;
+  const made = owner && c.aiRequestId ? await db.request.findFirst({ where: { id: c.aiRequestId, businessId }, select: { id: true, number: true, title: true } }) : null;
+  const ai = {
+    ...(c.fromAi ? { reason: c.aiReason ?? "Asked for the office" } : {}),
+    ...(draft ? { draft: { lines: draftLines(draft), ...(owner ? { href: `/requests/new?${new URLSearchParams({ ...(client ? { client: client.id } : {}), call: c.id })}` } : {}) } } : {}),
+    ...(made ? { booked: { label: `Request #${made.number}: ${made.title}`, href: `/requests/${made.id}` } } : {}),
+  };
+  if (!client) return { ...base, known: false, ...ai };
+  const today = toDbDate(todayLocal());
+  const [prop, visits, redo, owing, requests, plans, last] = await Promise.all([
     db.property.findFirst({ where: { clientId: client.id }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }], select: { formatted: true } }),
-    db.visit.findFirst({ where: { job: { clientId: client.id }, state: { in: ["SCHEDULED", "EN_ROUTE"] }, scheduledDate: { gte: toDbDate(todayLocal()) } }, orderBy: { scheduledDate: "asc" }, include: { job: { select: { title: true } } } }),
+    db.visit.findMany({ where: { job: { clientId: client.id }, state: { in: ["SCHEDULED", "EN_ROUTE"] }, scheduledDate: { gte: today } }, orderBy: { scheduledDate: "asc" }, take: 4, include: { job: { select: { title: true } } } }),
     db.visit.count({ where: { job: { clientId: client.id }, isRedo: true, state: { notIn: ["COMPLETED", "CANCELLED"] } } }),
     owner ? db.invoice.findMany({ where: { clientId: client.id, status: "AWAITING_PAYMENT" }, select: { totalCents: true, amountPaidCents: true } }) : [],
+    owner ? db.request.findMany({ where: { clientId: client.id, businessId, status: { in: ["NEW", "ASSESSMENT_SCHEDULED"] }, archivedAt: null, id: { not: c.aiRequestId ?? "" } }, orderBy: { createdAt: "desc" }, take: 3, select: { id: true, number: true, title: true } }) : [],
+    db.job.findMany({ where: { businessId, clientId: client.id, kind: "SNOW_PLAN", closedAt: null, season: { endsOn: { gte: today } } }, take: 3, select: { id: true, title: true } }),
+    owner ? db.callLog.findFirst({ where: { businessId, clientId: client.id, summary: { not: null } }, orderBy: { startedAt: "desc" }, select: { summary: true, startedAt: true } }) : null,
   ]);
-  const cents = owing.reduce((s, i) => s + i.totalCents - i.amountPaidCents, 0);
+  const cents = owing.reduce((s, i) => s + i.totalCents - i.amountPaidCents, 0), next = visits[0];
+  const what = (v: (typeof visits)[number]) => `${v.isRedo ? "Redo" : v.job.title}, ${dayWord(dateOnly(v.scheduledDate)!)}`;
+  const to = (href: string) => (owner ? { href } : {});
   return {
     ...base, known: true, name: clientName(client), address: prop?.formatted.replace(/, Calgary.*$/, "") ?? null,
-    next: next ? `${next.isRedo ? "Redo" : next.job.title}, ${dayWord(dateOnly(next.scheduledDate)!)}` : null, redo: redo > 0,
-    ...(owner ? { href: `/clients/${client.id}`, owing: cents > 0 ? money(cents) : null } : {}),
+    next: next ? what(next) : null, redo: redo > 0, ...ai,
+    // Everything on the go for them: requests not yet turned into work, snow plans, and the next visits.
+    bookings: [
+      ...requests.map((r) => ({ label: `Request #${r.number}: ${r.title}`, href: `/requests/${r.id}` })),
+      ...plans.map((j) => ({ label: `Plan: ${j.title}`, ...to(`/jobs/${j.id}`) })),
+      ...visits.map((v) => ({ label: `Visit: ${what(v)}`, ...to(`/visits/${v.id}`) })),
+    ],
+    ...(owner ? {
+      href: `/clients/${client.id}`, owing: cents > 0 ? money(cents) : null, email: client.email || null, tags: client.tags, notes: client.notes?.slice(0, 300) || null, doNotService: client.doNotService,
+      lastCall: last ? `${dayWord(dateOnly(last.startedAt)!)}: ${last.summary!.slice(0, 300)}` : null,
+    } : {}),
   };
 }
 

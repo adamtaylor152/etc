@@ -53,7 +53,7 @@ export function Phone({ dark = false }: { dark?: boolean }) {
         <span className={`absolute bottom-1.5 right-1.5 size-2 rounded-full ring-2 sm:bottom-0.5 sm:right-0.5 ${dark ? "ring-night" : "ring-white"} ${on ? "bg-emerald-500" : "bg-ink-faint"}`} aria-hidden />
       </button>
       {ready && createPortal(
-        <div className="no-print fixed inset-x-2 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 flex flex-col gap-2 sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-96" role="region" aria-label="Phone" aria-live="polite">
+        <div className="no-print fixed inset-x-2 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 flex flex-col gap-2 sm:inset-x-auto sm:bottom-4 sm:left-4 sm:max-h-[calc(100dvh-2rem)] sm:w-96 sm:overflow-y-auto" role="region" aria-label="Phone" aria-live="polite">
           {shown.map((c) => <CallCard key={c.id} c={c} onClose={() => setHidden([...hidden, c.id])} />)}
           {open && !shown.some((c) => c.mine) && (
             <div className="rounded-xl border border-line bg-white p-4 shadow-xl">
@@ -103,6 +103,8 @@ function status(c: LiveCall) {
   return c.onHold ? "On hold" : "On a call";
 }
 
+const Go = ({ to }: { to: { label: string; href?: string } }) => (to.href ? <Link href={to.href} className="text-blue hover:text-blue-deep hover:underline">{to.label}</Link> : <>{to.label}</>);
+
 function CallCard({ c, onClose }: { c: LiveCall; onClose: () => void }) {
   const p = usePhone();
   const router = useRouter();
@@ -132,12 +134,26 @@ function CallCard({ c, onClose }: { c: LiveCall; onClose: () => void }) {
           {!c.mine && !rings && !c.offered && <button type="button" onClick={onClose} aria-label="Close" className="grid size-11 place-items-center rounded-full hover:bg-tint"><X className="size-5" aria-hidden /></button>}
         </div>
       </div>
+      {k.reason && <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1 text-sm font-medium text-amber-900">From the assistant: {k.reason}</p>}
+      {k.booked && <p className="mt-2 text-sm">Booked on this call: <Go to={k.booked} /></p>}
+      {k.draft && (
+        <div className="mt-2 rounded-lg bg-tint p-2 text-sm">
+          <p className="font-semibold">Booking they were making</p>
+          <ul className="mt-0.5 space-y-0.5">{k.draft.lines.map((l, i) => <li key={i} className="break-words">{l}</li>)}</ul>
+          {k.draft.href && <Link href={k.draft.href} className="mt-1 inline-block font-semibold text-blue hover:text-blue-deep">Open as a new request</Link>}
+        </div>
+      )}
       {k.known && (
         <ul className="mt-2 space-y-0.5 text-sm">
+          {k.doNotService && <li className="font-semibold text-red-700">Do not service</li>}
           {k.address && <li>{k.address}</li>}
-          <li>{k.next ? `Next visit: ${k.next}` : "No visit booked"}</li>
+          {k.email && <li className="truncate text-ink-soft">{k.email}</li>}
+          {!!k.tags?.length && <li className="text-ink-soft">{k.tags.join(" · ")}</li>}
           {k.redo && <li className="font-semibold text-red-700">Waiting on a redo</li>}
           {k.owing && <li className="font-semibold text-red-700">Owes {k.owing}</li>}
+          {k.bookings?.length ? k.bookings.map((b, i) => <li key={i} className="truncate"><Go to={b} /></li>) : <li>Nothing booked</li>}
+          {k.notes && <li className="line-clamp-3 text-ink-soft">Notes: {k.notes}</li>}
+          {k.lastCall && <li className="line-clamp-3 text-ink-soft">Last call, {k.lastCall}</li>}
         </ul>
       )}
       {deaf && (p.power === "other-tab" ? <p className="mt-3 text-sm text-ink-soft">Answer it in the tab where the phone is on.</p> : (

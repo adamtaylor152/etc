@@ -27,7 +27,7 @@ import { textStopped } from "./calls";
 import { callById } from "./call-summary";
 import { SIZES, currentCharge } from "./drive-size";
 import { updatePlan } from "./jobs";
-import { officeFromAssistant } from "./softphone";
+import { draftFrom, noteAssistant, officeFromAssistant } from "./softphone";
 import { bookRedo, REDO_HOURS, redoRefusal } from "./redo";
 import { snowAnswer, snowWeek, snowWords, spokenDay } from "./snow-answer";
 import { stormStatus } from "./storm-status";
@@ -353,11 +353,16 @@ export const tools: Record<string, Tool> = {
         date: str(a.date, 10), size, extraWalk, services: picked, icemelt: bool(a.icemelt) ?? false, clearCars: carCount(a.clear_cars) ?? 0,
       }, todayLocal(), bookingLabels(services), await bookingPrices(db, bid), !!known || !!toE164(caller)); // the price book, like the website form; no email needed when there's a number to reach them on
     } catch (e) {
+      if (e instanceof BookingError) await noteAssistant(bid, callId, { reason: `Booking failed: ${e.message}`, draft: draftFrom(a) }); // for the card, if they end up with a person
       if (e instanceof BookingError) return { error: `${e.message}. Allowed services: ${bookingLabels(services).join(", ")}. Payment: Cash or e-Transfer. Plan (snow): One-time visit or Every snowfall. Snow: ask how many cars fit in the driveway (cars); size only for "Oversized" (acreage, back lane, shared or commercial).` };
       throw e;
     }
     const res = await placeBooking(b, slot, { businessId: bid, source: "PHONE", clientId: known?.id, propertyId: saved?.id, raw: { ...a, via: "phone assistant", caller } });
-    if (!res) return { error: "That time just filled up. Call open_times and offer another." };
+    if (!res) {
+      await noteAssistant(bid, callId, { reason: "Booking failed: that time just filled up", draft: draftFrom(a) });
+      return { error: "That time just filled up. Call open_times and offer another." };
+    }
+    await noteAssistant(bid, callId, { reason: null, draft: null, requestId: res.requestId });
     await keepConversation(bid, caller, res.clientId, res.requestId);
     return { ok: true, booking_number: res.number, estimate: b.estimate, booked: serviceLines(b), where: place(b.address, callId), when: res.slot ? `On-site look ${slotText(res.slot)}` : whenText(b), confirmation: b.email ? `Emailed to ${b.email}.` : "Not emailed (no email given). Say the team will confirm it.", ...(await stormOffer(b)) };
   },
@@ -485,7 +490,12 @@ export const tools: Record<string, Tool> = {
   },
 
   /** They want a person: ring the office's phones (Settings › Calls). */
-  async ring_office(bid, _caller, _a, callId = "") { return officeFromAssistant(bid, callId); },
+  async ring_office(bid, _caller, a, callId = "") {
+    // Why, and any booking it was partway through, for the card of whoever picks up. A failed booking's reason stays unless it gives one.
+    const reason = str(a.reason, 300), draft = draftFrom(a);
+    await noteAssistant(bid, callId, { ...(reason ? { reason } : {}), ...(draft ? { draft } : {}) });
+    return officeFromAssistant(bid, callId);
+  },
 
   /** How much snow is coming, and whether we'd come: their plan if they have one. */
   async snow_forecast(bid, caller, a, callId = "") {
