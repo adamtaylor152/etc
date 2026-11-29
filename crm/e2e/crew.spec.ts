@@ -210,6 +210,11 @@ test("the crew say how big a driveway is where they stand; a bigger one waits fo
   await size.getByRole("button", { name: "Back" }).click();
   await size.getByRole("button", { name: /^Large/ }).click();
   await expectPhoneFriendly(page);
+  // A mis-tap can be taken back before the client is messaged: the stop is back, still asking its size.
+  await size.getByRole("button", { name: "Ask the client and move on" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(size).toContainText("Booked as standard");
+  await size.getByRole("button", { name: /^Large/ }).click();
   await size.getByRole("button", { name: "Ask the client and move on" }).click();
   await expect(page.getByText("the client is being asked")).toBeVisible();
   await expect.poll(async () => (await sql<{ h: Date | null }>('SELECT j."sizeHoldAt" AS h FROM "Job" j JOIN "Visit" v ON v."jobId" = j.id WHERE v.id = $1', [visits[0]]))[0].h).not.toBeNull();

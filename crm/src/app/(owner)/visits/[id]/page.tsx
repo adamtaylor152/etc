@@ -107,6 +107,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
   const signed = v.state === "COMPLETED" && (await db.signature.count({ where: { visitId: v.id } })) > 0;
   const signature = <SignatureCard where={{ visitId: v.id }} signHref={`/sign/visit/${v.id}`} title={v.job.requireSignature ? "Client signature (needed before Done)" : "Client signature"} />;
   const hasNotes = v.property.accessNotes || v.property.gateCode || v.property.hazards || v.property.petNotes || v.job.instructions || v.instructions || siteFacts(v.property);
+  const justDone = !!v.completedAt && new Date().getTime() - v.completedAt.getTime() < 5 * 60_000; // the "all done" email hasn't gone yet
   return (
     <div className="mx-auto max-w-3xl lg:max-w-6xl">
       <Link href={`/jobs/${v.jobId}`} className="-ml-1 mb-2 inline-flex min-h-8 max-sm:min-h-11 items-center gap-0.5 rounded-md pr-2 text-sm font-medium text-ink-soft hover:text-navy"><ChevronLeft className="size-4" aria-hidden />Job #{v.job.number}</Link>
@@ -133,7 +134,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
         <div className="flex min-w-0 flex-col gap-5 max-lg:contents">
         {hasNotes && (
           <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950 sm:p-5">
-            <h2 className="mb-1 flex items-center gap-2 font-display text-[0.95rem] font-semibold"><TriangleAlert className="size-4" aria-hidden />Before you start</h2>
+            <h2 className="mb-1 flex items-center gap-2 font-display text-[0.95rem] font-semibold"><TriangleAlert className="size-4" aria-hidden />{v.state === "COMPLETED" || v.state === "SKIPPED" || v.state === "CANCELLED" ? "Site notes" : "Before you start"}</h2>
             <div className="[&_dl]:divide-amber-200 [&_dt]:text-amber-900">
               <Dl rows={[["Access", v.property.accessNotes], ["Gate code", v.property.gateCode], ["Pets", v.property.petNotes], ["Watch out", v.property.hazards], ["Site", siteFacts(v.property)], ["Instructions", v.instructions ?? v.job.instructions]]} />
             </div>
@@ -166,7 +167,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
             <PhotoUploader endpoint="/api/uploads" fields={{ visitId: v.id, kind: "AFTER" }} label="After" geo />
           </div>
           {v.attachments.length > 0 && <div className="mt-3"><Gallery photos={v.attachments} back={here} /></div>}
-          {v.state === "COMPLETED" && !v.attachments.some((a) => a.kind === "AFTER") && <p className="mt-3 flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-950"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{doneEmail ? "No after photo yet. The client’s “all done” email goes out 5 minutes after Done, so add one now." : "No after photo on this visit."}</p>}
+          {v.state === "COMPLETED" && !v.attachments.some((a) => a.kind === "AFTER") && <p className="mt-3 flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-950"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{doneEmail && justDone ? "No after photo yet. The client’s “all done” email goes out 5 minutes after Done, so add one now." : "No after photo on this visit."}</p>}
         </Card>
 
         <Card title="Time">

@@ -59,9 +59,12 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
   // Times a person at a time: each one's stops, in route order.
   const open = visits.filter((v) => v.state === "SCHEDULED" || v.state === "EN_ROUTE" || v.state === "IN_PROGRESS");
   const drivers = who ? [who] : having(open);
-  const runs = await Promise.all((drivers.length ? drivers : ["none"]).map((id) => routeEtas(bid, open.filter((v) => isOn(v, id)).map((v) => ({ ...v, assignees: id === "none" ? [] : [{ userId: id }] })), from)));
+  // Where someone is now (on site, then on the way) is where their times start from, wherever it sits in the order.
+  const nowAt = (v: (typeof open)[number]) => (v.state === "IN_PROGRESS" ? 0 : v.state === "EN_ROUTE" ? 1 : 2);
+  const runs = await Promise.all((drivers.length ? drivers : ["none"]).map((id) => routeEtas(bid, open.filter((v) => isOn(v, id)).sort((a, b) => nowAt(a) - nowAt(b)).map((v) => ({ ...v, assignees: id === "none" ? [] : [{ userId: id }] })), from)));
   const times = { people: runs.flatMap((r) => r.people), road: runs.every((r) => r.road), serviceMin: runs[0].serviceMin, usual: new Map(runs.flatMap((r) => [...r.usual])) };
   const etas = (id: string) => runs.flatMap((r, i) => { const t = r.stops.get(id); return t ? [{ ...t, name: nameOf(drivers[i]) }] : []; });
+  const mixed = !who && drivers.length > 1;
   const stopNo = new Map(visits.map((v, i) => [v.id, i + 1]));
   const codes = groups.map((g) => g.code).filter((c): c is string => !!c);
   const areas = codes.length ? await db.community.findMany({ where: { code: { in: codes } }, select: { code: true, name: true, geometry: true } }) : [];
@@ -107,7 +110,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
         </nav>
       )}
       <div className="grid items-start gap-5 lg:grid-cols-2 print:block [&>*]:min-w-0">{/* min-w-0: the stops must wrap, not widen the page */}
-        <div className="space-y-5 lg:sticky lg:top-20">
+        <div className="space-y-5 max-lg:contents lg:sticky lg:top-20">{/* phones: map, stops, then the planning tools */}
             {stops.length > 0 && (
               <div className="no-print">
                 <RouteMap stops={stops} areas={areas.map((a) => ({ code: a.code, name: a.name, geometry: a.geometry as unknown as GeoJsonObject }))} depot={depotOf(biz)} lines={times.people.map((p) => ({ color: p.color, pts: p.path.map((q) => [q.lat, q.lng] as [number, number]) }))} />
@@ -120,7 +123,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
                 )}
               </div>
             )}
-            <Card title="Plan this route" className="no-print">
+            <Card title="Plan this route" className="no-print max-lg:order-last">
                 {!storm && (
                   <form className="mb-4 border-b border-line-soft pb-4">
                     <input type="hidden" name="date" value={day} />{who && <input type="hidden" name="who" value={who} />}{showDone && <input type="hidden" name="done" value="1" />}
@@ -152,7 +155,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
                 )}
             </Card>
         </div>
-        <div className="space-y-5">
+        <div className="space-y-5 max-lg:contents">
           {times.people.length > 0 && (
             <Card title="Time on the road" className="print:mb-4">
               <div className="-mx-1 overflow-x-auto px-1">
@@ -192,22 +195,24 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
                       const unchecked = sizeNote(v.job.kind === "SNOW_PLAN" || !!v.snowEventId, v.property);
                       return { id: v.id, node: (
                         <div className={`flex items-start gap-3 py-3 ${done ? "opacity-60" : ""}`}>
-                          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-navy text-xs font-semibold tabular-nums text-white"><span className="sr-only">Stop </span><span className="reorder-n" /></span>
+                          {mixed
+                            ? <span className="mt-2 size-3 shrink-0 rounded-full print:hidden" style={{ background: times.people.find((p) => p.id === (v.assignees[0]?.userId ?? ""))?.color ?? "#94a3b8" }} aria-hidden />
+                            : <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-navy text-xs font-semibold tabular-nums text-white"><span className="sr-only">Stop </span><span className="reorder-n" /></span>}
                           <Link href={`/visits/${v.id}`} className="group min-w-0 flex-1 rounded-md">
-                            <span className="block font-semibold group-hover:text-blue-deep">{v.property.formatted}</span>
+                            <span className="block font-semibold group-hover:text-blue-deep">{v.property.formatted.replace(/, Calgary.*$/, "")}</span>
                             {(v.property.routePriority || unchecked) && (
                               <span className="mt-1 flex flex-wrap gap-1.5">{v.property.routePriority && <Badge tone="blue">Do first</Badge>}{unchecked && <Badge tone="amber">Size not checked</Badge>}</span>
                             )}
                             <span className="mt-0.5 block text-sm text-ink-soft">
                               {clientName(v.job.client)} · {v.isRedo ? <span className="font-semibold text-red-700">Redo</span> : v.isReturn ? <span className="font-semibold text-navy">Return visit</span> : v.job.kind === "SNOW_PLAN" ? "Every snowfall" : v.job.title}
                               {(v.state === "COMPLETED" ? v.iceMeltApplied : melt.get(v.id)) ? " · ice melt" : ""}{cars.get(v.id) ? ` · ${carsWords(cars.get(v.id)!)}` : ""}{v.pushNumber && v.pushNumber > 1 ? ` · push ${v.pushNumber}` : ""}
-                              {v.assignees.length > 0 && ` · ${team.filter((u) => v.assignees.some((a) => a.userId === u.id)).map(label).join(", ")}`}
+                              {!who && !(mixed && v.state === "SCHEDULED") && v.assignees.length > 0 && ` · ${team.filter((u) => v.assignees.some((a) => a.userId === u.id)).map(label).join(", ")}`}
                               {times.usual.has(v.id) && ` · usually ${times.usual.get(v.id)} min`}
                             </span>
                             {v.property.accessNotes && <span className="mt-1 flex gap-1.5 text-sm font-medium text-amber-900"><TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />{v.property.accessNotes}</span>}
                           </Link>
                           <span className="flex shrink-0 flex-col items-end gap-1.5">
-                            {arrive.map((eta) => <span key={eta.name} className="whitespace-nowrap pt-0.5 text-right text-sm font-semibold tabular-nums" title={`${duration(eta.driveMin)} drive`}><span className="sr-only">Arriving about </span><span aria-hidden>~</span>{prettyTime(eta.eta)}{drivers.length > 1 && <span className="block max-w-28 truncate text-xs font-normal text-ink-soft">{eta.name}</span>}</span>)}
+                            {v.state === "SCHEDULED" && arrive.map((eta) => <span key={eta.name} className="whitespace-nowrap pt-0.5 text-right text-sm font-semibold tabular-nums" title={`${duration(eta.driveMin)} drive`}><span className="sr-only">Arriving about </span><span aria-hidden>~</span>{prettyTime(eta.eta)}{drivers.length > 1 && <span className="block max-w-28 truncate text-xs font-normal text-ink-soft">{eta.name}</span>}</span>)}
                             {v.state !== "SCHEDULED" && <Badge tone={done ? "green" : v.state === "SKIPPED" || v.state === "CANCELLED" ? "gray" : "blue"}>{done ? "Done" : v.state === "SKIPPED" ? "Skipped" : v.state === "CANCELLED" ? "Cancelled" : VISIT_STATUS_LABEL[v.state as "EN_ROUTE" | "IN_PROGRESS"]}</Badge>}
                             <a href={mapsLink(v.property.formatted)} aria-label={`Navigate to ${v.property.formatted}`} className={btn("secondary", "no-print sm:min-h-9! px-3!")}><Navigation className="size-3.5" aria-hidden />Go</a>
                           </span>

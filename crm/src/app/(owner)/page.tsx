@@ -50,7 +50,7 @@ function WorkCard({ title, icon, color, href, lead, rows }: { title: string; ico
       {zero.length < rows.length && <ul className={list}>{rows.filter((r) => !zero.includes(r)).map(row)}</ul>}
       {zero.length > 0 && (
         <details className="border-t border-line-soft">
-          <summary className="flex min-h-10 items-center rounded-b-xl px-4 text-xs font-medium text-ink-soft xl:px-3 2xl:px-4 hover:text-navy max-sm:min-h-11">{zero.length} at zero</summary>
+          <summary className="flex min-h-10 items-center rounded-b-xl px-4 text-xs font-medium text-ink-soft xl:px-3 2xl:px-4 hover:text-navy max-sm:min-h-11">{zero.length} more with none</summary>
           <ul className={list}>{zero.map(row)}</ul>
         </details>
       )}

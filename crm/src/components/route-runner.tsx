@@ -6,7 +6,7 @@ import { Camera, Check, ChevronDown, ClipboardCheck, MapPin, Navigation, Phone, 
 import type { RunStop } from "@/server/runner";
 import type { DriveSize, VisitState } from "@/generated/prisma/client";
 import { OPEN_VISIT, SKIP_LABEL } from "@/server/status/visit";
-import { clearWarnings, myActions, myPhotos, photoQueue, queue, holding, release, runner, sendWaiting, setQueue, UNDO_MS, WARNED, warnings as savedWarnings, type Action } from "./run-queue";
+import { clearWarnings, myActions, myPhotos, photoQueue, queue, holding, holdUntil, release, runner, sendWaiting, setQueue, UNDO_MS, WARNED, warnings as savedWarnings, type Action } from "./run-queue";
 
 const SIZE_WORD = { STANDARD: "Standard", LARGE: "Large", OVERSIZED: "Oversized" } as const, SIZE_HINT = { STANDARD: "1–2 cars", LARGE: "3 or more cars", OVERSIZED: "Acreage, lane" } as const;
 const SIZE_ORDER: DriveSize[] = ["STANDARD", "LARGE", "OVERSIZED"];
@@ -49,9 +49,9 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
   const [msg, setMsg] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]); // things the office didn't take: they stay until read
   const [note, setNote] = useState({ stop: "", text: "" }); // a note belongs to the stop it was typed for
-  const [last, setLast] = useState<{ to: "COMPLETED" | "SKIPPED"; address: string } | null>(null); // the stop just finished, shown as feedback
+  const [last, setLast] = useState<{ to: "COMPLETED" | "SKIPPED"; address: string; asked?: string } | null>(null); // the stop just finished (`asked`: left for the client's OK instead), shown as feedback
   const [bigger, setBigger] = useState<{ stop: string; size: DriveSize; clear: boolean } | null>(null); // found bigger than booked; `clear`: clearing the booked size this time
-  const [undo, setUndo] = useState<{ ids: string[]; visitId: string; back: RunStop[]; depth: string; bags: string } | null>(null); // the last Done or Skip, while it can be taken back
+  const [undo, setUndo] = useState<{ ids: string[]; visitId: string; back: RunStop[]; depth: string; bags: string; was?: RunStop[] } | null>(null); // the last Done, Skip or "ask the client", while it can be taken back (`was`: the route before a stop left it)
   const cam = useRef<HTMLInputElement>(null);
   const camKind = useRef<"BEFORE" | "AFTER">("AFTER");
 
@@ -146,7 +146,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
     if (!waiting || (!holding(waiting) && navigator.onLine)) return setMsg("That was already sent. Tell the office.");
     const gone = new Set(queue().filter((a) => undo.ids.includes(a.id)).map((a) => a.visitId)); // a stop they've moved on with since keeps that
     setQueue(queue().filter((a) => !undo.ids.includes(a.id)));
-    const next = stops.map((s) => (gone.has(s.visitId) && undo.back.find((b) => b.visitId === s.visitId)) || s);
+    const next = undo.was ?? stops.map((s) => (gone.has(s.visitId) && undo.back.find((b) => b.visitId === s.visitId)) || s);
     setStops(next);
     localStorage.setItem(cacheKey, JSON.stringify(next));
     setLast(null);
@@ -195,13 +195,18 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
   }
   /** What the driveway is. Bigger than booked asks first what they're doing about it; anything else is just saved. */
   async function confirmSize(s: RunStop, size: DriveSize, leave = false) {
-    setQueue([...queue(), { id: crypto.randomUUID(), visitId: s.visitId, to: "SIZE" as const, size, leave, by: me, address: s.address }]);
+    // Leaving it messages the client: like a Done, it waits a few seconds so a mis-tap can be taken back.
+    const id = crypto.randomUUID();
+    const a: Action = { id, visitId: s.visitId, to: "SIZE", size, leave, by: me, address: s.address, ...(leave ? { hold: holdUntil() } : {}) };
+    setQueue([...queue(), a]);
     setBigger(null);
     const next = leave ? stops.filter((x) => x.visitId !== s.visitId) : stops.map((x) => (x.visitId === s.visitId ? { ...x, size: null } : x));
     setStops(next);
     localStorage.setItem(cacheKey, JSON.stringify(next));
-    setLast(null);
-    setMsg(leave ? `${s.address}: ${size === "OVERSIZED" ? "the office sends a quote" : navigator.onLine ? "the client is being asked" : "the client is asked once you have signal"}. It comes back to your route if they say yes.` : `${SIZE_WORD[size]} driveway saved for ${s.address}.`);
+    const asked = `${s.address}: ${size === "OVERSIZED" ? "the office sends a quote" : navigator.onLine ? "the client is being asked" : "the client is asked once you have signal"}. It comes back to your route if they say yes.`;
+    setLast(leave ? { to: "SKIPPED", address: s.address, asked } : null);
+    if (leave) setUndo({ ids: [id], visitId: s.visitId, back: [s], depth, bags, was: stops });
+    setMsg(leave ? "" : `${SIZE_WORD[size]} driveway saved for ${s.address}.`);
     await countPending();
     void flush();
   }
@@ -241,8 +246,8 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
       {last && (
         <p className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold ${last.to === "COMPLETED" ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-200" : "border-white/20 bg-white/10 text-white"}`} aria-live="polite">
           {last.to === "COMPLETED" ? <Check className="size-4 shrink-0" aria-hidden /> : <SkipForward className="size-4 shrink-0" aria-hidden />}
-          <span className="min-w-0">{last.to === "COMPLETED" ? "Done" : "Skipped"}: {last.address}</span>
-          {undo && <button type="button" onClick={takeBack} className="-my-2 ml-auto inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 font-semibold underline underline-offset-2 hover:text-white focus-visible:outline-sky"><RotateCcw className="size-4" aria-hidden />Undo</button>}
+          <span className="min-w-0">{last.asked ?? `${last.to === "COMPLETED" ? "Done" : "Skipped"}: ${last.address}`}</span>
+          {undo && <button type="button" onClick={takeBack} className="-my-1 ml-auto inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-current/40 px-3 font-semibold hover:bg-white/10 hover:text-white focus-visible:outline-sky"><RotateCcw className="size-4" aria-hidden />Undo</button>}
         </p>
       )}
       {warnings.length > 0 && (
@@ -371,11 +376,16 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
         <ol className={`divide-y divide-white/10 rounded-xl border border-white/10 bg-navy text-sm lg:block lg:max-h-[calc(100dvh-18rem)] lg:overflow-y-auto ${showList ? "" : "hidden"}`}>
           {stops.map((s, i) => (
             <li key={s.visitId} className={`px-4 py-3 ${s.visitId === cur?.visitId ? "bg-white/10" : ""}`} aria-current={s.visitId === cur?.visitId ? "step" : undefined}>
-              <div className="flex items-start justify-between gap-3">
+              {(() => {
+                const row = <>
                 <span className={`min-w-0 ${s.visitId === cur?.visitId ? "font-semibold text-white" : s.state === "COMPLETED" || s.state === "SKIPPED" ? "text-white/60" : "text-white/90"}`}><span className="tabular-nums">{n(i + 1)}.</span> {s.address}{s.isReturn && " (return visit)"}{s.usualMin != null && <span className="font-normal text-white/60"> · usually {s.usualMin} min</span>}</span>
                 {stateWord(s.state) && <span className={`inline-flex shrink-0 items-center gap-1 text-xs font-semibold ${s.state === "COMPLETED" ? "text-emerald-300" : s.state === "SKIPPED" ? "text-white/60" : "text-sky"}`}>{s.state === "COMPLETED" && <Check className="size-3.5" aria-hidden />}{stateWord(s.state)}</span>}
-              </div>
-              {s.visitId !== cur?.visitId && open.includes(s) && <button type="button" onClick={() => { setPicked(s.visitId); setShowList(false); setDepth(""); setBags(""); }} className="mt-1 inline-flex min-h-11 items-center rounded-lg text-sm font-semibold text-sky hover:text-white focus-visible:outline-sky">Go to this stop<span className="sr-only">: {s.address}, {s.client}</span></button>}
+                </>;
+                const cls = "flex w-full items-start justify-between gap-3 text-left";
+                return s.visitId !== cur?.visitId && open.includes(s)
+                  ? <button type="button" aria-label={`Go to this stop: ${s.address}, ${s.client}`} onClick={() => { setPicked(s.visitId); setShowList(false); setDepth(""); setBags(""); }} className={`${cls} -mx-2 -my-1.5 min-h-11 w-[calc(100%+1rem)] items-center rounded-lg px-2 py-1.5 hover:bg-white/10 focus-visible:outline-sky`}>{row}</button>
+                  : <div className={cls}>{row}</div>;
+              })()}
               {/* Done storm stops can get one more trip. Crew pick whether it's billable; the office sets what that costs. */}
               {s.state === "COMPLETED" && s.storm && (returnFor === s.visitId ? (
                 <div className="mt-2">

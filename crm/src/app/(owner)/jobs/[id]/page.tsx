@@ -124,8 +124,8 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
         back={{ href: "/jobs", label: "Jobs" }}
         kind={<span className="tabular-nums">{KIND} #{job.number}</span>}
         status={<JobBadge s={row.status} />}
-        title={job.title}
-        sub={<><Link className="font-semibold text-blue hover:text-blue-deep" href={`/clients/${job.clientId}`}>{clientName(row.client)}</Link> · {job.property.formatted}{job.property.community && ` · ${job.property.community.name}`}</>}
+        title={job.kind === "SNOW_PLAN" ? job.property.formatted.replace(/, Calgary.*$/, "") : job.title}
+        sub={<><Link className="font-semibold text-blue hover:text-blue-deep" href={`/clients/${job.clientId}`}>{clientName(row.client)}</Link> · {job.kind === "SNOW_PLAN" ? job.title : job.property.formatted}{job.property.community && ` · ${job.property.community.name}`}</>}
         actions={<>
           {canInvoice && (
             <form action={invoiceCreate}>
