@@ -9,6 +9,9 @@ export const bookingLabels = (services: { name: string; bookingLabel: string | n
 export const PLANS = ["One-time visit", "Every snowfall"] as const;
 export const PAYMENTS = ["Cash", "e-Transfer"] as const;
 export const DRIVE_SIZES = ["Standard", "Large", "Oversized"] as const; // missing = Standard (older forms)
+/** "How many cars fit?" as a size: 1–2 Standard, 3 or more Large, "" when they didn't say. Oversized (acreage, lane, shared,
+ *  commercial) isn't a car count. The owner's check on the map corrects it before the first visit. Pure, unit-tested. */
+export const sizeFromCars = (cars: unknown) => { const n = Math.round(Number(cars)); return n >= 3 ? "Large" : n >= 1 ? "Standard" : ""; };
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const CTRL = /[\x00-\x09\x0b-\x1f\x7f]/g; // everything but \n
