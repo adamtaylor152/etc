@@ -2,8 +2,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireOwner } from "@/server/auth";
-import { MediaError, saveHoldMusic } from "@/server/media";
-import { patchSettings, saveAssistantFacts } from "@/server/ops/settings";
+import { saveAssistant } from "@/server/ops/call-settings";
+import { saveAssistantFacts } from "@/server/ops/settings";
 import { TransitionError } from "@/server/status/visit";
 
 const PAGE = "/settings/assistant";
@@ -21,20 +21,14 @@ export async function saveFacts(f: FormData): Promise<{ error: string } | void> 
   redirect(`${PAGE}?saved=1`);
 }
 
-/** The hold music callers hear (or back to Telnyx's own). */
-export async function saveHold(f: FormData): Promise<{ error: string } | void> {
+/** Whether it answers, how it opens, anything extra to know, and what it may do. */
+export async function saveHow(f: FormData): Promise<{ error: string } | void> {
   const user = await requireOwner();
-  const file = f.get("file");
-  if (f.get("remove")) await patchSettings(user, { holdMusicId: null });
-  else {
-    if (!(file instanceof File) || !file.size) return { error: "Choose an MP3 first." };
-    try {
-      const a = await saveHoldMusic(user.businessId, { bytes: Buffer.from(await file.arrayBuffer()), filename: file.name }, user.id);
-      await patchSettings(user, { holdMusicId: a.id });
-    } catch (e) {
-      if (e instanceof MediaError) return { error: e.message };
-      throw e;
-    }
+  try {
+    await saveAssistant(user, { on: f.has("on"), known: String(f.get("known") ?? ""), fresh: String(f.get("fresh") ?? ""), snow: f.has("snow"), extra: String(f.get("extra") ?? ""), can: f.getAll("can").map(String) });
+  } catch (e) {
+    if (e instanceof TransitionError) return { error: e.message };
+    throw e;
   }
   revalidatePath(PAGE);
   redirect(`${PAGE}?saved=1`);

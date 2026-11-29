@@ -14,6 +14,6 @@ export async function POST(req: Request) {
   let target: unknown, channel: unknown, callId: unknown;
   try { ({ telnyx_end_user_target: target, telnyx_conversation_channel: channel, call_control_id: callId } = (JSON.parse(raw) as { data?: { payload?: Record<string, unknown> } })?.data?.payload ?? {}); } catch { /* no caller then */ }
   const caller = toE164(typeof target === "string" ? target : null), bid = await businessId();
-  const [dynamic_variables, metadata] = await Promise.all([callStart(bid, caller, !channel || channel === "phone_call"), !channel || channel === "phone_call" ? callMetadata(bid, typeof callId === "string" ? callId : "") : {}]);
+  const [dynamic_variables, metadata] = await Promise.all([callStart(bid, caller, !channel || channel === "phone_call", typeof callId === "string" ? callId : ""), !channel || channel === "phone_call" ? callMetadata(bid, typeof callId === "string" ? callId : "") : {}]);
   return Response.json({ dynamic_variables, conversation: { metadata } }, { headers: { "Cache-Control": "no-store" } });
 }

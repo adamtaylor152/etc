@@ -1,7 +1,9 @@
 // The AI Assistant's webhook tools. Signed by Telnyx; the caller's number arrives as ?caller={{telnyx_end_user_target}}
 // (a preset in the assistant config, so the model can't change it). Errors go back as JSON the model reads out of.
-import { businessId } from "@/server/db";
+import { businessId, db } from "@/server/db";
+import { notAllowed } from "@/server/ops/call-settings";
 import { tools, voiceEnabled } from "@/server/ops/voice";
+import { getSettings } from "@/server/settings";
 import { toE164, verifyTelnyx } from "@/server/sms";
 
 export async function POST(req: Request, ctx: RouteContext<"/api/telnyx/assistant/[tool]">) {
@@ -21,5 +23,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/telnyx/assistan
     const parsed = raw ? JSON.parse(raw) : {};
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed;
   } catch { /* no body: tools without arguments */ }
-  return Response.json(await tools[name](await businessId(), caller ?? "no caller ID", args, callId), { headers: { "Cache-Control": "no-store" } });
+  const bid = await businessId(), refused = notAllowed(await getSettings(db, bid), name);
+  if (refused) return Response.json(refused, { headers: { "Cache-Control": "no-store" } });
+  return Response.json(await tools[name](bid, caller ?? "no caller ID", args, callId), { headers: { "Cache-Control": "no-store" } });
 }

@@ -16,13 +16,14 @@ import { env } from "../env";
 import { limited } from "../http";
 import { money } from "../money";
 import { clientName } from "../queries";
-import { getSettings } from "../settings";
+import { GREET_KNOWN, GREET_NEW, getSettings } from "../settings";
 import { TransitionError } from "../status/visit";
 import { smsFrom, toE164 } from "../sms";
 import { windowHint } from "../windows";
 import { logActivity, nextNumber } from "../records";
 import { textStopped } from "./calls";
 import { callById } from "./call-summary";
+import { officeFromAssistant } from "./softphone";
 import { bookRedo, REDO_HOURS, redoRefusal } from "./redo";
 import { snowAnswer, snowWeek, snowWords, spokenDay } from "./snow-answer";
 import { stormStatus } from "./storm-status";
@@ -31,8 +32,6 @@ import { clientByPhone } from "./texts";
 export const voiceEnabled = () => !!process.env.TELNYX_ASSISTANT_ID;
 /** Does the phone line (TeXML) run at all: for the assistant, the browser phone, or both. */
 export const phoneLineEnabled = () => voiceEnabled() || !!process.env.TELNYX_SOFTPHONE_CONNECTION_ID;
-/** Seconds the cell rings before the assistant takes the call. Keep it under the cell's own voicemail pickup (~20-25 s). */
-export const ringSeconds = () => Math.min(60, Math.max(5, Number(process.env.VOICE_RING_SECONDS) || 15));
 
 // ---------- TeXML (pure, unit-tested) ----------
 export const esc = (s: string) => s.replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]!);
@@ -183,35 +182,39 @@ export function bigStormAfter(days: { day: string; cm: number }[], today: string
 export const snowWhen = (o: NonNullable<Outlook>, today: string) =>
   `${spokenDay(o.first, today)}${o.big ? `, and it looks like a big storm ${spokenDay(o.big, today)}` : ""}`;
 
-/** What the assistant says first. Pure, unit-tested. */
-export function greeting(o: { firstName: string | null; snow: Outlook; storm?: string | null; today: string; city: string }) {
+/** What the assistant says first: hello, any snow or storm news, the owner's words, and how to reach a person. Pure, unit-tested. */
+export function greeting(o: { firstName: string | null; snow: Outlook; storm?: string | null; today: string; city: string; known?: string; fresh?: string; office?: "ring" | "message"; tried?: boolean }) {
+  if (o.tried) return "Sorry, nobody could pick up just now. I can take a message and have someone call you back, or help with something else. What would you like?";
   const snow = o.storm ? ` ${o.storm}` : o.snow ? ` Just a heads up, there's snow in the forecast for ${o.city} ${snowWhen(o.snow, o.today)}.` : "";
-  const wait = " We're on the line with other callers, but I can help you while you wait.";
-  const office = ` If you'd prefer to speak to the office, just say "office".`;
-  if (!o.firstName) return `Hi, thanks for calling etc.${snow}${wait} Are you a new or an existing client?${office}`;
-  return `Hi ${o.firstName}.${snow}${wait} Are you calling to book a new service, reschedule a job, make a payment, or something else? `
-    + `You can also ask things like when we'll arrive, pricing, or general questions. So, how can I help?${office}`;
+  const office = o.office === "message" ? " To leave a message for the team, just say \"message\"." : " If you'd prefer to speak to the office, just say \"office\".";
+  return o.firstName ? `Hi ${o.firstName}.${snow} ${o.known ?? GREET_KNOWN}${office}` : `Hi, thanks for calling etc.${snow} ${o.fresh ?? GREET_NEW}${office}`;
 }
 
 /** Forecast, but never slower than `ms` (Telnyx waits 1.5 s for the whole answer); a slow fetch still warms the cache. */
 const quickForecast = (ms: number) => Promise.race([forecast(), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
 
 /** Telnyx's dynamic variables at call start: {{greeting}} and what the instructions use. Values must be strings. */
-export async function callStart(businessId: string, caller: string | null, aloud = true) {
+export async function callStart(businessId: string, caller: string | null, aloud = true, callId = "") {
   const today = todayLocal();
   const [client, periods] = await Promise.all([caller ? clientByPhone(businessId, caller) : null, quickForecast(600)]);
   const props = client ? await addressesOf(client.id) : [];
   // Same budget as the forecast: a slow answer is left out rather than holding up the greeting.
   const storm = await Promise.race([stormStatus(businessId, client?.id ?? null, new Date(), (a) => sayAddress(a, aloud)).catch((e) => { console.error("storm status", e); return null; }), new Promise<null>((r) => setTimeout(() => r(null), 600))]);
-  const snow = periods ? snowOutlook(snowByDay(periods), today) : null;
+  const set = await getSettings(db, businessId);
+  const snow = periods && set.aiSnow === "on" ? snowOutlook(snowByDay(periods), today) : null;
+  // Back from trying the office: nobody picked up (ops/softphone.ts officeFromAssistant).
+  const live = callId ? await db.liveCall.findFirst({ where: { businessId, customerSid: callId }, select: { officeTriedAt: true, answeredAt: true } }) : null;
+  const tried = !!live?.officeTriedAt && !live.answeredAt && Date.now() - live.officeTriedAt.getTime() < HOUR / 4;
   const city = (props[0] && (await db.property.findUnique({ where: { id: props[0].id }, select: { city: true } }))?.city) || "Calgary";
   return {
-    greeting: greeting({ firstName: client?.firstName.trim() || null, snow, storm, today, city }),
+    greeting: greeting({ firstName: client?.firstName.trim() || null, snow, storm, today, city, known: set.aiGreetKnown, fresh: set.aiGreetNew, office: set.callOffice, tried }),
     caller_status: client ? "existing client" : "unknown number",
     first_name: client?.firstName.trim() ?? "",
     addresses: props.map((p) => sayAddress(p.formatted, aloud)).join("; "),
     next_snow: periods ? snowWords(snowWeek(periods, today), today) : "not known right now; call snow_forecast",
     storm: storm ?? "no storm being worked right now",
+    office: tried ? "already tried on this call and nobody picked up: offer request_callback" : set.callOffice === "ring" ? "call ring_office" : "not taking calls: offer to take a message with request_callback",
+    extra_instructions: set.aiExtra || "none",
   };
 }
 
@@ -390,6 +393,9 @@ export const tools: Record<string, Tool> = {
     const c = await whoIs(bid, caller, a), said = await stormStatus(bid, c?.id ?? null, new Date(), (x) => place(x, callId));
     return { status: said ?? "No storm is being worked right now.", note: "Say stops ahead only as given (\"up to\"). Times are rough, never a promise." };
   },
+
+  /** They want a person: ring the office's phones (Settings › Calls). */
+  async ring_office(bid, _caller, _a, callId = "") { return officeFromAssistant(bid, callId); },
 
   /** How much snow is coming, and whether we'd come: their plan if they have one. */
   async snow_forecast(bid, caller, a, callId = "") {
