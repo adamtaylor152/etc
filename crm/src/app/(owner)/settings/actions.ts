@@ -124,6 +124,14 @@ export async function saveCommunityOrder(f: FormData) {
   redirect("/settings/route?saved=1");
 }
 
+/** Work out the community order from drive times instead of dragging it. */
+export async function autoOrderCommunities() {
+  const user = await requireOwner();
+  await routes.autoOrderCommunities(user);
+  revalidatePath("/", "layout");
+  redirect("/settings/route?saved=1");
+}
+
 /** Reminder timing and the arrival windows (label + start + end, up to 6; blank rows are dropped). */
 export async function saveSchedule(f: FormData): Promise<Result> {
   const user = await requireOwner();
