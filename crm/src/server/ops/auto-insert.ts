@@ -7,7 +7,9 @@
 // Only where it is AHEAD of the crew. An address is BEHIND a person when, in that person's stops for today in route order
 // (done and still to do), the cheapest place for it among the stops of its own community comes before the stop the person
 // is at, or last finished. When it is behind everyone working its community today (or, if nobody is, behind everyone who
-// is out), nobody is sent back: the visit is booked for tomorrow instead and stays off today's route.
+// is out), nobody is sent back for a booking the client made (`defer`: the public form, the client hub, the phone
+// assistant): the visit is booked for tomorrow instead and stays off today's route. Work the office dated for today stays
+// today: it goes at the end of its community's stops on the nearest person's route, and the activity says it is behind.
 //
 // The route's order (routing.ts) is community first, then "do first" addresses, then each stop's own number. So the
 // place is chosen among the person's stops in the new stop's community, and saved as that visit's own number
@@ -31,20 +33,20 @@ const key = (v: RouteVisit) => v.routeSort ?? v.property.routeSort ?? Infinity; 
 
 /** A job's new work (or just `visitId`, an extra visit on a job that had some). Returns the day a visit was moved to because
  *  its address is behind the crew (tomorrow), else null: whoever tells the client when must say that day. */
-export async function autoInsert(businessId: string, jobId: string, visitId?: string): Promise<string | null> {
+export async function autoInsert(businessId: string, jobId: string, visitId?: string, defer = false): Promise<string | null> {
   let moved: string | null = null;
   try {
     if (!(await getSettings(db, businessId)).autoInsert) return null;
     if (!visitId) await db.$transaction((tx) => joinStorm(tx, businessId, jobId));
     const today = todayLocal();
     const { visits } = await routeVisits(businessId, { jobId, state: "SCHEDULED", AND: [onDay(today)], ...(visitId ? { id: visitId } : {}) }); // a held job's are off the route
-    for (const v of visits) if (!v.assignees.length && !v.job.closedAt) moved = (await insert(businessId, v.id, today)) ?? moved;
+    for (const v of visits) if (!v.assignees.length && !v.job.closedAt) moved = (await insert(businessId, v.id, today, defer)) ?? moved;
     kickOutbox();
   } catch (e) { console.error(`auto-insert: job ${jobId}`, e); } // the booking is saved either way; the owner assigns it as before
   return moved;
 }
 
-async function insert(businessId: string, visitId: string, today: string): Promise<string | null> {
+async function insert(businessId: string, visitId: string, today: string, defer: boolean): Promise<string | null> {
   const [{ visits: day }, order, biz, users] = await Promise.all([
     routeVisits(businessId, { AND: [onDay(today)], state: { in: [...OPEN_VISIT, "COMPLETED"] } }), // done today too: where each person has got to
     db.serviceCommunity.findMany({ where: { businessId }, select: { communityCode: true, sortOrder: true } }),
@@ -61,7 +63,7 @@ async function insert(businessId: string, visitId: string, today: string): Promi
   const pin = pointOf(v.property.lat, v.property.lng), depot = depotOf(biz);
 
   // Everyone with stops still to do today, and the best place for this one in each person's.
-  type Place = { userId: string; gap: number; todo: RouteVisit[]; at?: RouteVisit; behind: boolean; cost: number; sameCommunity: boolean; load: number };
+  type Place = { userId: string; gap: number; todo: RouteVisit[]; at?: RouteVisit; behind: boolean; cost: number; end: number; endCost: number; sameCommunity: boolean; load: number };
   const places: Place[] = [];
   for (const u of users) {
     const mine = visits.filter((x) => x.assignees.some((a) => a.userId === u.id));
@@ -75,7 +77,7 @@ async function insert(businessId: string, visitId: string, today: string): Promi
     // Their whole day in route order, and where they have got to in it: the stop they're at, else the one they finished last.
     const all = day.filter((x) => (x.assignees.some((a) => a.userId === u.id) || x.completedById === u.id) && x.property.lat != null && x.property.lng != null);
     const pos = at ?? all.filter((x) => x.state === "COMPLETED" && x.completedById === u.id).sort((a, b) => (b.completedAt?.getTime() ?? 0) - (a.completedAt?.getTime() ?? 0))[0];
-    const p: Place = { userId: u.id, gap: hi, todo, at, behind: false, cost: 0, sameCommunity: [...mine, ...all].some((x) => x.property.communityCode === v.property.communityCode), load: mine.length };
+    const p: Place = { userId: u.id, gap: hi, todo, at, behind: false, cost: 0, end: hi, endCost: 0, sameCommunity: [...mine, ...all].some((x) => x.property.communityCode === v.property.communityCode), load: mine.length };
     if (pin) {
       const from = pointOf(pos?.property.lat ?? null, pos?.property.lng ?? null) ?? pointOf(u.startLat, u.startLng) ?? depot;
       const pts = [from, ...all.map((x) => ({ lat: x.property.lat!, lng: x.property.lng! })), pointOf(u.endLat, u.endLng) ?? depot, pointOf(u.startLat, u.startLng) ?? depot, pin];
@@ -86,6 +88,7 @@ async function insert(businessId: string, visitId: string, today: string): Promi
       for (let g = lo; g <= hi; g++) {
         const cost = added(i(todo.slice(0, g).findLast((x) => all.includes(x)), 0), i(todo.slice(g).find((x) => all.includes(x)), end));
         if (cost < p.cost - 0.01) { p.cost = cost; p.gap = g; }
+        if (g === hi) p.endCost = cost;
       }
       // Ahead or behind (see the top of this file): its cheapest place among the day's stops of its own community, done
       // or not, against where they are. Equal places count as the later one. ponytail: a position with no map pin is no position.
@@ -101,9 +104,12 @@ async function insert(businessId: string, visitId: string, today: string): Promi
   if (!places.length) return null; // nobody is out: it waits for the owner, as it always did
   // Behind the crew working its community (nobody is: behind everyone out): tomorrow, and not on today's route.
   const there = places.filter((p) => p.sameCommunity);
-  if ((there.length ? there : places).every((p) => p.behind)) return tomorrow(businessId, v, today);
+  const late = (there.length ? there : places).every((p) => p.behind);
+  if (late && defer) return tomorrow(businessId, v, today);
+  // The office's own date stands: after the last of its community's stops, on the route that is nearest to there.
+  if (late) for (const p of places) { p.gap = p.end; p.cost = p.endCost; }
   let best: Place | null = null;
-  for (const p of places.filter((p) => !p.behind)) {
+  for (const p of late ? places : places.filter((p) => !p.behind)) {
     const tie = best && Math.abs(p.cost - best.cost) < 0.01;
     if (!best || (tie ? Number(p.sameCommunity) - Number(best.sameCommunity) || best.load - p.load : best.cost - p.cost) > 0) best = p;
   }
@@ -129,7 +135,7 @@ async function insert(businessId: string, visitId: string, today: string): Promi
     await tx.visitAssignee.createMany({ data: [{ visitId: v.id, userId }], skipDuplicates: true });
     await logActivity(tx, {
       businessId, type: "visit.auto_routed", entityType: "Visit", entityId: v.id, clientId: v.job.client.id, jobId: v.jobId, snowEventId: v.snowEventId ?? undefined,
-      data: { userId, noPin: !pin, changes: [{ field: "Given to", from: "", to: name }, { field: "Slotted", from: "", to: pin ? where : `${where} (no map pin)` }] },
+      data: { userId, noPin: !pin, changes: [{ field: "Given to", from: "", to: name }, late ? { field: "Behind the crew", from: "", to: "added at the end of today’s route" } : { field: "Slotted", from: "", to: pin ? where : `${where} (no map pin)` }] },
     });
     // What, and where in their stops. Never prices. Someone with no device for a push gets the usual assignment alert.
     if (!(await pushNotice(tx, { businessId, user: u, title: "New stop added", body: `${street(v)}, ${where}`, path: "/run", dedupeKey: `auto-insert:${v.id}` }))) await alertAssigned(tx, businessId, null, [userId], today);

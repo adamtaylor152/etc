@@ -265,7 +265,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
   });
 
   // The public form, the client hub and the phone assistant all book through here.
-  const tomorrow = booked && meta.source !== "IMPORT" ? await autoInsert(businessId, booked) : null;
+  const tomorrow = booked && meta.source !== "IMPORT" ? await autoInsert(businessId, booked, undefined, true) : null; // the client's booking: behind the crew is tomorrow
   // Behind the crew, so it's tomorrow: the emails still waiting to go say so (they were written before the route was looked at).
   if (tomorrow) for (const m of await db.emailMessage.findMany({ where: { businessId, entityType: "Request", entityId: result.requestId, template: { in: ["booking.confirmation", "owner.new_booking"] }, status: "QUEUED" } })) {
     const when = tomorrowText(b, prettyDate(tomorrow)), p = m.props as { when?: string; booking?: { when?: string } };
