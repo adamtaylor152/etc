@@ -24,6 +24,7 @@ import { logActivity, nextNumber } from "../records";
 import { textStopped } from "./calls";
 import { callById } from "./call-summary";
 import { bookRedo, REDO_HOURS, redoRefusal } from "./redo";
+import { snowAnswer, snowWeek, snowWords, spokenDay } from "./snow-answer";
 import { stormStatus } from "./storm-status";
 import { clientByPhone } from "./texts";
 
@@ -178,10 +179,6 @@ export function bigStormAfter(days: { day: string; cm: number }[], today: string
   return days.find((d) => d.day > after && d.day >= today && d.day <= addDays(today, SNOW_DAYS - 1) && d.cm >= BIG_CM) ?? null;
 }
 
-/** "today", "tomorrow", "on Saturday": a day in the coming week, said out loud. Pure. */
-const spokenDay = (date: string, today: string) =>
-  date === today ? "today" : date === addDays(today, 1) ? "tomorrow" : `on ${new Date(`${date}T12:00:00Z`).toLocaleDateString("en-CA", { weekday: "long", timeZone: "UTC" })}`;
-
 /** "tomorrow, and it looks like a big storm on Saturday" (or just "tomorrow"). Pure, unit-tested. */
 export const snowWhen = (o: NonNullable<Outlook>, today: string) =>
   `${spokenDay(o.first, today)}${o.big ? `, and it looks like a big storm ${spokenDay(o.big, today)}` : ""}`;
@@ -213,7 +210,7 @@ export async function callStart(businessId: string, caller: string | null, aloud
     caller_status: client ? "existing client" : "unknown number",
     first_name: client?.firstName.trim() ?? "",
     addresses: props.map((p) => sayAddress(p.formatted, aloud)).join("; "),
-    next_snow: snow ? snowWhen(snow, today) : "none in the next week",
+    next_snow: periods ? snowWords(snowWeek(periods, today), today) : "not known right now; call snow_forecast",
     storm: storm ?? "no storm being worked right now",
   };
 }
@@ -392,6 +389,14 @@ export const tools: Record<string, Tool> = {
   async storm_status(bid, caller, a, callId = "") {
     const c = await whoIs(bid, caller, a), said = await stormStatus(bid, c?.id ?? null, new Date(), (x) => place(x, callId));
     return { status: said ?? "No storm is being worked right now.", note: "Say stops ahead only as given (\"up to\"). Times are rough, never a promise." };
+  },
+
+  /** How much snow is coming, and whether we'd come: their plan if they have one. */
+  async snow_forecast(bid, caller, a, callId = "") {
+    const periods = await quickForecast(4000);
+    if (!periods) return { error: "The forecast isn't available right now. Say so, and don't guess." };
+    const c = await whoIs(bid, caller, a);
+    return snowAnswer(bid, c?.id ?? null, periods, (f) => place(f, callId));
   },
 
   /** Text a link to send photos, so an odd job can be quoted without a visit. Makes the quote request when there isn't one yet. */

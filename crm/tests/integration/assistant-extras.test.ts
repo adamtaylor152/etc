@@ -199,3 +199,34 @@ describe("the message queue", () => {
     expect(await texts(bid, "sms.missed_call")).toHaveLength(5);
   });
 });
+
+describe("snow_forecast", () => {
+  it("gives the amount, and whether this caller's plan or booking would come", async () => {
+    const { snowAnswer } = await import("@/server/ops/snow-answer");
+    const b = await db.business.create({ data: { slug: `snow-${Date.now().toString(36)}`, name: "T" } });
+    const today = "2026-11-28", on = (d: string) => new Date(`${d}T00:00:00Z`);
+    const season = await db.season.create({ data: { businessId: b.id, name: "W", startsOn: on("2026-10-01"), endsOn: on("2027-04-30"), defaultTriggerCm: 2 } });
+    const client = await db.client.create({ data: { businessId: b.id, firstName: "Sue", lastName: "S", email: `${b.slug}@example.com`, source: "PHONE" } });
+    const prop = (formatted: string) => db.property.create({ data: { businessId: b.id, clientId: client.id, formatted, normalized: formatted } });
+    const [home, other, rental, cabin] = [await prop("128 Elm St SW, Calgary"), await prop("255 Oak Dr SW, Calgary"), await prop("12 Fir Pl SW, Calgary"), await prop("9 Ash Ct SW, Calgary")];
+    let n = 0;
+    const job = (propertyId: string, o: object) => db.job.create({ data: { businessId: b.id, number: ++n, clientId: client.id, propertyId, seasonId: season.id, kind: "SNOW_PLAN", title: "Every snowfall", billingType: "PER_VISIT", invoiceSchedule: "PER_SNOW_EVENT", ...o } });
+    await job(home.id, {}); await job(other.id, { triggerCm: 5 }); await job(rental.id, { planPausedAt: new Date() });
+    const once = await job(cabin.id, { kind: "ONE_OFF", title: "Snow shovelling", seasonId: null });
+    await db.visit.create({ data: { businessId: b.id, jobId: once.id, propertyId: cabin.id, state: "SCHEDULED" } });
+    const periods = [{ t: "2026-11-30T07:00:00Z", h: 6, s: "snow", p: 2.5, a: -5 }]; // 3.75 cm on Monday
+    const r = await snowAnswer(b.id, client.id, periods, (f) => f.split(",")[0], today);
+    expect(r.forecast).toContain("about 4 centimetres on Monday");
+    expect(r.theirs?.sort()).toEqual([
+      "Every-snowfall plan at 12 Fir Pl SW is paused, so it won't come until it's turned back on. Offer request_callback.",
+      "Every-snowfall plan at 128 Elm St SW comes at 2 centimetres, so yes, if it comes in as forecast on Monday. It's automatic: they don't need to book.",
+      "Every-snowfall plan at 255 Oak Dr SW comes at 5 centimetres; the forecast doesn't reach that this week, so not unless more falls. It's automatic: they don't need to book.",
+      "One-time shovel at 9 Ash Ct SW is booked for the next snowfall we go out for.",
+    ]);
+    // Nobody we know: the general rule, and nothing of anyone's.
+    const g = await snowAnswer(b.id, null, periods, (f) => f, today);
+    expect(g).toMatchObject({ every_snowfall_plan: "comes at 2 centimetres, so yes, if it comes in as forecast on Monday" });
+    expect(g).not.toHaveProperty("theirs");
+    expect((await snowAnswer(b.id, null, periods, (f) => f, "2026-06-01")).every_snowfall_plan).toContain("isn't running");
+  });
+});
