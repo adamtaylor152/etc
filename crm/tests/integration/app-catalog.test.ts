@@ -86,8 +86,8 @@ describe("app catalog: team", () => {
     await expect(saveTeamMember(owner, null, { name: "X", email: "not-an-email", active: true })).rejects.toThrow("That email doesn't look right");
 
     const hours = await saveWorkHours(owner, id, [
-      { on: false, start: "08:00", end: "17:00" }, { on: true, start: "07:30", end: "16:00" }, { on: true, start: "17:00", end: "09:00" },
-      { on: true, start: "8", end: "17:00" }, { on: false, start: "", end: "" }, { on: true, start: "09:00", end: "12:00" }, { on: false, start: "", end: "" },
+      { on: false, start: "08:00", end: "17:00" }, { on: true, start: "07:30", end: "16:00" }, { on: false, start: "17:00", end: "09:00" },
+      { on: false, start: "8", end: "17:00" }, { on: false, start: "", end: "" }, { on: true, start: "09:00", end: "12:00" }, { on: false, start: "", end: "" },
     ]);
     expect(hours).toEqual({ 1: ["07:30", "16:00"], 5: ["09:00", "12:00"] });
     const h = (await teamMember(bid, owner.id, id))!.person.hours;

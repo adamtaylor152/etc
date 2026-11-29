@@ -168,7 +168,11 @@ export async function stormStart(f: FormData) {
 
 export async function stormDepth(f: FormData) {
   const user = await requireOwner();
-  await run(f, () => setStormDepth(user, str(f, "id"), cm.parse(str(f, "cm"))));
+  await run(f, () => {
+    const d = cm.safeParse(str(f, "cm"));
+    if (!d.success || !str(f, "cm")) throw new TransitionError("The depth is a whole number of centimetres, from 0 to 300");
+    return setStormDepth(user, str(f, "id"), d.data);
+  });
 }
 
 export async function stormPush(f: FormData) {

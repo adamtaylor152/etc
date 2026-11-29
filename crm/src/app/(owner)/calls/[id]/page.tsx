@@ -25,7 +25,7 @@ export default async function Call({ params }: PageProps<"/calls/[id]">) {
         <Card>
           <h2 className="font-semibold">Summary</h2>
           {call.needsFollowUp && <p className="mt-2 text-sm font-semibold text-red-700">Needs follow-up</p>}
-          <p className="mt-2 whitespace-pre-line text-sm">{call.summary ?? "No summary came back from Telnyx for this call."}</p>
+          <p className="mt-2 whitespace-pre-line text-sm">{call.summary ?? "There’s no summary for this call."}</p>
           <p className="mt-2 text-xs text-ink-soft">Written by AI. The transcript below is what was said.</p>
           {!call.client && call.from && <Link className="mt-1 inline-flex min-h-11 items-center text-sm underline" href={`/messages/n${call.from.replace("+", "")}`}>Text {prettyPhone(call.from)}</Link>}
         </Card>

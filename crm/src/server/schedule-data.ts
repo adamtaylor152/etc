@@ -17,13 +17,14 @@ export async function loadAvailability(businessId: string, from: string, to: str
   ]);
   const people: TeamPerson[] = users.map((u) => ({ id: u.id, name: personName(u), color: u.color, hours: (u.workHours ?? {}) as WorkHours }));
   const timeOff: TimeOffRow[] = offs.map((t) => ({ userId: t.userId, startDate: dateOnly(t.startDate)!, endDate: dateOnly(t.endDate)!, reason: t.reason }));
+  const active = new Set(users.map((u) => u.id)); // work given to someone who has left is nobody's
   const mins = (d: Date | null) => (d ? localParts(d).min : null);
   const busy: Busy[] = [
     ...visits.map((v) => ({
-      id: v.id, userIds: v.assignees.map((a) => a.userId), date: dateOnly(v.scheduledDate)!, start: v.anytime ? null : mins(v.startAt), end: v.anytime ? null : mins(v.endAt),
+      id: v.id, userIds: v.assignees.map((a) => a.userId).filter((u) => active.has(u)), date: dateOnly(v.scheduledDate)!, start: v.anytime ? null : mins(v.startAt), end: v.anytime ? null : mins(v.endAt),
       label: `${clientName(v.job.client)}${v.job.kind === "SNOW_PLAN" ? " (snow)" : ` · ${v.job.title}`}`, lat: v.property.lat, lng: v.property.lng,
     })),
-    ...tasks.map((t) => ({ id: t.id, userIds: t.assignees.map((a) => a.userId), date: dateOnly(t.date)!, start: t.allDay ? null : mins(t.startAt), end: t.allDay ? null : mins(t.endAt), label: t.title })),
+    ...tasks.map((t) => ({ id: t.id, userIds: t.assignees.map((a) => a.userId).filter((u) => active.has(u)), date: dateOnly(t.date)!, start: t.allDay ? null : mins(t.startAt), end: t.allDay ? null : mins(t.endAt), label: t.title })),
   ];
   return { people, timeOff, busy, visits };
 }

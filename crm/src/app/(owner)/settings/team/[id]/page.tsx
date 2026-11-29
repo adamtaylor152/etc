@@ -91,8 +91,8 @@ export default async function PersonPage({ params, searchParams }: PageProps<"/s
         actions={<>
           <ButtonLink href={`/schedule?person=${id}`}><CalendarDays className="size-4" strokeWidth={1.75} aria-hidden />Schedule</ButtonLink>
           <ButtonLink href={`/timesheets?person=${id}`}><Clock className="size-4" strokeWidth={1.75} aria-hidden />Time sheet</ButtonLink>
-          {phone && id !== me.id && <a href={`tel:${phone}`} className={btn("secondary")}><Phone className="size-4" strokeWidth={1.75} aria-hidden />Call</a>}
-          {phone && id !== me.id && <a href={`sms:${phone}`} className={btn("secondary")}><MessageSquare className="size-4" strokeWidth={1.75} aria-hidden />Text</a>}
+          {phone && id !== me.id && <a href={`tel:${phone}`} className={btn("secondary")}><Phone className="size-4" strokeWidth={1.75} aria-hidden /><span className="max-sm:sr-only">Call</span></a>}
+          {phone && id !== me.id && <a href={`sms:${phone}`} className={btn("secondary")}><MessageSquare className="size-4" strokeWidth={1.75} aria-hidden /><span className="max-sm:sr-only">Text</span></a>}
         </>} />
       <Tabs active={LABEL[tab]} items={TABS.map((t) => ({ href: here(t), label: LABEL[t] }))} />
       <div className="max-w-3xl">
@@ -151,7 +151,7 @@ export default async function PersonPage({ params, searchParams }: PageProps<"/s
           <div className="space-y-5">
             <Card title="Working hours">
               <p className="mb-3 text-sm text-ink-soft">Used for Find a time, conflict warnings, and shading on the Team view.</p>
-              <form action={hoursSave}>
+              <KeepForm action={hoursSave} className="scroll-mt-24">
                 <input type="hidden" name="userId" value={id} />
                   <div className="grid max-w-md gap-2 ">
                     {DAYS.map((d, i) => (
@@ -163,7 +163,7 @@ export default async function PersonPage({ params, searchParams }: PageProps<"/s
                     ))}
                   </div>
                 <FormActions className="mt-4"><Button>Save hours</Button></FormActions>
-              </form>
+              </KeepForm>
             </Card>
             <Card title="Time off">
               <TimeOffTable offs={offs} users={[u]} back={here("hours")} />
@@ -214,7 +214,7 @@ export default async function PersonPage({ params, searchParams }: PageProps<"/s
             ) : undefined}>
               {sessions.length ? (
                 <ul className="-my-1 divide-y divide-line-soft text-sm">
-                  {sessions.map((x) => <li key={x.id} className="flex min-h-11 items-center justify-between gap-3 py-2"><span className="font-medium">{device(x.userAgent)}</span><span className="text-right text-ink-soft">last used {prettyDateTime(x.lastSeenAt)}</span></li>)}
+                  {sessions.map((x) => <li key={x.id} className="flex min-h-11 items-center justify-between gap-3 py-2"><span className="font-medium">{device(x.userAgent)}</span><span className="text-right text-ink-soft">last used {prettyDate(todayLocal(x.lastSeenAt))}</span></li>)}
                 </ul>
               ) : <p className="text-sm text-ink-soft">Not signed in anywhere. {u.lastLoginAt ? `Last signed in ${prettyDateTime(u.lastLoginAt)}.` : "They have never signed in."}</p>}
             </Card>

@@ -4,6 +4,7 @@ import type { Refusal } from "@/server/refused";
 import { Flash } from "./flash";
 
 const Refused = createContext<Refusal | null>(null);
+const curly = (s: string) => s.replace(/([A-Za-z])'([A-Za-z])/g, "$1’$2");
 const openAround = (el: Element) => { for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true; };
 
 /**
@@ -26,7 +27,15 @@ export function KeepForm({ action, children, ...p }: Omit<ComponentProps<"form">
     bad.current = el;
     el.focus({ preventScroll: true });
     el.scrollIntoView({ block: "center" });
-    return () => { el.removeAttribute("aria-invalid"); bad.current = null; };
+    // The reason beside the field itself, unless the form has a <FieldError> for it: on a long form the top is off screen.
+    const shown = form.current.querySelector(`[data-field-error="${CSS.escape(name)}"]`);
+    const note = shown ? null : document.createElement("span");
+    if (note) {
+      note.className = "col-span-full mt-1 block text-sm font-medium text-red-700";
+      note.textContent = curly(no.error);
+      el.insertAdjacentElement("afterend", note);
+    }
+    return () => { el.removeAttribute("aria-invalid"); bad.current = null; note?.remove(); };
   }, [no]);
   return (
     <form
@@ -41,12 +50,17 @@ export function KeepForm({ action, children, ...p }: Omit<ComponentProps<"form">
         if (saving) return;
         const data = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
         start(async () => {
-          let r = await action(data);
-          if (r?.confirm && window.confirm(r.confirm)) {
-            data.set("confirmed", "1");
-            r = await action(data);
+          try {
+            let r = await action(data);
+            if (r?.confirm && window.confirm(r.confirm)) {
+              data.set("confirmed", "1");
+              r = await action(data);
+            }
+            setNo(r?.error ? r : null);
+          } catch (e) {
+            if (navigator.onLine && !(e instanceof TypeError)) throw e; // a redirect, or a real error
+            setNo({ error: "Couldn't reach the server, so nothing was saved. Check the connection and try again." });
           }
-          setNo(r?.error ? r : null);
         });
       }}
     >
@@ -59,5 +73,5 @@ export function KeepForm({ action, children, ...p }: Omit<ComponentProps<"form">
 /** Under a field of a KeepForm: what was wrong with it, when the save was refused because of it. */
 export function FieldError({ name }: { name: string }) {
   const no = useContext(Refused);
-  return no?.field === name ? <span className="mt-1 block text-sm font-medium text-red-700">{no.error.replace(/([A-Za-z])'([A-Za-z])/g, "$1’$2")}</span> : null;
+  return no?.field === name ? <span data-field-error={name} className="mt-1 block text-sm font-medium text-red-700">{curly(no.error)}</span> : null;
 }

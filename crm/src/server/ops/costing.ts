@@ -207,7 +207,7 @@ export async function jobProfit(businessId: string, jobId: string) {
   const revenue = billed || (job.billingType === "FIXED_PRICE" ? job.totalCents ?? perVisit : perVisit * Math.max(1, job.visits.length));
   return { ...profitOf(revenue, time.map((t) => ({ minutes: t.minutes, hourlyCostCents: t.user.hourlyCostCents })), expenses), time, expenses,
     expected: !billed && !job.visits.some((v) => v.state === "COMPLETED"), // nothing done or billed yet: a forecast
-    uncosted: [...new Set(time.filter((t) => t.minutes && !t.user.hourlyCostCents).map((t) => t.user.name || t.user.email.split("@")[0]))] };
+    uncosted: [...new Map(time.filter((t) => t.minutes && !t.user.hourlyCostCents).map((t) => [t.userId, t.user.name || t.user.email.split("@")[0]]))].map(([id, name]) => ({ id, name })) };
 }
 
 export const hm = (min: number) => `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, "0")}m`;
