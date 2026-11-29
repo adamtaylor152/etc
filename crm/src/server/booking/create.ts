@@ -107,7 +107,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
       property = await tx.property.create({
         data: {
           businessId, clientId: client.id, formatted: b.address, normalized, placeId: b.placeId || null,
-          postalCode: b.postalCode || null, lat: b.lat, lng: b.lng, geocodeSource: b.lat != null ? "PLACES_AUTOCOMPLETE" : "NONE",
+          postalCode: b.postalCode || null, lat: b.lat, lng: b.lng, geocodeSource: b.lat == null ? "NONE" : meta.source === "PHONE" ? "GOOGLE_GEOCODING" : "PLACES_AUTOCOMPLETE",
           communityCode: community, accessNotes: b.access || null, isDefault: isFirst,
           ...(b.size ? { driveSize: sizeFromLabel(b.size), extraWalk: b.extraWalk } : {}),
         },

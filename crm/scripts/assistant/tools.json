@@ -22,12 +22,32 @@
     },
     "required": []
   },
-  "book": {
-    "description": "Book a service. Call it once you have every answer. The first call books nothing: it returns read_back for you to say to the caller. After they say yes, call it again with exactly the same details and confirmed true. It is booked only when the answer has ok true.",
+  "check_address": {
+    "description": "Check a new address as soon as the caller gives it, before the other booking questions: is it on the map, in Calgary and in our service area. Not needed for an address on their account. If the answer has an error, do what it says. If it has say, say that to the caller. If it has address, use that address for book.",
     "properties": {
       "address": {
         "type": "string",
-        "description": "House number and street"
+        "description": "House number, street and quadrant, in digits: 128 Everwillow Park SW. A unit goes first with a dash: unit 112 at 1200 Main Street SW is 112-1200 Main Street SW. Add the town if it is not Calgary."
+      },
+      "name": {
+        "type": "string",
+        "description": "Their name, if you have it"
+      },
+      "account": {
+        "type": "string",
+        "description": "Only the account value identify returned; otherwise leave it out"
+      }
+    },
+    "required": [
+      "address"
+    ]
+  },
+  "book": {
+    "description": "Book a service. Call it once you have every answer. The first call books nothing: it returns read_back for you to say to the caller. After they say yes, call it again with exactly the same details and confirmed true. It is booked only when the answer has ok true. A new address is checked on the map first: if the answer has an error about the address, do what it says; if it has say, say that.",
+    "properties": {
+      "address": {
+        "type": "string",
+        "description": "House number, street and quadrant, in digits: 128 Everwillow Park SW. A unit goes first with a dash: unit 112 at 1200 Main Street SW is 112-1200 Main Street SW. Add the town if it is not Calgary."
       },
       "services": {
         "type": "array",
