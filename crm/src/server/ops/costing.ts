@@ -195,7 +195,7 @@ export async function invoicedByJob(businessId: string, jobIds: string[]) {
 /** A job's numbers: invoiced (invoicedByJob) + work done but not billed yet, or the fixed price if nothing's billed. */
 export async function jobProfit(businessId: string, jobId: string) {
   const [job, invoiced, unbilled, time, expenses] = await Promise.all([
-    db.job.findFirstOrThrow({ where: { id: jobId, businessId }, include: { lineItems: true, visits: { where: { state: { notIn: ["CANCELLED", "SKIPPED"] } }, select: { id: true, state: true } } } }),
+    db.job.findFirstOrThrow({ where: { id: jobId, businessId }, include: { lineItems: true, visits: { where: { isRedo: false, state: { notIn: ["CANCELLED", "SKIPPED"] } }, select: { id: true, state: true } } } }),
     invoicedByJob(businessId, [jobId]).then((m) => m.get(jobId) ?? 0),
     db.visitCharge.aggregate({ where: { businessId, invoiceLineItemId: null, visit: { jobId } }, _sum: { totalCents: true } }),
     db.timeEntry.findMany({ where: { businessId, jobId, endedAt: { not: null } }, include: { user: true }, orderBy: { startedAt: "desc" } }),

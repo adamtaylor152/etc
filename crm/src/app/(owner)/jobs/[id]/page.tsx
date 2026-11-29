@@ -33,7 +33,7 @@ import { WindowChips } from "@/components/window-chips";
 import { getSettings } from "@/server/settings";
 import { DepthTierFields } from "@/components/depth-tier-fields";
 import { describeTiers, parseTiers } from "@/server/snow/tiers";
-import { SKIP_LABEL } from "@/server/status/visit";
+import { OPEN_VISIT, SKIP_LABEL } from "@/server/status/visit";
 
 const hm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 const SKIP = (["ALREADY_CLEARED", "BLOCKED_BY_CAR", "NO_ACCESS", "CLIENT_CANCELLED", "WEATHER", "OTHER"] as const).map((k) => [k, SKIP_LABEL[k]] as const);
@@ -93,9 +93,10 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   // One primary action per view: invoice what is owed; otherwise open the next visit; otherwise book one.
   const nextVisit = job.visits.filter((v) => v.scheduledDate && ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(v.state)).sort((a, b) => +a.scheduledDate! - +b.scheduledDate!)[0];
   const started = unbilled.length > 0 || job.visits.some((v) => v.state === "COMPLETED");
-  const openVisits = job.visits.some((v) => ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(v.state));
-  const undated = plan ? undefined : job.visits.find((v) => !v.scheduledDate && v.state === "SCHEDULED" && !v.snowEventId); // book this one before adding another
-  const primary = canInvoice && (started || !openVisits && job.visits.length > 0) ? "invoice" : nextVisit ? "visit" : !closed && !plan ? "add" : null;
+  const openVisits = job.visits.some((v) => OPEN_VISIT.includes(v.state));
+  const undated = plan ? undefined : job.visits.find((v) => !v.scheduledDate && v.state === "SCHEDULED" && !v.snowEventId && !v.isRedo); // book this one before adding another
+  const redoOpen = job.visits.some((v) => v.isRedo && OPEN_VISIT.includes(v.state)); // an unhappy client first, then the bill
+  const primary = canInvoice && !redoOpen && (started || !openVisits && job.visits.length > 0) ? "invoice" : nextVisit ? "visit" : !closed && !plan ? "add" : null;
   const small = "sm:min-h-9! px-3!"; // compact on a desktop row, the full 44px on a phone
   const check = "flex min-h-10 items-center gap-2 text-sm font-semibold max-sm:min-h-11";
 
