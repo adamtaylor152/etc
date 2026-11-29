@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { toDbDate } from "../dates";
 import { db } from "../db";
+import { parsed } from "../refused";
 import { SETTING_DAYS, SETTING_LABELS, SettingsSchema, type Settings, type ToggleKey } from "../settings";
 import { tiersFromRows } from "../snow/tiers";
 import { TransitionError } from "../status/visit";
@@ -18,13 +19,16 @@ export type BusinessDetails = {
 };
 const TEXT = ["legalName", "phone", "helpEmail", "etransferEmail", "website", "googleReviewUrl", "mailingAddress", "depotAddress"] as const;
 
+const degrees = (what: string, max: number) => { const m = `${what} is a number from -${max} to ${max}`; return z.coerce.number(m).min(-max, m).max(max, m); };
+const Depot = z.object({ depotLat: degrees("Latitude", 90).nullish(), depotLng: degrees("Longitude", 180).nullish() });
+const NAME = "Give the business a name, up to 80 characters";
+
+/** Refused (TransitionError, on its field): no name or one too long, a latitude or longitude that isn't one. */
 export async function saveBusinessDetails(user: Owner, d: BusinessDetails) {
   const opt = (v: string | null | undefined) => (v === undefined ? undefined : v?.trim() || null);
-  const num = (v: string | null | undefined) => (v === undefined ? undefined : v?.trim() ? z.coerce.number().min(-180).max(180).parse(v.trim()) : null);
   const data: Prisma.BusinessUpdateInput = Object.fromEntries(TEXT.map((k) => [k, opt(d[k])]));
-  if (d.name !== undefined) data.name = z.string().min(1).max(80).parse(d.name.trim());
-  data.depotLat = num(d.depotLat);
-  data.depotLng = num(d.depotLng);
+  if (d.name !== undefined) data.name = parsed(z.object({ name: z.string().trim().min(1, NAME).max(80, NAME) }), d).name;
+  Object.assign(data, parsed(Depot, { depotLat: opt(d.depotLat), depotLng: opt(d.depotLng) }));
   await db.business.update({ where: { id: user.businessId }, data });
 }
 
@@ -46,13 +50,14 @@ export async function saveAutomations(user: Owner, input: {
 }
 
 export const TERMS = ["DUE_ON_RECEIPT", "NET_7", "NET_15", "NET_30"] as const;
+const RATE = "The GST rate is a number from 0 to 30";
 export const TaxInput = z.object({
-  taxRegistered: z.boolean(), taxNumber: z.string().trim().max(40).nullable(), taxRatePct: z.number().min(0).max(30), pricesIncludeTax: z.boolean(), terms: z.enum(TERMS),
+  taxRegistered: z.boolean(), taxNumber: z.string().trim().max(40, "Keep the GST number to 40 characters").nullable(), taxRatePct: z.number(RATE).min(0, RATE).max(30, RATE), pricesIncludeTax: z.boolean(), terms: z.enum(TERMS),
 });
 
-/** GST registration, rate and number, whether prices include it, and the default payment terms. */
+/** GST registration, rate (anything outside 0 to 30 is refused) and number, whether prices include it, and the default payment terms. */
 export async function saveTax(user: Owner, t: z.infer<typeof TaxInput>) {
-  const d = TaxInput.parse(t);
+  const d = parsed(TaxInput, t, { taxRatePct: "taxRate" });
   await db.business.update({
     where: { id: user.businessId },
     data: { taxRegistered: d.taxRegistered, taxNumber: d.taxNumber || null, taxRateBps: Math.round(d.taxRatePct * 100), pricesIncludeTax: d.pricesIncludeTax, defaultPaymentTerms: d.terms },

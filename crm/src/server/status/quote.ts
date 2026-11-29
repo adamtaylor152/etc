@@ -2,6 +2,7 @@
 // one the owner reopens: nothing hangs off a declined quote (no signature, deposit invoice or job), so nothing is orphaned.
 import type { QuoteStatus } from "@/generated/prisma/client";
 import { invoiceTotals, type TaxSettings } from "../billing/invoice";
+import { cad } from "../money";
 import { TransitionError } from "./visit";
 
 const NEXT: Record<QuoteStatus, QuoteStatus[]> = {
@@ -44,6 +45,28 @@ export const quoteTotal = (lines: QuoteLine[], discountCents = 0) =>
 /** What the client pays: the same GST rules as invoices, so a quote and the invoice it becomes agree. */
 export const quoteTotals = (lines: QuoteLine[], discountCents: number, tax: TaxSettings) =>
   invoiceTotals(lines.filter((l) => !l.isOptional || l.isSelected).map((l) => l.totalCents), discountCents, tax);
+
+/**
+ * Why a quote shouldn't go out as it stands, or null: a line nobody has priced (quote-priced services start blank), or
+ * nothing to pay. `line`: the first such line. Free on purpose is possible, but only once someone has said yes to `confirm`.
+ */
+export function priceProblem(lines: (QuoteLine & { name: string; unitPriceCents: number })[], d: QuoteDiscount, options: QuoteOption[]): { error: string; confirm: string; line: number } | null {
+  const free = lines.filter((l) => l.unitPriceCents === 0), line = lines.indexOf(free[0]);
+  const total = (key: string | null) => { const ls = optionLines(lines, key); return quoteTotal(ls, quoteDiscountCents(ls, d)); };
+  const nothing = (options.length ? options.map((o) => o.key) : [null]).some((k) => total(k) === 0);
+  if (free.length) {
+    const what = free.length === 1 ? `“${free[0].name}” has no price` : `${free.length} lines have no price: ${free.map((l) => `“${l.name}”`).join(", ")}`;
+    return { error: `${what}. Add one before you send the quote`, confirm: `${what}.${nothing ? " The client could approve this quote for $0.00." : " The client will see $0.00."} Send it anyway?`, line };
+  }
+  return nothing ? { error: "This quote comes to $0.00. Check the discount before you send it", confirm: "The client could approve this quote for $0.00. Send it anyway?", line: -1 } : null;
+}
+
+/** A dollar discount bigger than what it comes off (with options: than the smallest priced one). Lines without prices yet are a draft's business. */
+export function discountProblem(lines: QuoteLine[], d: QuoteDiscount, options: QuoteOption[]): string | null {
+  if (d.discountType === "PERCENT") return null;
+  const least = Math.min(...(options.length ? options.map((o) => quoteTotal(optionLines(lines, o.key))) : [quoteTotal(lines)]).filter((c) => c > 0));
+  return d.discountCents > least ? `The discount is more than the ${options.length ? "smallest option" : "quote"} (${cad(least)})` : null;
+}
 
 // ---------- option sets (good / better / best) ----------
 // A quote may offer 2-4 named options. A line with an optionKey belongs to that option; the rest are common to all.

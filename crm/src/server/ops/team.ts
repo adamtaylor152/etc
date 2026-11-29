@@ -4,16 +4,18 @@
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "../db";
+import { parsed } from "../refused";
 import { TransitionError } from "../status/visit";
 
 type Owner = { id: string; businessId: string };
 
 export const TEAM_COLORS = ["#1d6fd8", "#0f766e", "#b45309", "#7c3aed", "#be123c", "#15803d", "#0e7490", "#4b5563"];
 
+const COST = "Cost per hour is from $0 to $500";
 const Person = z.object({
-  name: z.string().trim().min(1, "Add a name").max(80), email: z.email("That email doesn't look right").trim().toLowerCase(),
-  phone: z.string().trim().max(30).optional(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#1d6fd8"),
-  cost: z.coerce.number().min(0).max(500).default(0), active: z.boolean(), role: z.enum(["OWNER", "CREW"]).default("CREW"),
+  name: z.string("Add a name").trim().min(1, "Add a name").max(80, "Keep the name to 80 characters"), email: z.email("That email doesn't look right").trim().toLowerCase(),
+  phone: z.string().trim().max(30, "That phone number is too long").optional(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Pick a colour").default("#1d6fd8"),
+  cost: z.coerce.number(COST).min(0, COST).max(500, COST).default(0), active: z.boolean(), role: z.enum(["OWNER", "CREW"]).default("CREW"),
 });
 
 type Place = { address: string | null; lat: number | null; lng: number | null };
@@ -37,11 +39,9 @@ function place(input: PlaceInput | undefined, old?: Place): Place {
 export async function saveTeamMember(user: Owner, id: string | null, input: {
   name: unknown; email: unknown; phone?: unknown; color?: unknown; cost?: unknown; role?: unknown; active: boolean; start?: PlaceInput; end?: PlaceInput;
 }) {
-  const r = Person.safeParse({ ...input, active: id ? input.active : true });
-  if (!r.success) throw new TransitionError(r.error.issues[0].message);
-  const p = r.data;
-  if (id === user.id && !p.active) throw new TransitionError("You can't turn off your own access");
-  if (id === user.id && p.role !== "OWNER") throw new TransitionError("You can't remove your own owner access");
+  const p = parsed(Person, { ...input, active: id ? input.active : true });
+  if (id === user.id && !p.active) throw new TransitionError("You can't turn off your own access", "active");
+  if (id === user.id && p.role !== "OWNER") throw new TransitionError("You can't remove your own owner access", "role");
   const old = id ? await db.user.findFirst({ where: { id, businessId: user.businessId } }) : null;
   const start = place(input.start, old ? { address: old.startAddress, lat: old.startLat, lng: old.startLng } : undefined);
   const end = place(input.end, old ? { address: old.endAddress, lat: old.endLat, lng: old.endLng } : undefined);
@@ -50,7 +50,7 @@ export async function saveTeamMember(user: Owner, id: string | null, input: {
     startAddress: start.address, startLat: start.lat, startLng: start.lng, endAddress: end.address, endLat: end.lat, endLng: end.lng,
   };
   const clash = await db.user.findFirst({ where: { businessId: user.businessId, email: p.email, NOT: id ? { id } : undefined } });
-  if (clash) throw new TransitionError("Someone on the team already uses that email");
+  if (clash) throw new TransitionError("Someone on the team already uses that email", "email");
   if (!id && !input.color) { // a new person with no colour picked gets one nobody has, so the calendar tells people apart
     const used = new Set((await db.user.findMany({ where: { businessId: user.businessId }, select: { color: true } })).map((u) => u.color));
     data.color = TEAM_COLORS.find((c) => !used.has(c)) ?? data.color;

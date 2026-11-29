@@ -36,6 +36,13 @@ test("owner pages: clients, a client and an invoice", async ({ browser }) => {
   }
 });
 
+test("a list starts with records on the first screen", async ({ browser }) => {
+  const page = await onPhone(browser, STATE.owner, async (dp) => { await newClient(dp, "Row"); });
+  await page.goto("/clients");
+  await expect(page.locator("tbody tr").first()).toBeInViewport({ ratio: 1 });
+  await expectPhoneFriendly(page);
+});
+
 test("a refused save shows the field it was refused on, between the bars", async ({ browser }) => {
   const page = await onPhone(browser, STATE.owner, async () => {});
   await page.goto("/tasks/new");

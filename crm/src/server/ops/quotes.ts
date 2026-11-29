@@ -14,7 +14,7 @@ import { smsEnabled } from "../sms";
 import { cad, lineTotal } from "../money";
 import { depositSettingProblem } from "../billing/invoice";
 import type { Prisma, QuoteStatus } from "@/generated/prisma/client";
-import { assertApprovable, assertQuoteTransition, optionLines, quoteDiscountCents, quoteEditable, quoteOptions, quoteTotal, quoteTotals, valuedOption, type QuoteDiscount, type QuoteLine, type QuoteOption } from "../status/quote";
+import { assertApprovable, assertQuoteTransition, discountProblem, optionLines, priceProblem, quoteDiscountCents, quoteEditable, quoteOptions, quoteTotal, quoteTotals, valuedOption, type QuoteDiscount, type QuoteLine, type QuoteOption } from "../status/quote";
 import { TransitionError } from "../status/visit";
 
 type Actor = { id: string; businessId: string };
@@ -62,6 +62,8 @@ export async function createQuote(user: Actor, input: { clientId: string; proper
     const tpl = input.from?.templateId ? await tx.quoteTemplate.findFirst({ where: { id: input.from.templateId, businessId: user.businessId } }) : null;
     const like = input.from?.quoteId ? await tx.quote.findFirst({ where: { id: input.from.quoteId, businessId: user.businessId } }) : null;
     const src = tpl ?? like;
+    const given = input.discount && discountProblem(rows, discountOf(input.discount), set.options); // one carried over is checked when it is next saved
+    if (given) throw new TransitionError(given, "discount");
     const d = discountOf(input.discount ?? (src ? { type: src.discountType, value: like && like.discountType !== "PERCENT" ? like.discountCents : src.discountValue } : { type: "FIXED", value: 0 }));
     const q = await tx.quote.create({
       data: {
@@ -92,6 +94,8 @@ export async function updateQuote(user: Actor, quoteId: string, input: { title: 
     const rows = lineRows(set.lines.map((l) => ({ ...l, photoId: l.photoId && mine.has(l.photoId) ? l.photoId : null })));
     await tx.attachment.updateMany({ where: { quoteId, id: { in: had.filter((id) => !mine.has(id)) } }, data: { deletedAt: new Date() } });
     const d = discountOf(input.discount);
+    const tooMuch = discountProblem(rows, d, set.options);
+    if (tooMuch) throw new TransitionError(tooMuch, "discount");
     await tx.quoteLineItem.deleteMany({ where: { quoteId } });
     await tx.quoteLineItem.createMany({ data: rows.map((r) => ({ ...r, quoteId })) });
     const next = await tx.quote.update({
@@ -114,12 +118,17 @@ export async function updateQuote(user: Actor, quoteId: string, input: { title: 
   });
 }
 
-/** `via`: email (default) or a text with the same tokenized link. Texts follow the usual consent rules (enqueueSms). */
-export async function sendQuote(user: Actor, quoteId: string, via: "EMAIL" | "SMS" = "EMAIL") {
+/**
+ * `via`: email (default) or a text with the same tokenized link. Texts follow the usual consent rules (enqueueSms).
+ * A quote with an unpriced line, or that comes to nothing, is refused unless `confirmed` (free on purpose).
+ */
+export async function sendQuote(user: Actor, quoteId: string, via: "EMAIL" | "SMS" = "EMAIL", confirmed = false) {
   await db.$transaction(async (tx) => {
-    const q = await tx.quote.findFirstOrThrow({ where: { id: quoteId, businessId: user.businessId }, include: { client: true, lineItems: true } });
+    const q = await tx.quote.findFirstOrThrow({ where: { id: quoteId, businessId: user.businessId }, include: { client: true, lineItems: { orderBy: { sortOrder: "asc" } } } });
     if (!q.lineItems.length) throw new TransitionError("Add at least one line item");
     assertQuoteTransition(q.status, "AWAITING_RESPONSE");
+    const problem = confirmed ? null : priceProblem(q.lineItems, q, quoteOptions(q.options));
+    if (problem) throw new TransitionError(problem.error, problem.line < 0 ? "discount" : `line:${problem.line}`, problem.confirm);
     await tx.quote.update({ where: { id: quoteId }, data: { status: "AWAITING_RESPONSE", sentAt: q.sentAt ?? new Date(), lastSentAt: new Date(), lastSentVia: via, changesRequestedAt: null } });
     if (via === "SMS") {
       if (!smsEnabled()) throw new TransitionError("Texting isn't set up yet (Telnyx key missing)");

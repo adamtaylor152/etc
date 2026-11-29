@@ -7,6 +7,7 @@ import { db } from "@/server/db";
 import { enqueue, kickOutbox } from "@/server/email/outbox";
 import { env } from "@/server/env";
 import { archiveQuote, convertQuote, createQuote, declineQuote, markQuoteApproved, reopenQuote, saveQuoteTemplate, sendQuote, updateQuote, type QuoteLineInput } from "@/server/ops/quotes";
+import { refused as refusedBy, type Refusal } from "@/server/refused";
 import { OPTION_KEYS } from "@/server/status/quote";
 import { TransitionError } from "@/server/status/visit";
 import { mintToken } from "@/server/tokens";
@@ -38,8 +39,8 @@ const parseOptions = (f: FormData) => OPTION_KEYS.map((key) => ({ key, name: s(f
 const refusal = (e: unknown) => (e instanceof z.ZodError ? "Check the title, prices and quantities" : e instanceof TransitionError ? e.message : null);
 
 /** The editor forms (KeepForm): a refused save comes back as a message, with everything typed still on screen. */
-async function refused(fn: () => Promise<unknown>): Promise<{ error: string } | null> {
-  try { await fn(); return null; } catch (e) {
+async function refused(fn: () => Promise<unknown>): Promise<Refusal | null> {
+  try { return await refusedBy(fn); } catch (e) {
     const error = refusal(e);
     if (error) return { error };
     throw e;
@@ -88,8 +89,13 @@ export async function quoteUpdate(f: FormData) {
     deposit: { type: s(f, "depositType"), value: s(f, "depositType") === "FIXED" ? Math.round(Number(s(f, "depositValue") || 0) * 100) : Number(s(f, "depositValue") || 0), required: f.get("depositRequired") === "on" },
   }));
   if (no) return no;
-  const unsent = f.get("send") ? await refused(() => sendQuote(user, id, via)) : null;
-  if (unsent) return { error: `Saved, but not sent: ${unsent.error}` };
+  const unsent = f.get("send") ? await refused(() => sendQuote(user, id, via, f.has("confirmed"))) : null;
+  if (unsent) {
+    // "line:2" = the third line kept; rows with no name are left out, so find its row on the form.
+    const n = /^line:(\d+)$/.exec(unsent.field ?? "")?.[1];
+    const row = n && Array.from({ length: 40 }, (_, i) => i).filter((i) => s(f, `line_${i}_name`))[Number(n)];
+    return { ...unsent, error: `Saved, but not sent: ${unsent.error}`, field: n ? `line_${row}_price` : unsent.field };
+  }
   revalidatePath("/", "layout");
   redirect(`/quotes/${id}${f.get("send") ? `?sent=${via === "SMS" ? "text" : "1"}` : "?saved=1"}`);
 }
@@ -98,7 +104,7 @@ export async function quoteSend(f: FormData) {
   const user = await requireOwner();
   const id = s(f, "id");
   const via = s(f, "via") === "SMS" ? "SMS" : "EMAIL";
-  await guard(f, `/quotes/${id}`, () => sendQuote(user, id, via));
+  await guard(f, `/quotes/${id}`, () => sendQuote(user, id, via, f.has("confirmed")));
   revalidatePath("/", "layout");
   redirect(`/quotes/${id}?sent=${via === "SMS" ? "text" : "1"}`);
 }

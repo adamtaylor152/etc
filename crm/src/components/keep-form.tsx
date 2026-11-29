@@ -1,33 +1,63 @@
 "use client";
-import { useState, useTransition, type ComponentProps } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useTransition, type ComponentProps } from "react";
+import type { Refusal } from "@/server/refused";
 import { Flash } from "./flash";
+
+const Refused = createContext<Refusal | null>(null);
+const openAround = (el: Element) => { for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true; };
 
 /**
  * A form that keeps what was typed when the save is refused: the action returns { error } instead of redirecting back to
  * a fresh page. (Submitting through `action` alone would reset the fields.) Without script it posts as usual.
+ * A refusal about one field marks it, opens the rows it sits in and goes to it; put a <FieldError> under that field.
  */
-export function KeepForm({ action, children, ...p }: Omit<ComponentProps<"form">, "action" | "onSubmit"> & { action: (f: FormData) => Promise<{ error: string } | void> }) {
-  const [error, setError] = useState("");
+export function KeepForm({ action, children, ...p }: Omit<ComponentProps<"form">, "action" | "onSubmit"> & { action: (f: FormData) => Promise<Refusal | void> }) {
+  const [no, setNo] = useState<Refusal | null>(null);
   const [saving, start] = useTransition();
+  const form = useRef<HTMLFormElement>(null);
+  const bad = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!no || !form.current) return;
+    const [name, nth] = (no.field ?? "").split(":");
+    const el = name ? form.current.querySelectorAll<HTMLElement>(`[name="${CSS.escape(name)}"]`)[Number(nth ?? 0)] : undefined;
+    if (!el) { form.current.scrollIntoView({ block: "start" }); return; } // (Chrome returns a promise from it, which is no cleanup)
+    openAround(el);
+    el.setAttribute("aria-invalid", "true");
+    bad.current = el;
+    el.focus({ preventScroll: true });
+    el.scrollIntoView({ block: "center" });
+    return () => { el.removeAttribute("aria-invalid"); bad.current = null; };
+  }, [no]);
   return (
     <form
       {...p}
+      ref={form}
       action={action as (f: FormData) => Promise<void>}
       aria-busy={saving}
+      onInput={(e) => { if (e.target === bad.current) setNo(null); }}
+      onInvalidCapture={(e) => openAround(e.target as Element)} // the browser's own check, on a field in a closed row
       onSubmit={(e) => {
         e.preventDefault();
         if (saving) return;
         const data = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
-        const form = e.currentTarget;
         start(async () => {
-          const r = await action(data);
-          setError(r?.error ?? "");
-          if (r?.error) form.scrollIntoView({ block: "start" });
+          let r = await action(data);
+          if (r?.confirm && window.confirm(r.confirm)) {
+            data.set("confirmed", "1");
+            r = await action(data);
+          }
+          setNo(r?.error ? r : null);
         });
       }}
     >
-      <Flash error={error} />
-      {children}
+      <Flash error={no?.error} />
+      <Refused value={no}>{children}</Refused>
     </form>
   );
+}
+
+/** Under a field of a KeepForm: what was wrong with it, when the save was refused because of it. */
+export function FieldError({ name }: { name: string }) {
+  const no = useContext(Refused);
+  return no?.field === name ? <span className="mt-1 block text-sm font-medium text-red-700">{no.error.replace(/([A-Za-z])'([A-Za-z])/g, "$1’$2")}</span> : null;
 }
