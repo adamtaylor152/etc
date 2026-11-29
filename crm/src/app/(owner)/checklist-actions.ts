@@ -6,7 +6,8 @@ import { requireOwner } from "@/server/auth";
 import { change } from "@/server/changes";
 import { logActivity } from "@/server/records";
 import { db } from "@/server/db";
-import { saveAnswers, saveTemplate, type Answers } from "@/server/ops/checklists";
+import { saveAnswers, saveTemplate } from "@/server/ops/checklists";
+import { formAnswers } from "@/server/ops/stop-forms";
 import { TransitionError } from "@/server/status/visit";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
@@ -37,15 +38,11 @@ export async function jobChecklistSet(f: FormData) {
   revalidatePath(`/jobs/${jobId}`);
 }
 
-/** Field view saves the whole checklist form (inputs named a_<itemId>). */
+/** Field view saves the checklist form's changed answers (inputs named a_<itemId>). */
 export async function checklistAnswer(f: FormData) {
   const user = await requireOwner();
   const visitId = str(f, "visitId");
-  const answers: Answers = {};
-  for (const id of f.getAll("itemId").map(String)) {
-    const type = str(f, `t_${id}`), v = f.get(`a_${id}`);
-    answers[id] = type === "CHECKBOX" ? v === "on" : type === "NUMBER" ? (v === "" || v === null ? null : Number(v)) : v === null ? null : String(v);
-  }
+  const answers = formAnswers(f);
   try { await saveAnswers(user, visitId, answers); } catch (e) {
     if (e instanceof TransitionError) redirect(`/visits/${visitId}?error=${encodeURIComponent(e.message)}`);
     throw e;

@@ -66,9 +66,9 @@ describe("H1: one snow stop at a driveway in a storm", () => {
     await transitionVisit(s.owner, stops[0].id, "COMPLETED");
     const billed = await db.visitCharge.findMany({ where: { businessId: s.bid } });
     expect(billed.map((c) => [c.name, c.totalCents])).toEqual([["Snow shovelling (one-time)", 3500]]);
-    // That stop done, the plan is what the next round goes to.
+    // That stop done, the driveway is cleared for this round: a new depth adds no plan stop and no second charge (review 28).
     await setStormDepth(s.owner, ev.id, 14);
-    expect((await open(s.bid, ev.id)).map((v) => v.job.kind)).toEqual(["SNOW_PLAN"]);
+    expect(await open(s.bid, ev.id)).toEqual([]);
   });
 
   it("a one-time shovel booked mid-storm where the plan's stop is still to do adds no second stop", async () => {
@@ -144,18 +144,20 @@ describe("M2: a Done tapped before the plan was paused or ended", () => {
     expect((await db.job.findUniqueOrThrow({ where: { id: job.id } })).planPausedAt).not.toBeNull(); // still paused
   });
 
-  it("ended since: refused as before, and the owner is told", async () => {
+  it("ended since: the work was done, so it is saved and billed, and the owner is told once (review 28)", async () => {
     const s = await setup(), visit = await s.storm(), job = await s.plan();
     const v = await visit(job);
     await setJobClosed(s.owner, job.id, true);
     me.current = s.crew;
     const r = await send({ visitId: v.id, to: "COMPLETED", iceMeltApplied: false, agoMs: 20 * MIN });
-    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ ok: true, state: "COMPLETED" });
+    expect(await charges(v.id)).toEqual([["Snow clearing (per push)", 3000]]);
     const notes = await db.emailMessage.findMany({ where: { businessId: s.bid, template: "owner.notice" } });
     expect(notes).toHaveLength(1);
-    expect(JSON.stringify(notes[0].props)).toMatch(/done before/);
+    expect(JSON.stringify(notes[0].props)).toMatch(/done before its job was closed/);
     await send({ visitId: v.id, to: "COMPLETED", iceMeltApplied: false, agoMs: 21 * MIN }); // the phone tries again: one notice
     expect(await db.emailMessage.count({ where: { businessId: s.bid, template: "owner.notice" } })).toBe(1);
+    expect((await db.job.findUniqueOrThrow({ where: { id: job.id } })).closedAt).not.toBeNull();
   });
 });
 

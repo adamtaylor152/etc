@@ -94,24 +94,29 @@ export async function POST(req: Request) {
   let undo: { state: "SKIPPED"; skipReason: "BELOW_TRIGGER"; skippedAt: Date } | { state: "CANCELLED" } | null = null;
   if (a.data.agoMs != null && (await db.activityEvent.count({ where: { entityType: "Visit", entityId: v.id, type: "visit.scheduled", at: { gt: tapped } } }))) return Response.json({ error: "the office reopened it after that" }, { status: 409 });
   // Done at a stop taken off since: never thrown away without a word. One skipped only because a depth was lowered was
-  // cleared all the same, so it is done; so is one taken off because its plan was paused after the tap (the plan stays
-  // paused). One whose job was closed after the tap stays refused (a closed job takes no work), and the owner is told.
+  // cleared all the same, so it is done. So is one taken off because its plan was paused or its job closed after the tap:
+  // the work was done before that, so it is saved and billed (the plan stays paused, the job closed, and the owner is told
+  // of a closed one). One whose storm, or the visit itself, was cancelled after the tap stays refused, and the owner is told.
+  let closedSince = false;
+  const notice = async (key: string, title: string, body: string) => {
+    const at = await db.property.findUniqueOrThrow({ where: { id: v.propertyId }, select: { formatted: true } });
+    for (const owner of env.ownerEmails) await enqueue(db, { businessId: user.businessId, template: "owner.notice", to: owner, priority: 2, dedupeKey: `visit:${v.id}:${key}:${owner}`, props: { title: `${at.formatted.split(",")[0]} ${title}`, body, path: `/visits/${v.id}` } });
+    kickOutbox();
+  };
   if (to === "COMPLETED" && (v.state === "SKIPPED" || v.state === "CANCELLED")) {
     const byDepth = v.state === "SKIPPED" && v.skipReason === "BELOW_TRIGGER" && !(await skippedByPerson(db, [v.id])).size;
     const since = new Date(Math.max(tapped.getTime(), Date.now() - 86_400_000)); // as a Done's own time: a day back at most
-    const off = v.state !== "CANCELLED" ? null : (await db.activityEvent.findMany({ where: { entityType: "Job", entityId: v.jobId, type: { in: ["plan.paused", "job.closed"] }, at: { gt: since } }, orderBy: { at: "desc" }, select: { type: true, data: true } }))
-      .find((e) => (e.data as { cancelled?: string[] } | null)?.cancelled?.includes(v.id));
-    if (!byDepth && off?.type !== "plan.paused") {
-      if (off) {
-        const at = await db.property.findUniqueOrThrow({ where: { id: v.propertyId }, select: { formatted: true } });
-        for (const owner of env.ownerEmails) await enqueue(db, {
-          businessId: user.businessId, template: "owner.notice", to: owner, priority: 2, dedupeKey: `visit:${v.id}:done-before-close:${owner}`,
-          props: { title: `${at.formatted.split(",")[0]} was done before its job was closed`, body: "The crew’s phone had no signal, so its Done reached us after the job was closed, and it wasn’t saved. Nothing was billed for it. If the work should be billed, reopen the job and mark the visit done.", path: `/visits/${v.id}` },
-        });
-        kickOutbox();
-      }
+    // What cancelled it since the tap: its plan paused or its job closed (each keeps which stops it took off), its storm, or the visit by hand.
+    const off = v.state !== "CANCELLED" ? null : (await db.activityEvent.findMany({
+      where: { at: { gt: since }, OR: [{ entityType: "Job", entityId: v.jobId, type: { in: ["plan.paused", "job.closed"] } }, { entityType: "Visit", entityId: v.id, type: "visit.cancelled" }, ...(v.snowEventId ? [{ entityType: "SnowEvent", entityId: v.snowEventId, type: "storm.cancelled" }] : [])] },
+      orderBy: { at: "desc" }, select: { type: true, entityType: true, data: true },
+    })).find((e) => e.entityType !== "Job" || (e.data as { cancelled?: string[] } | null)?.cancelled?.includes(v.id));
+    const byPlan = off?.entityType === "Job";
+    if (!byDepth && !byPlan) {
+      if (off) await notice("done-before-cancel", "was done before it was cancelled", `The crew’s phone had no signal, so its Done reached us after the ${off.type === "storm.cancelled" ? "storm" : "visit"} was cancelled, and it wasn’t saved. Nothing was billed for it. If the work should be billed, reopen the visit and mark it done.`);
       return Response.json({ error: v.state === "SKIPPED" ? "it was skipped" : "it was cancelled" }, { status: 409 });
     }
+    closedSince = byPlan && !!(await db.job.findUniqueOrThrow({ where: { id: v.jobId }, select: { closedAt: true } })).closedAt;
     await db.visit.updateMany({ where: { id: v.id, state: v.state }, data: { state: "SCHEDULED", skippedAt: null, skipReason: null } });
     undo = byDepth ? { state: "SKIPPED", skipReason: "BELOW_TRIGGER", skippedAt: v.skippedAt ?? new Date() } : { state: "CANCELLED" };
     v.state = "SCHEDULED";
@@ -138,5 +143,6 @@ export async function POST(req: Request) {
     }
     throw e;
   }
+  if (closedSince) await notice("done-before-close", "was done before its job was closed", "The crew’s phone had no signal, so its Done reached us after the job was closed. The work was done, so the visit is saved as done and billed as usual. The job stays closed.");
   return Response.json({ ok: true, state: to });
 }
