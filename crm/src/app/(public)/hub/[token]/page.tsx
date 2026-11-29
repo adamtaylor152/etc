@@ -72,7 +72,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
   const invoiceLinks = await Promise.all(invoices.map((i) => link("INVOICE", { invoiceId: i.id })));
   const reportLinks = await Promise.all(past.map((v) => link("VISIT_REPORT", { visitId: v.id })));
   const renewTo = await renewalSeason(c.businessId);
-  const lastPlan = await db.job.findFirst({ where: { clientId: c.id, kind: "SNOW_PLAN" }, orderBy: { createdAt: "desc" } }); // the one renewPlan copies
+  const lastPlan = await db.job.findFirst({ where: { clientId: c.id, kind: "SNOW_PLAN", property: { archivedAt: null } }, orderBy: { createdAt: "desc" } }); // the one renewPlan copies
   const canRenew = !!renewTo && !!lastPlan && !plans.some((p) => p.seasonId === renewTo.id);
   const owing = invoices.filter((i) => i.status === "AWAITING_PAYMENT").reduce((a, i) => a + i.totalCents - i.amountPaidCents, 0);
   const hidden = <input type="hidden" name="t" value={token} />;

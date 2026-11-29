@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
 import { updatePlan } from "@/server/ops/jobs";
-import { runStops, visitScope } from "@/server/runner";
+import { dayProgress, runStops, visitScope } from "@/server/runner";
 
 const me = { current: null as unknown };
 vi.mock("@/server/auth", () => ({ currentUser: async () => me.current }));
@@ -66,6 +66,15 @@ describe("crew add-ons", () => {
     expect((await done(again.id, 60_000)).status).toBe(409);
     expect(await state(again.id)).toBe("SCHEDULED");
     expect((await done(again.id, 0)).status).toBe(200);
+  });
+  it("says who had already finished a stop, and whose work it counts as", async () => {
+    const v = await visit();
+    await transitionVisit(owner, v.id, "COMPLETED");
+    me.current = crew;
+    const { POST } = await import("@/app/api/run/route");
+    const r = await (await POST(new Request("http://x/api/run", { method: "POST", body: JSON.stringify({ visitId: v.id, to: "EN_ROUTE" }) }))).json();
+    expect(r).toMatchObject({ ok: true, noop: true, state: "COMPLETED", by: expect.any(String) });
+    expect((await dayProgress(bid, todayLocal())).find((p) => p.id === owner.id)).toBeTruthy();
   });
   it("a stop given only to someone who has left is open to the crew and the owner", async () => {
     const v = await visit({ assignees: { create: { userId: left.id } } });

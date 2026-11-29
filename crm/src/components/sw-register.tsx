@@ -1,6 +1,6 @@
 "use client";
 import { Bell, BellOff } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /**
  * Registers the offline service worker (production only, so dev reloads stay simple). The build id in the URL makes
@@ -22,6 +22,39 @@ export function ForgetRoutes() {
     for (const k of Object.keys(localStorage)) if (/^etc-run-\d/.test(k)) localStorage.removeItem(k);
   }, []);
   return null;
+}
+
+/** Inside the crew's sign-out form: updates not sent yet wait on this phone for the same person, so say so first. */
+export function WarnUnsent() {
+  const at = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const form = at.current?.closest("form");
+    const ask = (e: Event) => {
+      const n = (JSON.parse(localStorage.getItem("etc-run-queue") || "[]") as unknown[]).length;
+      if (n && !window.confirm(`${n} update${n === 1 ? " hasn’t" : "s haven’t"} been sent yet. ${n === 1 ? "It stays" : "They stay"} on this phone until you sign in on it again. Sign out anyway?`)) e.preventDefault();
+    };
+    form?.addEventListener("submit", ask, true);
+    return () => form?.removeEventListener("submit", ask, true);
+  }, []);
+  return <span ref={at} hidden />;
+}
+
+/** Inside a form whose answers are only kept once saved: leaving by a link with some unsaved asks first. */
+export function WarnUnsaved({ message }: { message: string }) {
+  const at = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const form = at.current?.closest("form");
+    let dirty = false;
+    const change = () => { dirty = true; }, saved = () => { dirty = false; };
+    const leave = (e: MouseEvent) => {
+      const a = (e.target as Element).closest("a[href]");
+      if (dirty && a && !a.getAttribute("href")!.startsWith("#") && (a as HTMLAnchorElement).target !== "_blank" && !window.confirm(message)) { e.preventDefault(); e.stopPropagation(); }
+    };
+    form?.addEventListener("input", change); form?.addEventListener("submit", saved);
+    document.addEventListener("click", leave, true);
+    return () => { form?.removeEventListener("input", change); form?.removeEventListener("submit", saved); document.removeEventListener("click", leave, true); };
+  }, [message]);
+  return <span ref={at} hidden />;
 }
 
 type PushState = "off" | "on" | "blocked" | "busy" | "failed";

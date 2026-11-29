@@ -2,10 +2,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireOwner } from "@/server/auth";
-import { toDbDate } from "@/server/dates";
 import { setVisitAssignees } from "@/server/ops/visits";
 import { autoOrderRoute, reorderStops } from "@/server/ops/routes";
-import { routeEtas, routeVisits } from "@/server/routing";
+import { onDay, routeEtas, routeVisits } from "@/server/routing";
 import { splitRoute } from "@/server/runner";
 import { safePath } from "@/server/safe-path";
 
@@ -34,7 +33,7 @@ export async function routeSplit(f: FormData) {
   const storm = String(f.get("storm") ?? ""), date = String(f.get("date") ?? "");
   if (!people.length) redirect(`${back(f)}${back(f).includes("?") ? "&" : "?"}error=${encodeURIComponent("Tick at least one person first.")}`);
   if (storm || /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    const { visits } = await routeVisits(user.businessId, { ...(storm ? { snowEventId: storm } : { scheduledDate: toDbDate(date) }), state: { in: ["SCHEDULED", "EN_ROUTE"] } });
+    const { visits } = await routeVisits(user.businessId, { ...(storm ? { snowEventId: storm } : onDay(date)), state: { in: ["SCHEDULED", "EN_ROUTE"] } });
     const times = await routeEtas(user.businessId, visits, new Date(), { oneRoute: true });
     const plan = splitRoute(visits.map((v) => ({ id: v.id, community: v.property.communityCode, weight: (times.stops.get(v.id)?.driveMin ?? 0) + (times.stops.get(v.id)?.serviceMin ?? times.serviceMin) })), people);
     for (const [visitId, uid] of plan) await setVisitAssignees(user, visitId, [uid]);

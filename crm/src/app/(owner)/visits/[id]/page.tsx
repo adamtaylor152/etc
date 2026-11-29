@@ -68,6 +68,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
   const cars = carsPlanned(v.job, { ...v, overrides: parseOverrides(v.lineOverrides) }, v.extras);
   const invoice = await db.invoice.findFirst({ where: { businessId: bid, status: { not: "VOID" }, lineItems: { some: { visitId: v.id } } } });
   const doneEmail = v.state === "COMPLETED" && (await db.emailMessage.count({ where: { businessId: bid, template: "visit.done", entityId: v.id, status: "QUEUED" } })) > 0; // not gone yet
+  const doneBy = v.completedById && v.state === "COMPLETED" ? await db.user.findFirst({ where: { id: v.completedById, businessId: bid } }) : null;
   const owing = invoice ? invoice.totalCents - invoice.amountPaidCents : 0;
   const tel = v.job.client.phone ? `tel:${v.job.client.phone.replace(/[^\d+]/g, "")}` : null;
 
@@ -244,6 +245,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
             {v.state === "CANCELLED" && <p className="text-sm text-ink-soft">This visit is off the schedule.</p>}
             <Dl rows={[
               ["When", prettyDateTime(v.completedAt ?? v.skippedAt)],
+              ["By", doneBy && personName(doneBy)],
               ["Depth", v.depthCm != null ? `${v.depthCm} cm` : null],
               ["Ice melt", v.state === "COMPLETED" && v.iceMeltApplied ? `Yes${v.iceMeltBags != null ? ` · ${Number(v.iceMeltBags)} bag${Number(v.iceMeltBags) === 1 ? "" : "s"}` : ""}` : null],
               ["Cars cleaned off", v.state === "COMPLETED" && cars ? `${Math.min(cars, v.carsCleared ?? cars)} of ${cars}` : null],

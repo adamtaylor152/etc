@@ -95,6 +95,32 @@ test("with no signal a Done is kept over a reload; one for a stop given to someo
   await crew.close();
 });
 
+test("a double tap on Done finishes one stop; what someone else left unsent on a shared phone isn't sent", async ({ browser }) => {
+  const owner = await browser.newContext({ storageState: STATE.owner });
+  const op = await owner.newPage();
+  const client = await newClient(op, "Tap");
+  for (const start of ["03:00", "03:30"]) await newJob(op, client.id, { title: unique("Tap"), start, end: "04:00", crew: true });
+  const visit = (await op.locator("a[href^='/visits/']").first().getAttribute("href"))!.split("/").pop()!.split("?")[0];
+  await owner.close();
+  const crew = await browser.newContext({ storageState: STATE.crew });
+  const page = await crew.newPage();
+  await page.addInitScript((id) => localStorage.setItem("etc-run-queue", JSON.stringify([{ id: "x", visitId: id, to: "SKIPPED", skipReason: "OTHER", by: "someone-else" }])), visit);
+  await page.goto("/run");
+  const stop = page.getByRole("region", { name: "Current stop" });
+  const left = Number((await page.getByText(/^\d+ stops? left/).textContent())!.match(/\d+/)![0]);
+  const box = (await stop.getByRole("button", { name: "Done" }).boundingBox())!;
+  await page.mouse.click(box.x + 60, box.y + 30);
+  await page.waitForTimeout(200);
+  const again = await stop.getByRole("button", { name: "Done" }).boundingBox();
+  if (again) await page.mouse.click(again.x + 60, again.y + 30);
+  await expect(page.getByText(new RegExp(`^${left - 1} stops? left`))).toBeVisible();
+  await page.waitForTimeout(1200);
+  await expect(page.getByText(new RegExp(`^${left - 1} stops? left`))).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("etc-run-queue"))).toContain("someone-else");
+  expect((await sql<{ state: string }>(`SELECT state FROM "Visit" WHERE id = $1`, [visit]))[0].state).not.toBe("SKIPPED");
+  await crew.close();
+});
+
 test("crew see their route, are kept out of owner pages, and see no money", async ({ browser }) => {
   const title = unique("Walk");
   const owner = await browser.newContext({ storageState: STATE.owner });

@@ -1,9 +1,10 @@
 // Storms past 24 hours, against a real database: each plan's next visit is added once, priced by its own new snow.
 import { expect, it, vi } from "vitest";
-import { todayLocal, toDbDate } from "@/server/dates";
+import { addDays, todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
 import { addPush, addStormDays, pushSize, setStormDepth } from "@/server/ops/storms";
-import { updatePlan } from "@/server/ops/jobs";
+import { setJobClosed, updatePlan } from "@/server/ops/jobs";
+import { runStops } from "@/server/runner";
 import { deleteVisit, transitionVisit } from "@/server/ops/visits";
 
 vi.mock("@/server/forecast", async (orig) => ({ ...(await orig<typeof import("@/server/forecast")>()), forecast: async () => [] }));
@@ -186,6 +187,52 @@ it("a depth lowered by mistake and put back brings the stop back, once; one a pe
   await addPush(s.user, s.ev.id, { push: 2, visits: await pushSize(await s.storm()) });
   await setStormDepth(s.user, s.ev.id, 10);
   expect(await open(j.id)).toEqual([2]);
+});
+
+it("after midnight, what a storm still going left to do is on today's route; a finished storm's isn't", async () => {
+  const s = await setup();
+  const yesterday = toDbDate(addDays(todayLocal(), -1));
+  const j = await s.plan({}, { state: "SCHEDULED", completedAt: null, scheduledDate: yesterday }), done = await s.plan({}, { scheduledDate: yesterday });
+  const mine = async () => (await runStops(s.user.businessId, todayLocal(), s.user.id)).map((x) => x.visitId);
+  const id = async (job: string) => (await db.visit.findFirstOrThrow({ where: { jobId: job } })).id;
+  expect(await mine()).toEqual([await id(j.id)]);
+  expect(await mine()).not.toContain(await id(done.id));
+  await db.snowEvent.update({ where: { id: s.ev.id }, data: { status: "COMPLETED" } });
+  expect(await mine()).toEqual([]);
+});
+
+it("a stop a person skipped and the office reopened comes back after a depth takes it off", async () => {
+  const s = await setup();
+  await db.snowEvent.update({ where: { id: s.ev.id }, data: { measuredCm: 10 } });
+  const j = await s.plan({ triggerCm: 8 }, { state: "SCHEDULED", completedAt: null });
+  const v = await db.visit.findFirstOrThrow({ where: { jobId: j.id } });
+  await transitionVisit(s.user, v.id, "SKIPPED", { skipReason: "BELOW_TRIGGER" });
+  await transitionVisit(s.user, v.id, "SCHEDULED");
+  await setStormDepth(s.user, s.ev.id, 4);
+  await setStormDepth(s.user, s.ev.id, 10);
+  expect((await db.visit.findUniqueOrThrow({ where: { id: v.id } })).state).toBe("SCHEDULED");
+});
+
+it("Done and Skip at once: one of them, and a skipped stop charges nothing", async () => {
+  const s = await setup();
+  for (let i = 0; i < 6; i++) {
+    const j = await s.plan({}, { state: "SCHEDULED", completedAt: null });
+    const v = await db.visit.findFirstOrThrow({ where: { jobId: j.id } });
+    const r = await Promise.allSettled([transitionVisit(s.user, v.id, "COMPLETED"), transitionVisit(s.user, v.id, "SKIPPED", { skipReason: "NO_ACCESS" })]);
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    const after = await db.visit.findUniqueOrThrow({ where: { id: v.id }, include: { charges: true } });
+    expect(after.charges.length > 0).toBe(after.state === "COMPLETED");
+  }
+});
+
+it("reopening a plan doesn't bring back a finished storm's return visit", async () => {
+  const s = await setup();
+  const j = await s.plan();
+  const ret = await db.visit.create({ data: { businessId: s.user.businessId, jobId: j.id, propertyId: j.propertyId, snowEventId: s.ev.id, pushNumber: 9, isReturn: true, returnPriceCents: 1500, scheduledDate: toDbDate(todayLocal()) } });
+  await setJobClosed(s.user, j.id, true);
+  await db.snowEvent.update({ where: { id: s.ev.id }, data: { status: "COMPLETED" } });
+  await setJobClosed(s.user, j.id, false);
+  expect((await db.visit.findUniqueOrThrow({ where: { id: ret.id } })).state).toBe("CANCELLED");
 });
 
 it("deeper snow puts a plan that now qualifies on the round that's on, not on the earlier ones too", async () => {

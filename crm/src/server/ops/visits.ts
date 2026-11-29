@@ -18,6 +18,14 @@ import { assertTransition, OPEN_VISIT, skipNotice, TransitionError } from "../st
 import { alertAssigned, withAssignAlert, type Assigned } from "./assign-alerts";
 import { returnVisitPrice } from "../snow/tiers";
 
+/** Of these visits, the ones a person skipped (and nobody has put back since), not a storm's depth. */
+export async function skippedByPerson(tx: Pick<typeof db, "activityEvent">, ids: string[]) {
+  const out = new Set<string>();
+  if (ids.length) for (const e of await tx.activityEvent.findMany({ where: { entityType: "Visit", entityId: { in: ids }, type: { in: ["visit.skipped", "visit.scheduled"] } }, orderBy: { at: "asc" }, select: { entityId: true, type: true } })) {
+    if (e.type === "visit.skipped") out.add(e.entityId); else out.delete(e.entityId);
+  }
+  return out;
+}
 type Actor = { id: string; businessId: string };
 const DAY = 86_400_000;
 export type TransitionExtra = {
@@ -34,6 +42,7 @@ export async function transitionVisit(user: Actor, visitId: string, to: VisitSta
 
 function transitionTx(user: Actor, visitId: string, to: VisitState, extra: TransitionExtra) {
   return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Visit" WHERE id = ${visitId} FOR UPDATE`; // two people at once (Done and Skip): the second sees the first
     const v = await tx.visit.findFirstOrThrow({
       where: { id: visitId, businessId: user.businessId },
       include: { job: { include: { lineItems: true } }, charges: true, snowEvent: { select: { measuredCm: true } } },

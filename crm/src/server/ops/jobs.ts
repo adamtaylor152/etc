@@ -206,12 +206,12 @@ export async function setJobClosed(user: Actor, jobId: string, closed: boolean, 
         where: {
           jobId, state: "CANCELLED", ...(kept ? { id: { in: kept } } : { recurrenceDate: { not: null }, id: { notIn: byHand } }),
           // Not a day gone by (a one-off keeps its day: it's late, not over), nor a round of a storm that has finished since.
-          AND: [{ OR: [{ recurrenceDate: null }, { scheduledDate: null }, { scheduledDate: { gte: from } }] }, { OR: [{ source: { not: "SNOW_EVENT" } }, { snowEventId: null }, { snowEvent: { status: "ACTIVE" } }] }],
+          AND: [{ OR: [{ recurrenceDate: null }, { scheduledDate: null }, { scheduledDate: { gte: from } }] }, { OR: [{ source: { not: "SNOW_EVENT" }, isReturn: false }, { snowEventId: null }, { snowEvent: { status: "ACTIVE" } }] }],
         },
         data: { state: "SCHEDULED", enRouteAt: null },
       });
       // A one-time shovel that was with a storm now over waits for the next one.
-      await tx.visit.updateMany({ where: { jobId, state: "SCHEDULED", source: { not: "SNOW_EVENT" }, snowEvent: { status: { not: "ACTIVE" } } }, data: { snowEventId: null } });
+      await tx.visit.updateMany({ where: { jobId, state: "SCHEDULED", source: { not: "SNOW_EVENT" }, isReturn: false, snowEvent: { status: { not: "ACTIVE" } } }, data: { snowEventId: null } });
     }
     await logActivity(tx, { businessId: user.businessId, type: closed ? "job.closed" : "job.reopened", entityType: "Job", entityId: jobId, actorType: "USER", actorUserId: user.id, clientId: job.clientId, jobId, data });
   });
@@ -385,9 +385,10 @@ export async function updateRecurrence(user: Actor, jobId: string, repeat: Repea
     await logActivity(tx, { businessId: user.businessId, type: "job.schedule_changed", entityType: "Job", entityId: jobId, actorType: "USER", actorUserId: user.id, clientId: job.clientId, jobId });
   });
   await generateRecurringVisits(user.businessId, jobId);
-  // Every coming visit had been deleted one by one, and a schedule was set again: they're wanted back.
+  // A new rule with nothing to come but days taken off under the old one: those days are in it again. (Same rule, new time
+  // or people: what was taken off stays off.)
   const coming = { jobId, recurrenceDate: { not: null }, scheduledDate: { gte: toDbDate(todayLocal()) } };
-  if (repeat && !(await db.visit.count({ where: { ...coming, state: { in: OPEN_VISIT } } }))) {
+  if (repeat && toRRule(repeat) !== job.rrule && !job.pausedFrom && !(await db.visit.count({ where: { ...coming, state: { in: OPEN_VISIT } } }))) {
     await db.visit.deleteMany({ where: { ...coming, state: "CANCELLED", charges: { none: {} }, attachments: { none: {} }, extras: { none: {} } } });
     await generateRecurringVisits(user.businessId, jobId);
   }
