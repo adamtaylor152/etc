@@ -12,5 +12,5 @@ export function LiveThread({ count, children }: { count: number; children: React
     return () => clearInterval(t);
   }, [router]);
   useEffect(() => { box.current?.scrollTo({ top: box.current.scrollHeight }); }, [count]);
-  return <div ref={box} className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5">{children}</div>;
+  return <div ref={box} className="relative min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5">{children}</div>;
 }

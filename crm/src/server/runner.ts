@@ -61,7 +61,7 @@ export async function runStops(businessId: string, date: string, userId: string 
   return visits.map((v, i): RunStop => ({
     visitId: v.id, client: clientName(v.job.client), phone: v.job.client.phone, address: v.property.formatted.replace(/, Calgary.*$/, ""),
     lat: v.property.lat, lng: v.property.lng, access: [v.property.accessNotes, ...crew[i]].filter(Boolean).join(" · ") || null, gate: v.property.gateCode, pets: v.property.petNotes, hazards: v.property.hazards,
-    job: v.isRedo ? "Redo" : v.isReturn ? "Return visit" : v.job.kind === "SNOW_PLAN" ? "Snow" : v.job.title, snow: v.job.kind === "SNOW_PLAN" || !!v.snowEventId, iceMelt: v.iceMeltApplied ?? melt(v),
+    job: v.isRedo ? "Redo" : v.isReturn ? "Return visit" : v.job.kind === "SNOW_PLAN" ? "Snow" : v.job.title, snow: v.job.kind === "SNOW_PLAN" || !!v.snowEventId, iceMelt: melt(v), // what was ordered now, whatever was copied onto the visit when the storm started
     state: v.state, time: v.startAt && !v.anytime ? v.startAt.toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" }) : null,
     people: who.filter((a) => a.visitId === v.id).map((a) => a.user.name || a.user.email.split("@")[0]), communityName: v.property.community?.name ?? null,
     sizeNote: sizeNote(v.job.kind === "SNOW_PLAN" || !!v.snowEventId, v.property),

@@ -207,10 +207,10 @@ export async function invoiceFixedJob(user: Actor, jobId: string, outer?: Tx) {
   return outer ? run(outer) : db.$transaction(run);
 }
 
-/** Fixed-price jobs with every visit over and no invoice yet. */
+/** Fixed-price jobs with every visit over, some work done, and no invoice yet. */
 export const fixedToInvoice = (businessId: string) => ({
   businessId, billingType: "FIXED_PRICE", kind: { not: "RECURRING" }, closedAt: null, invoices: { none: { status: { not: "VOID" } } },
-  visits: { some: {}, every: { state: { in: ["COMPLETED", "SKIPPED", "CANCELLED"] } } },
+  visits: { some: { state: "COMPLETED", isRedo: false }, every: { state: { in: ["COMPLETED", "SKIPPED", "CANCELLED"] } } },
 }) satisfies Prisma.JobWhereInput;
 
 /** Billing run: one draft per client for everything unbilled (snow-plan charges grouped per storm), and one per finished fixed-price job. */
@@ -226,8 +226,7 @@ export async function billingRun(user: Actor) {
   }
   let made = 0;
   for (const k of keys.values()) { await invoiceUnbilled(user, k); made++; }
-  // Only where something was done: a job whose visits were all skipped or cancelled stays on the list, to be decided by hand.
-  for (const j of await db.job.findMany({ where: { AND: [fixedToInvoice(user.businessId), { visits: { some: { state: "COMPLETED" } } }] }, select: { id: true } })) {
+  for (const j of await db.job.findMany({ where: fixedToInvoice(user.businessId), select: { id: true } })) {
     try { await invoiceFixedJob(user, j.id); made++; } catch (e) { if (!(e instanceof TransitionError)) throw e; } // no lines, or invoiced a moment ago
   }
   await invoiceSeasonalInstalments({ businessId: user.businessId }); // sent, not drafts: not part of the count

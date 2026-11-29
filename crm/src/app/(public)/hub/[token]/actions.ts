@@ -1,5 +1,6 @@
 "use server";
 import { MAX_CARS } from "@/server/billing/charges";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { HubOrderResult } from "@/components/booking-form";
@@ -10,7 +11,7 @@ import { prettyDate, todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
 import { enqueue, kickOutbox } from "@/server/email/outbox";
 import { env } from "@/server/env";
-import { limited } from "@/server/http";
+import { clientIp, limited } from "@/server/http";
 import { money } from "@/server/money";
 import { clientName } from "@/server/queries";
 import { logActivity, nextNumber } from "@/server/records";
@@ -79,7 +80,8 @@ export async function hubOrder(token: string, raw: unknown): Promise<HubOrderRes
     if (e instanceof BookingError) return { ok: false, error: e.message.charAt(0).toUpperCase() + e.message.slice(1) + "." };
     throw e;
   }
-  const res = await placeBooking(booking, d.slot, { businessId: client.businessId, source: "CLIENT_HUB", clientId: client.id, propertyId: property?.id, raw: d });
+  const head = await headers();
+  const res = await placeBooking(booking, d.slot, { businessId: client.businessId, source: "CLIENT_HUB", clientId: client.id, propertyId: property?.id, raw: d, ip: clientIp(head) ?? undefined, userAgent: head.get("user-agent") ?? undefined }); // kept with the terms they accepted
   if (!res) return { ok: false, error: "Sorry, that time just filled up. Please pick another.", slotTaken: true };
   // What happens next: shovelling at a fixed price is booked (it has a job); anything else gets a look and a price first.
   const next = [

@@ -152,6 +152,8 @@ export async function updatePlan(by: Actor | { businessId: string; clientId: str
   const walkChanged = extraWalk != null && extraWalk !== currentCharge(job.lineItems).walk > 0;
   await db.$transaction(async (tx) => {
     await tx.job.update({ where: { id: job.id }, data: { ...rest, ...cols } });
+    // Visits already on a storm's route carry the plan's answer: the ones still to do follow the change.
+    if (rest.iceMelt != null && rest.iceMelt !== job.iceMelt) await tx.visit.updateMany({ where: { jobId: job.id, state: "SCHEDULED", isReturn: false, isRedo: false }, data: { iceMeltApplied: rest.iceMelt || null } });
     // The plan's "per push" line is what the job page, the hub and the agreement show: it follows the new price.
     if (rest.pricePerPushCents != null && rest.pricePerPushCents !== job.pricePerPushCents) {
       await tx.jobLineItem.updateMany({ where: { jobId: job.id, name: { startsWith: "Snow shovelling" } }, data: { quantity: 1, unitPriceCents: rest.pricePerPushCents, totalCents: rest.pricePerPushCents } });

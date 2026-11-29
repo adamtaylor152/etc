@@ -82,10 +82,10 @@ export default async function Timesheets({ searchParams }: PageProps<"/timesheet
               <tr className="text-xs font-medium text-ink-soft">
                 <th scope="col" className="sticky left-0 z-10 border-b border-line bg-white px-4 py-2.5 text-left font-medium">Person</th>
                 {days.map((d) => <th key={d} scope="col" className={`whitespace-nowrap border-b border-line px-1.5 py-2.5 text-right font-medium ${d === today ? "bg-tint font-semibold text-navy" : ""}`}>{utc(d, { weekday: "short", day: "numeric" })}{d === today && <span className="block text-[0.7rem] font-medium text-blue-deep">today</span>}</th>)}
-                <th scope="col" className="border-b border-l border-line px-3 py-2.5 text-right font-medium">Total</th>
-                <th scope="col" className="border-b border-line px-3 py-2.5 text-right font-medium">Approved</th>
-                <th scope="col" className="whitespace-nowrap border-b border-line px-3 py-2.5 text-right font-medium">Not yet</th>
-                <th scope="col" className="border-b border-line px-3 py-2.5 text-right font-medium">Tips</th>
+                <th scope="col" className="border-b border-l border-line px-2 py-2.5 text-right font-medium">Total</th>
+                <th scope="col" className="border-b border-line px-2 py-2.5 text-right font-medium">Approved</th>
+                <th scope="col" className="whitespace-nowrap border-b border-line px-2 py-2.5 text-right font-medium">Not yet</th>
+                <th scope="col" className="border-b border-line px-2 py-2.5 text-right font-medium">Tips</th>
                 <th scope="col" className="border-b border-line px-4 py-2.5"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -99,10 +99,10 @@ export default async function Timesheets({ searchParams }: PageProps<"/timesheet
                   <tr key={p.id}>
                     <th scope="row" className={`sticky left-0 z-10 min-w-36 bg-white py-3 pl-4 pr-2 text-left font-semibold ${cellB}`}><span className="mr-2 inline-block size-2.5 rounded-full align-baseline" style={{ background: p.color }} aria-hidden /><Link href={`/settings/team/${p.id}`} className="hover:text-blue-deep">{p.name}</Link></th>
                     {days.map((d) => { const m = mine.filter((e) => local(e.startedAt) === d).reduce((n, e) => n + mins(e), 0); return <td key={d} className={`whitespace-nowrap px-1.5 py-3 text-right tabular-nums ${cellB} ${d === today ? "bg-tint" : ""}`}>{m ? hm(m) : <span className="text-ink-faint" aria-label="none">–</span>}</td>; })}
-                    <td className={`whitespace-nowrap border-l border-line px-3 py-3 text-right font-semibold tabular-nums ${cellB}`}>{hm(ok + open)}</td>
-                    <td className={`whitespace-nowrap px-3 py-3 text-right tabular-nums ${cellB} ${ok ? "font-medium text-emerald-700" : "text-ink-faint"}`}>{ok ? hm(ok) : "–"}</td>
-                    <td className={`whitespace-nowrap px-3 py-3 text-right tabular-nums ${cellB} ${open ? "font-medium text-amber-800" : "text-ink-faint"}`}>{open ? hm(open) : "–"}</td>
-                    <td className={`whitespace-nowrap px-3 py-3 text-right tabular-nums ${cellB} ${tips.get(p.id) ? "font-medium" : "text-ink-faint"}`}>{tips.get(p.id) ? cad(tips.get(p.id)!) : "–"}</td>
+                    <td className={`whitespace-nowrap border-l border-line px-2 py-3 text-right font-semibold tabular-nums ${cellB}`}>{hm(ok + open)}</td>
+                    <td className={`whitespace-nowrap px-2 py-3 text-right tabular-nums ${cellB} ${ok ? "font-medium text-emerald-700" : "text-ink-faint"}`}>{ok ? hm(ok) : "–"}</td>
+                    <td className={`whitespace-nowrap px-2 py-3 text-right tabular-nums ${cellB} ${open ? "font-medium text-amber-800" : "text-ink-faint"}`}>{open ? hm(open) : "–"}</td>
+                    <td className={`whitespace-nowrap px-2 py-3 text-right tabular-nums ${cellB} ${tips.get(p.id) ? "font-medium" : "text-ink-faint"}`}>{tips.get(p.id) ? cad(tips.get(p.id)!) : "–"}</td>
                     <td className={`py-2 pl-2 pr-4 ${cellB}`}>
                       <span className="flex justify-end gap-1.5 whitespace-nowrap sm:min-w-46 sm:flex-wrap">
                         {mine.some((e) => e.endedAt && !e.approvedAt) && <form action={timeApprove}>{hid}<Button variant="secondary" className={small}><Check className="size-4 text-emerald-700" strokeWidth={2} aria-hidden />Approve week</Button></form>}

@@ -40,6 +40,7 @@ export async function calendarItems(businessId: string, from = addDays(todayLoca
   const clients = new Map((clientIds.length ? await db.client.findMany({ where: { id: { in: clientIds } } }) : []).map((c) => [c.id, clientName(c)]));
   const items: CalItem[] = [];
   const unscheduled: CalItem[] = [];
+  const goers = new Map<string, Person[]>(); // who is going to an assessment
   for (const v of visits) {
     const p = people(v.assignees, keep);
     const d = dateOnly(v.scheduledDate);
@@ -52,7 +53,10 @@ export async function calendarItems(businessId: string, from = addDays(todayLoca
     };
     (d ? items : unscheduled).push(it);
   }
+  const assessed = new Set(requests.map((r) => `Assessment: request #${r.number}`)); // also a task, for whoever's going: one block, not two
   for (const t of tasks) {
+    const ofRequest = assessed.has(t.title) && requests.find((r) => t.title === `Assessment: request #${r.number}` && t.startAt?.getTime() === r.assessmentAt?.getTime()); // moved on its own = still shown
+    if (ofRequest) { goers.set(ofRequest.id, people(t.assignees, keep)); continue; }
     const p = people(t.assignees, keep);
     const d = dateOnly(t.date);
     const it: CalItem = {
@@ -66,7 +70,7 @@ export async function calendarItems(businessId: string, from = addDays(todayLoca
   for (const r of requests) {
     items.push({
       id: r.id, kind: "assessment", title: `Assessment · ${clientName(r.client)}`, sub: r.property?.formatted.split(",")[0] ?? "", start: r.assessmentAt!.toISOString(),
-      allDay: false, color: KIND_COLOR.assessment, done: r.status === "CONVERTED", late: false, editable: false, href: `/requests/${r.id}`, people: [],
+      allDay: false, color: goers.get(r.id)?.[0]?.color ?? KIND_COLOR.assessment, done: r.status === "CONVERTED", late: false, editable: false, href: `/requests/${r.id}`, people: goers.get(r.id) ?? [],
     });
   }
   // Conflict warnings (double-booked, day off, time off, outside hours) for upcoming, not-done items.

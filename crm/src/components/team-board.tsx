@@ -37,7 +37,7 @@ export function TeamBoard({ lanes, dates, cards, today }: { lanes: Lane[]; dates
     // person's name from sticking under the top bar while a long lane scrolls past. The week grid still scrolls sideways.
     <div className="min-w-0 overflow-clip rounded-xl border border-line bg-white shadow-card">
       <div className={week ? "relative overflow-x-auto" : ""}>{/* relative: hidden text scrolls with its column, not the page */}
-        <div className="grid" role="table" aria-label="Team schedule" style={{ gridTemplateColumns: week ? `9.5rem repeat(${dates.length}, minmax(7.5rem, 1fr))` : "minmax(6.5rem, 9.5rem) minmax(13rem, 1fr)" }}>
+        <div className="grid" role="table" aria-label="Team schedule" style={{ gridTemplateColumns: week ? `9.5rem repeat(${dates.length}, minmax(7.25rem, 1fr))` : "minmax(6.5rem, 9.5rem) minmax(13rem, 1fr)" }}>
           <div role="row" className="contents">
             <div role="columnheader" className={`${head} sticky left-0 z-10 bg-tint`}>Person</div>
             {dates.map((d) => <div key={d} role="columnheader" className={`${head} border-l tabular-nums ${d === today ? "font-semibold text-blue-deep" : ""}`}>{day(d)}{d === today && <span className="sr-only"> (today)</span>}</div>)}

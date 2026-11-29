@@ -25,7 +25,6 @@ const back = (f: FormData) => { const p = str(f, "back"); return safePath(p, "/"
 const date = z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).transform((s) => s || null);
 const cm = z.coerce.number().int().min(0).max(300);
 const bags = z.coerce.number().min(0).max(999).transform((b) => Math.round(b * 100) / 100);
-const cars = z.coerce.number().int().min(0).max(MAX_CARS);
 
 async function run(f: FormData, fn: () => Promise<unknown>, said?: string) {
   try {
@@ -138,7 +137,7 @@ export async function planUpdate(f: FormData): Promise<Refusal | void> {
   const no = await refused(async () => updatePlan(user, str(f, "id"), { ...planTerms(f), extraWalk: f.get("extraWalk") === "on", oneVisitPerStorm: f.get("oneVisitPerStorm") === "on" }));
   if (no) return no;
   revalidatePath("/", "layout");
-  redirect(back(f));
+  redirect(`${back(f)}${back(f).includes("?") ? "&" : "?"}saved=1`);
 }
 
 export async function planPause(f: FormData) {

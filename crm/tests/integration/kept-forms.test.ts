@@ -106,7 +106,7 @@ describe("refused on its field, nothing saved", () => {
     expect(await went(planUpdate(form({ ...plan, price: "41", triggerCm: "2.5" })))).toMatchObject({ returned: { field: "triggerCm" } });
     expect(await went(planUpdate(form({ ...plan, price: "41", clearCars: "x" })))).toMatchObject({ returned: { field: "clearCars" } });
     expect((await db.job.findUniqueOrThrow({ where: { id: planId } })).pricePerPushCents).toBe(3000);
-    expect(await went(planUpdate(form({ ...plan, price: "41" })))).toBe(`REDIRECT /jobs/${planId}`);
+    expect(await went(planUpdate(form({ ...plan, price: "41" })))).toBe(`REDIRECT /jobs/${planId}?saved=1`);
 
     const invId = String(await went(invoiceCustom(form({ clientId, subject: "Tidy", ...line })))).split("/invoices/")[1];
     const edit = { id: invId, ...line, lineId: "", lineDate: "", paymentTerms: "NET_7" };

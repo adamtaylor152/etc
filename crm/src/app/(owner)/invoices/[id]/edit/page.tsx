@@ -1,4 +1,5 @@
 // Edit a draft invoice: lines, discount, payment terms, message. Sent invoices are locked (void and re-issue).
+import { KeepForm } from "@/components/keep-form";
 import { requireOwner } from "@/server/auth";
 import { notFound, redirect } from "next/navigation";
 import { Amount } from "@/components/billing/money";
@@ -56,5 +57,4 @@ export default async function EditInvoice({ params }: PageProps<"/invoices/[id]/
       </Card>
     </>
   );
-}import { KeepForm } from "@/components/keep-form";
-
+}

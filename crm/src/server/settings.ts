@@ -108,7 +108,7 @@ export const SETTING_LABELS: Record<ToggleKey, [string, string]> = {
   autoSendVisitInvoices: ["Invoice jobs on Done", "Per-visit jobs get their invoice right away, and one-off fixed-price jobs when their last visit is done; it goes out in the “all done” email."],
   onMyWayEmail: ["“On my way” email", "Emails the client when you tap On my way."],
   stormHeadsUp: ["Storm heads-up", "Emails every plan client “you’re on our route” when a storm starts."],
-  stormDays: ["Extra days in long storms", "When a storm goes past 24 hours, adds another visit each day for every-snowfall plans with their trigger depth of new snow since they were last cleared. Each one is billed as its own snowfall. A plan set to one visit per storm is left out. You get a notice."],
+  stormDays: ["Extra days in long storms", "When a storm goes past 24 hours, adds another visit each day for every-snowfall plans with their trigger depth of new snow since they were last cleared. Each one is billed as its own snowfall, except on plans billed once per storm or season. A plan set to one visit per storm is left out. You get a notice."],
   snowAlert: ["Snow alert to owners", "Emails you when the forecast meets a plan trigger in the next 36 hours."],
   allowPartialPayments: ["Partial payments", "New invoices let clients pay part of the balance online (you can change it per invoice)."],
   tipsEnabled: ["Tips", "Clients can add a tip (15%, 25% or 35%, rounded to the dollar, or their own amount) on the invoice page, from the emails and when tapping a card. Split between the crew assigned to the job; kept apart from the invoice and from GST."],

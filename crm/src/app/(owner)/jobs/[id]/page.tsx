@@ -1,3 +1,4 @@
+import { KeepForm } from "@/components/keep-form";
 import { requireOwner } from "@/server/auth";
 import { jobRequireSignature } from "../../signature-actions";
 import { jobChecklistSet } from "../../checklist-actions";
@@ -134,6 +135,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
         </>}
       />
       <Flash error={sp.error} />
+      {sp.saved && <Notice tone="good">Saved.</Notice>}
       {sp.made && <Notice tone="good">Job #{job.number} made from the quote.</Notice>}
       {sp.spent && <Notice tone="good">Expense added.</Notice>}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
@@ -391,5 +393,4 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
       </div>
     </>
   );
-}import { KeepForm } from "@/components/keep-form";
-
+}
