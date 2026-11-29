@@ -102,7 +102,7 @@ async function hourly() {
   await automation("campaignsSent", async () => { await markScheduledSent(); });
   await daily("dailyDigest", hour, 6, 9, dailyDigest);
   await automation("rateLimitSweep", () => sweepRateLimits());
-  if (hour === 4) await automation("softphoneSweep", () => sweepSoftphones()); // once a day: browser phones of people who left
+  await daily("softphoneSweep", hour, 4, 23, () => sweepSoftphones()); // once a day: browser phones of people who left
   if (hour === 4) await automation("linkTokenSweep", () => sweepExpiredTokens(db)); // once a day: links that expired
   await automation("opsAlerts", opsAlerts);
 }

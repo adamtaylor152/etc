@@ -8,10 +8,14 @@ import { telnyxForm, texml } from "../../texml";
 export async function POST(req: Request) {
   const form = await telnyxForm(req);
   if (form instanceof Response) return form;
-  const id = new URL(req.url).searchParams.get("call");
-  const live = id ? await db.liveCall.findUnique({ where: { id } }) : null;
+  // By the signed call id, not the URL: the signature doesn't cover the query.
+  const sids = [form.get("CallSid"), form.get("CallSidLegacy")].filter((x): x is string => !!x);
+  const live = sids.length ? await db.liveCall.findFirst({ where: { customerSid: { in: sids } } }) : null;
   // The browser was just moved to its room for a hold or transfer, which ends this Dial: the customer follows it in.
-  if (live?.moving && !live.customerIn && live.state === "ACTIVE") return texml(roomDoc(live, "customer", await holdUrl(live.businessId)));
+  if (live?.moving && !live.customerIn && live.state === "ACTIVE") {
+    await db.liveCall.update({ where: { id: live.id }, data: { customerSent: true } });
+    return texml(roomDoc(live, "customer", await holdUrl(live.businessId)));
+  }
   const dial = form.get("DialCallStatus") ?? "";
   const call = await recordCall(form, callStatus(dial, voiceEnabled()));
   if (live) await finish(live.id);

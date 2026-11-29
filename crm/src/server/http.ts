@@ -75,6 +75,9 @@ export async function cappedFormData(req: Request, maxBytes: number): Promise<Fo
   }
   return new Response(Buffer.concat(chunks), { headers: { "content-type": req.headers.get("content-type") ?? "" } }).formData();
 }
+/** A parsed JSON body's fields: {} for anything that isn't an object (null, a list, a number). Each field is checked where it's used. */
+export const fields = (body: unknown): Record<string, unknown> => (body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : {});
+
 /** One file at the 25 MB photo/file limit (src/server/media.ts) plus the rest of the form. */
 export const ONE_FILE_BODY = 26 * 1024 * 1024;
 

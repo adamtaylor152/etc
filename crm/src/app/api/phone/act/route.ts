@@ -1,12 +1,13 @@
 // The browser phone's buttons. Every action is limited to the signed-in person's own call.
 import { currentUser } from "@/server/auth";
+import { fields } from "@/server/http";
 import { callOut, cancelTransfer, completeTransfer, hangUp, holdCall, transferCall } from "@/server/ops/softphone";
 import { TransitionError } from "@/server/status/visit";
 
 export async function POST(req: Request) {
   const user = await currentUser();
   if (!user) return Response.json({ error: "Sign in" }, { status: 401 });
-  const b = (await req.json().catch(() => ({}))) as { action?: unknown; call?: unknown; to?: unknown; device?: unknown };
+  const b = fields(await req.json().catch(() => null));
   try {
     switch (b.action) {
       case "call": return Response.json({ call: await callOut(user, { to: b.to, device: b.device }) });

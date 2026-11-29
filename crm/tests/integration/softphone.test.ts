@@ -6,7 +6,7 @@ import { POST as event } from "@/app/api/telnyx/voice/event/route";
 import { POST as voice } from "@/app/api/telnyx/voice/route";
 import { db } from "@/server/db";
 import { TransitionError } from "@/server/status/visit";
-import { callOut, cancelTransfer, completeTransfer, hangUp, holdCall, phoneState, softphoneToken, sweepSoftphones, transferCall } from "@/server/ops/softphone";
+import { callOut, cancelTransfer, completeTransfer, finish, hangUp, holdCall, phoneState, softphoneToken, sweepSoftphones, timing, transferCall } from "@/server/ops/softphone";
 
 // Its own business, so the settings it changes don't reach other tests; the phone line answers as that one.
 const ref = vi.hoisted(() => ({ bid: "" }));
@@ -15,11 +15,12 @@ vi.mock("@/server/db", async (orig) => ({ ...(await orig<typeof import("@/server
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const tag = `sp${Date.now().toString(36)}`;
 const ENV = { TELNYX_API_KEY: "k", TELNYX_PUBLIC_KEY: publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64"), TELNYX_FROM: "+14036568200", TELNYX_SOFTPHONE_CONNECTION_ID: "conn", TELNYX_TEXML_APP_ID: "app", VOICE_FORWARD_TO: "+15873305279", TELNYX_ASSISTANT_ID: "" };
-let bid = "", sent: { method: string; path: string; body: Record<string, string> }[] = [], n = 0, fail = "";
+let bid = "", hold: (() => Promise<void>) | null = null, sent: { method: string; path: string; body: Record<string, string> }[] = [], n = 0, fail = "";
 let owner: { id: string; businessId: string; role: "OWNER" | "CREW" }, crew: typeof owner, client: { id: string };
 const number = `+1403${String(Date.now()).slice(-7).replace(/^[01]/, "5")}`;
 
 beforeAll(async () => {
+  timing.settleMs = timing.retryMs = 0;
   bid = ref.bid = (await db.business.create({ data: { name: tag, slug: tag } })).id;
   owner = await db.user.create({ data: { businessId: bid, email: `${tag}-o@example.com`, name: "Olive", role: "OWNER" } }) as typeof owner;
   crew = await db.user.create({ data: { businessId: bid, email: `${tag}-c@example.com`, name: "Casey", role: "CREW" } }) as typeof crew;
@@ -29,13 +30,14 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   for (const [k, v] of Object.entries(ENV)) vi.stubEnv(k, v);
-  sent = []; fail = "";
+  sent = []; fail = ""; hold = null;
   await db.softphone.updateMany({ where: { userId: { in: [owner.id, crew.id] } }, data: { ready: true, seenAt: new Date() } });
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const path = decodeURIComponent(String(url).replace(/^https:\/\/api\.telnyx\.com\/v2/, "").replace("/texml/Accounts/org", "")), b = init?.body;
     const body = b instanceof URLSearchParams ? Object.fromEntries(b) : b ? JSON.parse(String(b)) : {};
-    if (fail && path.includes(fail)) return new Response('{"errors":[]}', { status: 500 });
+    if (fail && `${init?.method} ${path}`.includes(fail)) return new Response('{"errors":[]}', { status: 500 });
     if (path === "/whoami") return Response.json({ data: { organization_id: "org" } });
+    if (hold && path.endsWith("/Participants")) await hold();
     sent.push({ method: init?.method ?? "GET", path, body });
     if (path.endsWith("/token")) return new Response("header.payload.sig");
     if (path === "/telephony_credentials") return Response.json({ data: { id: `cred-${++n}`, sip_username: `gennew${n}` } });
@@ -175,11 +177,11 @@ describe("browser phone", () => {
     const target = (await get(c.id)).targetSid!;
     await ev(c.id, "target", { CallSid: target, CallStatus: "no-answer" });
     const back = posts(/Participants$/).at(-1)!;
-    expect(back.body).toMatchObject({ Label: "agent", To: expect.stringContaining(`gen${owner.id}`) });
+    expect(back.body).toMatchObject({ Label: expect.stringMatching(/^agent-/), To: expect.stringContaining(`gen${owner.id}`) });
     expect(posts(/Participants\/customer/)).toEqual([]); // the music keeps playing
-    await join(c.id, "agent");
+    await join(c.id, back.body.Label);
     expect(posts(/Participants\/customer/)[0].body).toEqual({ Hold: "false" });
-    expect(await get(c.id)).toMatchObject({ state: "ACTIVE", userId: owner.id, targetTo: null, leaving: false });
+    expect(await get(c.id)).toMatchObject({ tried: [], state: "ACTIVE", userId: owner.id, targetTo: null, leaving: false });
   });
 
   it("nobody to hand back to: the assistant, or a sorry", async () => {
@@ -220,6 +222,7 @@ describe("browser phone", () => {
     await completeTransfer(owner, c.id);
     expect(await get(c.id)).toMatchObject({ state: "ACTIVE", userId: crew.id, agentLabel: label, agentIn: true, targetTo: null, leaving: false, wantHold: false, held: false });
     expect(posts(/Participants\/agent/).map((s) => s.method)).toEqual(["POST", "DELETE"]);
+    expect(posts(/^\/Calls\//).at(-1)).toMatchObject({ path: "/Calls/v3:agent", body: { Status: "completed" } }); // the old browser is really off the phone
     await join(c.id, "agent", "leave"); // the old side's goodbye is not theirs
     expect((await get(c.id)).agentIn).toBe(true);
     await expect(holdCall(owner, c.id, true)).rejects.toThrow(TransitionError);
@@ -245,9 +248,9 @@ describe("browser phone", () => {
   });
 
   it("only dials ordinary Canadian and US numbers", async () => {
-    for (const to of ["+442071838750", "911", "19005550123", "4036568200", "", null]) await expect(callOut(owner, { to, device: "dev-owner-1" })).rejects.toThrow(TransitionError);
+    for (const to of ["+442071838750", "911", "19005550123", "12425550123", "4036568200", "", null]) await expect(callOut(owner, { to, device: "dev-owner-1" })).rejects.toThrow(TransitionError);
     const c = await answered();
-    for (const to of ["+442071838750", "19005550123", "user:nobody", "sip:x@evil.com"]) await expect(transferCall(owner, c.id, to)).rejects.toThrow(TransitionError);
+    for (const to of ["+442071838750", "19005550123", "user:nobody", "sip:x@evil.com", "12425550123"]) await expect(transferCall(owner, c.id, to)).rejects.toThrow(TransitionError);
     expect(posts(/Participants$/)).toEqual([]);
   });
 
@@ -269,6 +272,183 @@ describe("browser phone", () => {
     fail = "";
     await holdCall(owner, c.id, true);
     expect(await get(c.id)).toMatchObject({ wantHold: true, moving: true });
+  });
+
+  it("a try that moved only the browser is finished by the next one, or by the customer's own Dial", async () => {
+    const c = await answered();
+    fail = `/Calls/${c.sid}`;
+    await expect(holdCall(owner, c.id, true)).rejects.toThrow("phone service");
+    await join(c.id, "agent"); // the browser did get there
+    fail = ""; sent = [];
+    await holdCall(owner, c.id, true);
+    expect(posts(/^\/Calls\//).map((s) => s.path)).toEqual([`/Calls/${c.sid}`]); // the customer, and not the browser again
+    const d = await answered();
+    fail = `/Calls/${d.sid}`;
+    await expect(holdCall(owner, d.id, true)).rejects.toThrow("phone service");
+    fail = "";
+    expect(await (await after(req("/after", { CallSid: d.sid, From: number, DialCallStatus: "completed" }))).text()).toContain("<Conference");
+  });
+
+  it("a handover Telnyx refuses stays ours, and can be pressed again", async () => {
+    const c = await held();
+    await transferCall(owner, c.id, "office");
+    const label = posts(/Participants$/).at(-1)!.body.Label;
+    await join(c.id, label);
+    fail = "DELETE /Conferences";
+    await expect(completeTransfer(owner, c.id)).rejects.toThrow("phone service");
+    expect(await get(c.id)).toMatchObject({ state: "ACTIVE", userId: owner.id, targetLabel: label, agentIn: true });
+    fail = "";
+    await completeTransfer(owner, c.id);
+    expect(await get(c.id)).toMatchObject({ state: "TRANSFERRED", targetLabel: null });
+  });
+
+  it("a transfer called off while Telnyx was still placing it: that leg is ended", async () => {
+    const c = await held();
+    let go = () => {};
+    hold = () => new Promise((r) => { go = r; });
+    const placing = transferCall(owner, c.id, "office");
+    await vi.waitFor(async () => expect((await get(c.id)).targetSid).toBe("asking"));
+    await cancelTransfer(owner, c.id);
+    sent = [];
+    go();
+    await placing;
+    expect(posts(/^\/Calls\//)).toEqual([expect.objectContaining({ body: { Status: "completed" } })]);
+    expect((await get(c.id)).targetSid).toBeNull();
+  });
+
+  it("an old transfer's last word can't cancel a new one", async () => {
+    const c = await held();
+    await transferCall(owner, c.id, "office");
+    const old = await get(c.id);
+    await cancelTransfer(owner, c.id);
+    await transferCall(owner, c.id, "5875550123");
+    const now = await get(c.id);
+    const read = vi.spyOn(db.liveCall, "findUnique").mockResolvedValue({ ...old, customerSid: c.sid } as never); // read before, written after
+    await ev(c.id, "target", { CallSid: old.targetSid!, CallStatus: "completed" });
+    read.mockRestore();
+    expect(await get(c.id)).toMatchObject({ targetLabel: now.targetLabel, targetTo: "+15875550123" });
+  });
+
+  it("a returned transfer rings the sender, then a teammate, then gives up; nobody who's left", async () => {
+    const c = await held();
+    await transferCall(owner, c.id, "5875550123");
+    await completeTransfer(owner, c.id);
+    await join(c.id, "agent", "leave");
+    sent = [];
+    await ev(c.id, "target", { CallSid: (await get(c.id)).targetSid!, CallStatus: "no-answer" });
+    let row = await get(c.id);
+    expect(row.userId).toBe(owner.id);
+    const st = await phoneState(owner, { device: "dev-owner-1", ready: true });
+    expect(st.enabled && st.calls.find((x) => x.id === c.id)).toMatchObject({ returning: true, mine: true }); // rings; the browser asks before answering
+    await ev(c.id, "agent", { CallSid: row.agentSid!, CallStatus: "no-answer" });
+    row = await get(c.id);
+    expect(row.userId).toBe(crew.id);
+    expect(posts(/Participants$/).map((s) => s.body.To.split("?")[0])).toEqual([`sip:gen${owner.id}@sip.telnyx.com`, `sip:gen${crew.id}@sip.telnyx.com`]);
+    sent = [];
+    await ev(c.id, "agent", { CallSid: row.agentSid!, CallStatus: "no-answer" });
+    expect(posts(/^\/Calls\//)[0]).toMatchObject({ path: `/Calls/${c.sid}`, body: { Texml: expect.stringContaining("<Say>Sorry") } });
+
+    const d = await held();
+    await transferCall(owner, d.id, "5875550123");
+    await completeTransfer(owner, d.id);
+    await join(d.id, "agent", "leave");
+    await db.user.update({ where: { id: owner.id }, data: { active: false } });
+    sent = [];
+    await ev(d.id, "target", { CallSid: (await get(d.id)).targetSid!, CallStatus: "busy" });
+    await db.user.update({ where: { id: owner.id }, data: { active: true } });
+    expect(posts(/Participants$/).map((s) => s.body.To.split("?")[0])).toEqual([`sip:gen${crew.id}@sip.telnyx.com`]);
+  });
+
+  it("after we've left, Telnyx sends no room events: their own answer is enough", async () => {
+    const c = await held(); // handed over blind, answered by a number
+    await transferCall(owner, c.id, "5875550123");
+    await completeTransfer(owner, c.id);
+    await join(c.id, "agent", "leave");
+    sent = [];
+    await ev(c.id, "target", { CallSid: (await get(c.id)).targetSid!, CallStatus: "in-progress" });
+    expect(await get(c.id)).toMatchObject({ state: "TRANSFERRED", held: false });
+    expect(posts(/Participants\/customer/)[0].body).toEqual({ Hold: "false" });
+
+    const d = await held(); // came back to us
+    await transferCall(owner, d.id, "5875550123");
+    await completeTransfer(owner, d.id);
+    await join(d.id, "agent", "leave");
+    await ev(d.id, "target", { CallSid: (await get(d.id)).targetSid!, CallStatus: "busy" });
+    sent = [];
+    await ev(d.id, "agent", { CallSid: "v3:not-ours", CallStatus: "in-progress" });
+    expect((await get(d.id)).held).toBe(true);
+    await ev(d.id, "agent", { CallSid: (await get(d.id)).agentSid!, CallStatus: "in-progress" });
+    expect(await get(d.id)).toMatchObject({ state: "ACTIVE", userId: owner.id, agentIn: true, held: false, tried: [] });
+    expect(posts(/Participants\/customer/)[0].body).toEqual({ Hold: "false" });
+  });
+
+  it("two presses make one call, and two joins ring the customer once", async () => {
+    const r = await Promise.allSettled([callOut(owner, { to: number, device: "dev-owner-1" }), callOut(owner, { to: number, device: "dev-owner-1" })]);
+    expect(r.map((x) => x.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const id = (r.find((x) => x.status === "fulfilled") as PromiseFulfilledResult<string>).value;
+    await db.liveCall.update({ where: { id }, data: { roomSid: "CF1" } });
+    sent = [];
+    await Promise.all([join(id, "agent"), join(id, "agent")]);
+    expect(posts(/Participants$/)).toHaveLength(1);
+  });
+
+  it("crew see only a call that rang their browser; a tab just watching doesn't turn the phone off", async () => {
+    const late = await db.softphone.create({ data: { businessId: bid, userId: crew.id, device: "dev-crew-99", credentialId: "c99", sipUsername: "gen99", ready: false } });
+    await voice(req("", { CallSid: `v3:late${tag}`, From: number }));
+    expect(await phoneState(crew, { device: "dev-crew-99", ready: true })).toMatchObject({ calls: [] }); // turned on after it started ringing
+    expect((await db.softphone.findUniqueOrThrow({ where: { id: late.id } })).ready).toBe(true);
+    await phoneState(crew, { device: "dev-crew-99" });
+    expect((await db.softphone.findUniqueOrThrow({ where: { id: late.id } })).ready).toBe(true);
+    await phoneState(crew, { device: "dev-crew-99", ready: false });
+    expect((await db.softphone.findUniqueOrThrow({ where: { id: late.id } })).ready).toBe(false);
+    await db.softphone.delete({ where: { id: late.id } });
+  });
+
+  it("nothing to ring: closed at once, logged as missed and followed up", async () => {
+    vi.stubEnv("VOICE_FORWARD_TO", "");
+    await db.softphone.updateMany({ where: { businessId: bid }, data: { ready: false } });
+    await db.business.update({ where: { id: bid }, data: { settings: { missedCallText: true } } });
+    const sid = `v3:none${tag}`;
+    expect(await (await voice(req("", { CallSid: sid, From: number }))).text()).toContain("<Say>Sorry");
+    expect(await db.liveCall.findUniqueOrThrow({ where: { customerSid: sid } })).toMatchObject({ state: "ENDED" });
+    expect(await db.callLog.findUnique({ where: { providerId: sid } })).toMatchObject({ status: "missed" });
+    expect(await db.task.count({ where: { businessId: bid, title: { startsWith: "Call back" } } })).toBe(1);
+    await db.business.update({ where: { id: bid }, data: { settings: {} } });
+  });
+
+  it("a callback for one call can't touch another", async () => {
+    const c = await answered();
+    await after(req(`/after?call=${c.id}`, { CallSid: "v3:someone-else", From: number, DialCallStatus: "completed" }));
+    expect((await get(c.id)).state).toBe("ACTIVE");
+  });
+
+  it("a log that fails leaves the call open for the next event to finish", async () => {
+    const c = await answered();
+    const bad = vi.spyOn(db, "$transaction").mockRejectedValueOnce(new Error("db down"));
+    await expect(finish(c.id)).rejects.toThrow("db down");
+    bad.mockRestore();
+    expect((await get(c.id)).state).toBe("ACTIVE");
+    await finish(c.id); await finish(c.id);
+    expect((await get(c.id)).state).toBe("ENDED");
+    expect(await db.callLog.count({ where: { providerId: c.sid } })).toBe(1);
+  });
+
+  it("one login that won't delete doesn't keep the others", async () => {
+    const gone = await db.user.create({ data: { businessId: bid, email: `${tag}-g@example.com`, role: "CREW", active: false } });
+    for (const n of ["bad", "ok1", "ok2"]) await db.softphone.create({ data: { businessId: bid, userId: gone.id, device: `dev-${n}-xx`, credentialId: n, sipUsername: n } });
+    fail = "DELETE /telephony_credentials/bad";
+    await expect(sweepSoftphones()).rejects.toThrow("could not be removed");
+    expect((await db.softphone.findMany({ where: { userId: gone.id } })).map((p) => p.credentialId)).toEqual(["bad"]);
+    fail = "";
+    await sweepSoftphones();
+    expect(await db.softphone.count({ where: { userId: gone.id } })).toBe(0);
+    await db.user.delete({ where: { id: gone.id } });
+  });
+
+  it("signs in again after a momentary Telnyx error", async () => {
+    const real = fetch; let n503 = 1;
+    vi.stubGlobal("fetch", vi.fn(async (u: string, i?: RequestInit) => (String(u).endsWith("/token") && n503-- > 0 ? new Response("{}", { status: 503 }) : real(u, i))));
+    expect(await softphoneToken(owner, "dev-owner-1")).toMatchObject({ token: "header.payload.sig" });
   });
 
   it("makes one login per browser, and drops a person's when they leave", async () => {

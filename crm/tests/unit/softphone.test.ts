@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fields } from "@/server/http";
 import { isMp3 } from "@/server/media";
 import { ringAll, roomDoc } from "@/server/ops/softphone";
 
@@ -18,6 +19,10 @@ describe("browser phone TeXML", () => {
     expect(xml).toContain('participantLabel="customer" endConferenceOnExit="true" waitUrl="https://x/hold?a=1&amp;sig=2"');
     expect(xml).toContain(">call-c1</Conference>");
     expect(roomDoc({ id: "c1" }, "agent", null)).not.toContain("waitUrl");
+  });
+  it("reads a request body's fields, whatever was sent", () => {
+    for (const b of [null, undefined, 3, "x", [1]]) expect(fields(b)).toEqual({});
+    expect(fields({ a: 1 })).toEqual({ a: 1 });
   });
   it("knows an MP3 from other files", () => {
     expect(isMp3(Buffer.from("ID3\x04"))).toBe(true);

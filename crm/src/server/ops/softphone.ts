@@ -28,6 +28,8 @@ import { assistant, doc, esc, ringSeconds, voiceEnabled } from "./voice";
 export const softphoneEnabled = () => !!(process.env.TELNYX_API_KEY && process.env.TELNYX_PUBLIC_KEY && process.env.TELNYX_FROM && process.env.TELNYX_SOFTPHONE_CONNECTION_ID && process.env.TELNYX_TEXML_APP_ID);
 
 const SEEN_MS = 45_000; // a ready browser says so every few seconds; quiet for this long = closed
+/** How long a room needs after it says it's started. Sent right away, 2 in 14 first holds were accepted by Telnyx and did nothing. */
+export const timing = { settleMs: 1500, retryMs: 1500 };
 const LIVE_MS = 4 * 3_600_000; // no real call is still going after this
 const RING_MS = 2 * 60_000;
 const DAY = 86_400_000;
@@ -49,6 +51,7 @@ async function texmlApi(path: string, body?: Form, method = "POST") {
   account ||= String(((await telnyx("/whoami", "GET")).data as { organization_id?: string })?.organization_id ?? "");
   return telnyx(`/texml/Accounts/${account}${path}`, method, body && new URLSearchParams(Object.entries(body).map(([k, v]) => [k, String(v)])));
 }
+const notFound = (e: unknown) => / 404:/.test(String(e));
 /** Runs a Telnyx step for someone clicking a button: a failure is a message, not a crash. */
 async function step<T>(f: () => Promise<T>): Promise<T> {
   try { return await f(); } catch (e) {
@@ -59,7 +62,20 @@ async function step<T>(f: () => Promise<T>): Promise<T> {
 }
 const updateCall = (sid: string, body: Form) => texmlApi(`/Calls/${encodeURIComponent(sid)}`, body);
 const endLeg = (sid: string | null) => sid ? updateCall(sid, { Status: "completed" }).catch((e) => console.error("end leg", e)) : undefined;
-const participant = (c: LiveCall, label: string, body?: Form, method = "POST") => texmlApi(`/Conferences/${encodeURIComponent(c.roomSid!)}/Participants/${label}`, body, method);
+/** Changing someone in the room. Every one of these is fine to repeat, so a slip is tried once more: Telnyx may not send its event again. */
+async function participant(c: LiveCall, label: string, body?: Form, method = "POST") {
+  const go = () => texmlApi(`/Conferences/${encodeURIComponent(c.roomSid!)}/Participants/${label}`, body, method);
+  return go().catch((e) => { if (notFound(e)) throw e; return go(); });
+}
+
+/** Someone who just answered takes a moment to be in the room. */
+async function settled(f: () => Promise<unknown>, tries = 5): Promise<unknown> {
+  try { return await f(); } catch (e) {
+    if (tries <= 1 || !notFound(e)) throw e;
+    await new Promise((r) => setTimeout(r, 600));
+    return settled(f, tries - 1);
+  }
+}
 
 const room = (c: Pick<LiveCall, "id">) => `call-${c.id}`;
 const sipOf = (p: { sipUsername: string }) => `sip:${p.sipUsername}@sip.telnyx.com`;
@@ -107,7 +123,8 @@ export async function softphoneToken(user: Pick<User, "id" | "businessId">, devi
       else fresh = true;
     }
     if (fresh) await new Promise((r) => setTimeout(r, 4000)); // Telnyx: a new login takes a few seconds to work
-    const t = await telnyx(`/telephony_credentials/${p.credentialId}/token`);
+    const ask = () => telnyx(`/telephony_credentials/${p.credentialId}/token`);
+    const t = await ask().catch(() => new Promise((r) => setTimeout(r, timing.retryMs)).then(ask)); // Telnyx answers 503 now and then
     return { token: String(t.text ?? t), phone: p.id };
   });
 }
@@ -126,10 +143,12 @@ export async function sweepSoftphones(now = new Date()) {
   if (!softphoneEnabled()) return 0;
   await db.liveCall.deleteMany({ where: { startedAt: { lt: new Date(now.getTime() - 2 * DAY) } } });
   const gone = await db.softphone.findMany({ where: { OR: [{ user: { active: false } }, { seenAt: { lt: new Date(now.getTime() - 30 * DAY) } }] } });
+  const failed: unknown[] = [];
   for (const p of gone) {
-    try { await telnyx(`/telephony_credentials/${p.credentialId}`, "DELETE"); } catch (e) { if (!/ 404:/.test(String(e))) throw e; }
+    try { await telnyx(`/telephony_credentials/${p.credentialId}`, "DELETE"); } catch (e) { if (!notFound(e)) { failed.push(e); continue; } }
     await db.softphone.delete({ where: { id: p.id } });
   }
+  if (failed.length) throw new Error(`${failed.length} of ${gone.length} browser phones could not be removed: ${failed[0]}`); // the rest are done; these are tried again
   return gone.length;
 }
 
@@ -166,8 +185,8 @@ export async function phoneState(user: Pick<User, "id" | "businessId" | "role">,
   if (!softphoneEnabled()) return { enabled: false as const };
   const owner = user.role === "OWNER";
   const me = typeof o.device === "string" && DEVICE.test(o.device) ? await db.softphone.findUnique({ where: { userId_device: { userId: user.id, device: o.device } } }) : null;
-  if (me) await db.softphone.update({ where: { id: me.id }, data: { ready: o.ready === true, seenAt: now } });
-  const calls = await db.liveCall.findMany({ where: { AND: [live(user.businessId, now), owner ? {} : { OR: [{ userId: user.id }, ...(me ? [{ targetPhone: me.id }] : []), ...(me && o.ready === true ? [{ state: "RINGING", direction: "IN" as const }] : [])] }] }, orderBy: { startedAt: "desc" }, take: 5 });
+  if (me && typeof o.ready === "boolean") await db.softphone.update({ where: { id: me.id }, data: { ready: o.ready, seenAt: now } }); // a tab just watching says nothing
+  const calls = await db.liveCall.findMany({ where: { AND: [live(user.businessId, now), owner ? {} : { OR: [{ userId: user.id }, ...(me ? [{ targetPhone: me.id }] : []), ...(me && o.ready === true ? [{ state: "RINGING", direction: "IN" as const, rung: { has: me.id } }] : [])] }] }, orderBy: { startedAt: "desc" }, take: 5 });
   const people = calls.some((c) => c.userId === user.id) ? (await readyPhones(user.businessId, now)).filter((p) => p.userId !== user.id) : [];
   const names = new Map((await db.user.findMany({ where: { businessId: user.businessId }, select: { id: true, name: true, email: true } })).map((u) => [u.id, u.name || u.email.split("@")[0]]));
   return {
@@ -175,7 +194,7 @@ export async function phoneState(user: Pick<User, "id" | "businessId" | "role">,
     people: [...new Map(people.map((p) => [p.userId, { id: p.userId, name: p.user.name || p.user.email.split("@")[0] }])).values()],
     office: !!toE164(process.env.VOICE_FORWARD_TO),
     calls: await Promise.all(calls.map(async (c) => ({
-      id: c.id, direction: c.direction, state: c.state, mine: c.userId === user.id, here: !!me && c.softphoneId === me.id, offered: !!me && c.targetPhone === me.id,
+      id: c.id, direction: c.direction, state: c.state, mine: c.userId === user.id, here: !!me && c.softphoneId === me.id, offered: !!me && c.targetPhone === me.id, returning: c.tried.length > 0 && !c.agentIn,
       by: c.elsewhere ? "the office phone" : c.userId && c.userId !== user.id ? names.get(c.userId) ?? "someone" : null,
       onHold: c.wantHold, target: c.targetTo ? { name: c.targetName ?? "", in: c.targetIn } : null, leaving: c.leaving,
       since: (c.answeredAt ?? c.startedAt).toISOString(), card: await card(user.businessId, c, owner),
@@ -188,12 +207,12 @@ export async function phoneState(user: Pick<User, "id" | "businessId" | "role">,
 export async function incoming(businessId: string, form: URLSearchParams) {
   const sid = form.get("CallSid") ?? "", from = toE164(form.get("From")) ?? form.get("From") ?? "";
   const client = from ? await clientByPhone(businessId, from) : null, cell = toE164(process.env.VOICE_FORWARD_TO);
-  const c = await db.liveCall.upsert({ where: { customerSid: sid }, create: { businessId, clientId: client?.id, direction: "IN", number: from, state: "RINGING", customerSid: sid }, update: {} });
-  const phones = softphoneEnabled() ? (await readyPhones(businessId)).slice(0, 8) : [];
+  const phones = softphoneEnabled() ? (await readyPhones(businessId)).slice(0, 8) : [], rings = !!cell || phones.length > 0, rung = phones.map((p) => p.id);
+  const c = await db.liveCall.upsert({ where: { customerSid: sid }, create: { businessId, clientId: client?.id, direction: "IN", number: from, state: rings ? "RINGING" : "ENDED", customerSid: sid, rung }, update: { rung } });
   // Never hold up the call for the notices.
   void popNotices(businessId, c, client ? clientName(client) : null).catch((e) => console.error("call notice", e));
-  if (!cell && !phones.length) return { call: c, rings: false, xml: noAnswerDoc() };
-  return { call: c, rings: true, xml: ringAll({ callId: c.id, cell, phones, seconds: ringSeconds(), name: client ? clientName(client) : null }) };
+  if (!rings) return { call: c, rings, xml: noAnswerDoc() };
+  return { call: c, rings, xml: ringAll({ callId: c.id, cell, phones, seconds: ringSeconds(), name: client ? clientName(client) : null }) };
 }
 async function popNotices(businessId: string, c: LiveCall, name: string | null) {
   if (!(await getSettings(db, businessId)).callAlerts) return;
@@ -209,14 +228,17 @@ const going = (id: string) => db.liveCall.findFirst({ where: { id, state: { in: 
 export async function finish(id: string) {
   const c = await db.liveCall.findUnique({ where: { id } });
   if (!c) return;
-  const closed = await db.liveCall.updateMany({ where: { id, state: { not: "ENDED" } }, data: { state: "ENDED", endedAt: new Date() } });
-  if (!closed.count || !c.customerSid) return;
   const answered = !!c.answeredAt, ours = smsFrom();
   const data = {
-    businessId: c.businessId, clientId: c.clientId, providerId: c.customerSid, direction: c.direction, from: c.direction === "IN" ? c.number : ours, to: c.direction === "IN" ? ours : c.number,
+    businessId: c.businessId, clientId: c.clientId, direction: c.direction, from: c.direction === "IN" ? c.number : ours, to: c.direction === "IN" ? ours : c.number,
     status: answered ? "answered" : c.direction === "IN" ? "missed" : "no_answer", startedAt: c.startedAt, durationSec: answered ? Math.max(1, Math.round((Date.now() - c.answeredAt!.getTime()) / 1000)) : null, loggedById: c.userId,
   };
-  await db.callLog.upsert({ where: { providerId: c.customerSid }, create: data, update: {} });
+  // Closed and logged together, so a failure leaves both for the next event to do again.
+  const close = () => db.$transaction(async (tx) => {
+    const closed = await tx.liveCall.updateMany({ where: { id, state: { not: "ENDED" } }, data: { state: "ENDED", endedAt: new Date() } });
+    if (closed.count && c.customerSid) await tx.callLog.upsert({ where: { providerId: c.customerSid }, create: { ...data, providerId: c.customerSid }, update: {} });
+  });
+  await close().catch((e) => { if ((e as { code?: string }).code === "P2002") return close(); throw e; }); // the phone-line callback logged it at the same moment
 }
 
 // ---------- doing what was asked ----------
@@ -229,18 +251,21 @@ async function once(id: string, where: Prisma.LiveCallWhereInput, data: Prisma.L
 
 /** Put both sides in the room (the first hold or transfer of an incoming call). Telnyx's "joined" events carry on from there. */
 async function toRoom(c: LiveCall) {
-  if (c.roomSid || !c.customerSid || !c.agentSid) return;
+  if (c.customerIn || !c.customerSid || !c.agentSid) return;
   const hold = await holdUrl(c.businessId);
-  await once(c.id, { moving: false }, { moving: true }, { moving: false }, async () => {
-    await updateCall(c.agentSid!, { Texml: roomDoc(c, "agent", hold) }); // the browser first: it waits there, rather than being dropped when the customer moves
-    await updateCall(c.customerSid!, { Texml: roomDoc(c, "customer", hold) });
-  });
+  // The browser first: it waits there, rather than being dropped when the customer moves. Each side is its own step, so a
+  // try that only moved the browser is finished by the next one (or by /after, when the customer's Dial notices).
+  await once(c.id, { moving: false }, { moving: true }, { moving: false }, () => updateCall(c.agentSid!, { Texml: roomDoc(c, "agent", hold) }));
+  await once(c.id, { customerSent: false }, { customerSent: true }, { customerSent: false }, () => updateCall(c.customerSid!, { Texml: roomDoc(c, "customer", hold) }));
 }
 
 /** Our side leaves; everyone else carries on. */
 async function letGo(c: LiveCall, label: string) {
-  await participant(c, label, { EndConferenceOnExit: "false" }); // or the customer would be cut off with us
-  await participant(c, label, undefined, "DELETE");
+  try {
+    await participant(c, label, { EndConferenceOnExit: "false" }); // or the customer would be cut off with us
+    await participant(c, label, undefined, "DELETE");
+  } catch (e) { if (!notFound(e)) throw e; } // already gone
+  await endLeg(c.agentSid); // out of the room isn't hung up: Telnyx leaves a moved browser connected, and busy
 }
 
 /** Whatever is still outstanding on this call. Safe to run any number of times, in any order. */
@@ -250,15 +275,15 @@ export async function advance(id: string) {
   if (c.state === "ENDED" || !c.roomSid) return;
   // Handed over and they're in: it's theirs. One of our browsers takes over the controls; anyone else is off our hands.
   if (c.leaving && c.targetIn && c.state === "ACTIVE") {
-    const label = c.targetLabel!, old = { label: c.agentLabel, in: c.agentIn }, to = c.targetPhone ? await db.softphone.findUnique({ where: { id: c.targetPhone } }) : null;
-    const took = await db.liveCall.updateMany({
-      where: { id, state: "ACTIVE", leaving: true, targetIn: true },
+    // Telnyx first, the row last: if a step fails the handover is still pending, and pressing it again carries on.
+    const label = c.targetLabel!;
+    await settled(() => participant(c, label, { EndConferenceOnExit: "true" }));
+    if (c.agentIn) await letGo(c, c.agentLabel);
+    const to = c.targetPhone ? await db.softphone.findUnique({ where: { id: c.targetPhone } }) : null;
+    await db.liveCall.updateMany({
+      where: { id, state: "ACTIVE", leaving: true, targetLabel: label },
       data: { ...NO_TARGET, wantHold: false, ...(to ? { userId: to.userId, softphoneId: to.id, agentSid: c.targetSid, agentLabel: label, agentIn: true } : { state: "TRANSFERRED", userId: null, softphoneId: null, agentIn: false }) },
     });
-    if (took.count) {
-      await participant(c, label, { EndConferenceOnExit: "true" });
-      if (old.in) await letGo(c, old.label);
-    }
   }
   c = await read();
   if (c.started && c.customerIn && c.wantHold && !c.held) {
@@ -266,13 +291,15 @@ export async function advance(id: string) {
     await once(id, { held: false, wantHold: true }, { held: true }, { held: false }, () => participant(c, "customer", { Hold: "true", ...(hold ? { HoldUrl: hold, HoldMethod: "GET" } : {}) }));
   }
   if (c.customerIn && !c.wantHold && c.held) await once(id, { held: true, wantHold: false }, { held: false }, { held: true }, () => participant(c, "customer", { Hold: "false" }));
-  if (c.started && c.customerIn && c.targetTo && !c.targetSid) await once(id, { targetSid: null, targetTo: { not: null } }, { targetSid: "asking" }, NO_TARGET, async () => {
+  if (c.started && c.customerIn && c.targetTo && !c.targetSid && (await db.liveCall.updateMany({ where: { id, targetSid: null, targetLabel: c.targetLabel }, data: { targetSid: "asking" } })).count) try {
     const r = await texmlApi(`/Conferences/${encodeURIComponent(c.roomSid!)}/Participants`, {
       To: c.targetPhone ? `${c.targetTo}?X-Etc-Call=${id}` : c.targetTo!, From: c.targetPhone && c.direction === "IN" ? c.number : smsFrom(), ApplicationSid: process.env.TELNYX_TEXML_APP_ID!, Label: c.targetLabel!, Beep: "false", Timeout: 25,
       StartConferenceOnEnter: true, EndConferenceOnExit: false, EarlyMedia: true, StatusCallback: eventUrl(id, "target"), StatusCallbackEvent: "answered completed",
     });
-    await db.liveCall.updateMany({ where: { id, targetSid: "asking" }, data: { targetSid: String(r.call_sid ?? "") || "unknown" } });
-  });
+    const sid = String(r.call_sid ?? "");
+    // Called off while we were asking: that leg isn't wanted any more.
+    if (!(await db.liveCall.updateMany({ where: { id, targetLabel: c.targetLabel, targetTo: { not: null } }, data: { targetSid: sid || "unknown" } })).count) await endLeg(sid);
+  } catch (e) { await db.liveCall.updateMany({ where: { id, targetLabel: c.targetLabel }, data: NO_TARGET }); throw e; }
   c = await read();
   if (c.leaving && c.agentIn && c.targetSid && c.targetSid !== "asking") await once(id, { agentIn: true, leaving: true }, { agentIn: false }, { agentIn: true }, () => letGo(c, c.agentLabel));
 }
@@ -280,7 +307,7 @@ export async function advance(id: string) {
 /** Ring a browser into the room (an outgoing call, or a transfer nobody picked up coming back). */
 async function ringBrowser(c: LiveCall, p: { id: string; sipUsername: string }) {
   const r = await texmlApi(`/Conferences/${encodeURIComponent(c.roomSid ?? room(c))}/Participants`, {
-    To: `${sipOf(p)}?X-Etc-Call=${c.id}`, From: c.direction === "IN" ? c.number : smsFrom(), ApplicationSid: process.env.TELNYX_TEXML_APP_ID!, Label: "agent", Beep: "false", Timeout: 25,
+    To: `${sipOf(p)}?X-Etc-Call=${c.id}`, From: c.direction === "IN" ? c.number : smsFrom(), ApplicationSid: process.env.TELNYX_TEXML_APP_ID!, Label: c.agentLabel, Beep: "false", Timeout: 25,
     StartConferenceOnEnter: true, EndConferenceOnExit: true, WaitUrl: RINGBACK(), StatusCallback: eventUrl(c.id, "agent", p.id), StatusCallbackEvent: "answered completed",
     ConferenceStatusCallback: eventUrl(c.id, "room"), ConferenceStatusCallbackEvent: "start end join leave",
   });
@@ -312,6 +339,7 @@ export async function phoneEvent(q: { call: string; k: string; phone: string }, 
       if (who === c.agentLabel) await agentJoined(c.id);
       await advance(c.id);
     } else if (event === "conference-start" && roomSid) {
+      await new Promise((r) => setTimeout(r, timing.settleMs));
       await db.liveCall.updateMany({ where: { id: c.id }, data: { roomSid, started: true } });
       await advance(c.id);
     } else if (event === "participant-leave") {
@@ -321,9 +349,14 @@ export async function phoneEvent(q: { call: string; k: string; phone: string }, 
   } else if (q.k === "customer") { // an outgoing call's far end
     if (DONE.includes(status)) await customerGone(c.id);
   } else if (q.k === "target") {
-    if (status === "in-progress") await db.liveCall.updateMany({ where: { id: c.id, targetSid: "asking" }, data: { targetSid: sid } });
+    // Their own "answered", not just the room's "joined": Telnyx stops sending room events once the browser that opened it has left.
+    if (status === "in-progress" && (await db.liveCall.updateMany({ where: { id: c.id, targetTo: { not: null }, targetSid: { in: ["asking", sid] } }, data: { targetSid: sid, targetIn: true } })).count) await advance(c.id);
     if (DONE.includes(status)) await targetGone(c.id, sid);
   } else if (q.k === "agent") { // a browser we rang
+    if (status === "in-progress" && c.roomSid && (await db.liveCall.updateMany({ where: { id: c.id, agentSid: sid, agentIn: false, leaving: false }, data: { agentIn: true } })).count) {
+      await agentJoined(c.id);
+      await advance(c.id);
+    }
     if (DONE.includes(status)) await agentGone(c.id, sid);
   } else if (q.k === "end") {
     // The TeXML of whichever side asks is over. Only the customer's side ending ends the call; the browser's may have handed it over.
@@ -337,7 +370,7 @@ export async function phoneEvent(q: { call: string; k: string; phone: string }, 
 async function agentJoined(id: string) {
   const c = await db.liveCall.findUniqueOrThrow({ where: { id } });
   if (c.direction === "OUT" && c.state === "RINGING" && !c.customerSid) {
-    await once(id, { customerSid: null, state: "RINGING" }, { moving: true }, { moving: false }, async () => {
+    await once(id, { customerSid: null, state: "RINGING", moving: false }, { moving: true }, { moving: false }, async () => {
       const r = await texmlApi(`/Conferences/${encodeURIComponent(c.roomSid!)}/Participants`, {
         To: c.number, From: smsFrom(), ApplicationSid: process.env.TELNYX_TEXML_APP_ID!, Label: "customer", Beep: "false", Timeout: 45,
         StartConferenceOnEnter: true, EndConferenceOnExit: true, EarlyMedia: true, StatusCallback: eventUrl(id, "customer"), StatusCallbackEvent: "completed",
@@ -345,7 +378,7 @@ async function agentJoined(id: string) {
       await db.liveCall.updateMany({ where: { id }, data: { customerSid: String(r.call_sid ?? "") || null } });
     }).catch(async (e) => { console.error("softphone call out", e); await endLeg(c.agentSid); await finish(id); });
     // `moving` is off only for a browser rung back (targetGone); one being moved in to hold the customer must not undo that.
-  } else if (!c.moving) await db.liveCall.updateMany({ where: { id, state: "ACTIVE", targetTo: null }, data: { wantHold: false } });
+  } else if (!c.moving) await db.liveCall.updateMany({ where: { id, state: "ACTIVE", targetTo: null }, data: { wantHold: false, tried: [] } });
 }
 
 async function customerGone(id: string) {
@@ -359,21 +392,29 @@ async function customerGone(id: string) {
 async function targetGone(id: string, sid: string) {
   const c = await db.liveCall.findUnique({ where: { id } });
   if (!c || c.state !== "ACTIVE" || (c.targetSid && c.targetSid !== "asking" && c.targetSid !== sid)) return;
-  if (!(await db.liveCall.updateMany({ where: { id, state: "ACTIVE", targetTo: { not: null } }, data: NO_TARGET })).count) return;
+  if (!c.targetLabel) return;
+  if (!(await db.liveCall.updateMany({ where: { id, state: "ACTIVE", targetLabel: c.targetLabel, targetTo: { not: null } }, data: NO_TARGET })).count) return; // this transfer, not one started since
   if (!c.leaving) return; // still with us, customer on hold: we decide what's next
-  // We'd already left: ring back whoever sent it, else anyone ready, else the assistant. The customer keeps hearing the music.
-  const phones = await readyPhones(c.businessId), back = phones.find((p) => p.id === c.softphoneId) ?? (await db.softphone.findFirst({ where: { id: c.softphoneId ?? "", ready: true, seenAt: { gte: new Date(Date.now() - SEEN_MS) } } })) ?? phones[0];
-  if (!back) return giveUp(id);
-  await db.liveCall.update({ where: { id }, data: { userId: back.userId, softphoneId: back.id, agentSid: null, agentLabel: "agent", moving: false } });
-  await ringBrowser(await db.liveCall.findUniqueOrThrow({ where: { id } }), back).catch((e) => { console.error("softphone return", e); return giveUp(id); });
+  // We'd already left. The customer keeps hearing the music.
+  await ringBack(id);
 }
 
-/** A browser we rang is gone: an outgoing call it never answered ends; a returned transfer nobody took goes to the assistant. */
+/** Ring the browser that sent it, then anyone else ready, one at a time; then give up to the assistant. */
+async function ringBack(id: string) {
+  const c = await db.liveCall.findUniqueOrThrow({ where: { id } });
+  const sender = await db.softphone.findFirst({ where: { id: c.softphoneId ?? "", ready: true, seenAt: { gte: new Date(Date.now() - SEEN_MS) }, user: { active: true } } }); // they count as busy: with this call
+  const next = [...(sender ? [sender] : []), ...(await readyPhones(c.businessId))].find((p) => !c.tried.includes(p.id));
+  if (!next) return giveUp(id);
+  const now = await db.liveCall.update({ where: { id }, data: { userId: next.userId, softphoneId: next.id, agentSid: null, agentIn: false, agentLabel: `agent-${randomUUID().slice(0, 8)}`, moving: false, tried: { push: next.id } } });
+  try { await ringBrowser(now, next); } catch (e) { console.error("softphone return", e); await ringBack(id); }
+}
+
+/** A browser we rang is gone: an outgoing call it never answered ends; a returned transfer they didn't take goes to the next. */
 async function agentGone(id: string, sid: string) {
   const c = await db.liveCall.findUnique({ where: { id } });
   if (!c || c.agentSid !== sid || c.state === "ENDED" || c.state === "TRANSFERRED" || c.leaving) return;
   if (c.direction === "OUT" && !c.answeredAt) { await endLeg(c.customerSid); return finish(id); }
-  if (!c.agentIn && c.held) await giveUp(id);
+  if (!c.agentIn && c.held && c.tried.length) await ringBack(id);
 }
 
 /** Nobody to hand a held customer back to. */
@@ -387,6 +428,13 @@ async function giveUp(id: string) {
 }
 
 // ---------- buttons ----------
+// +1 also covers these Caribbean countries, at international rates (Telnyx refuses them too).
+const ABROAD = new Set("242 246 264 268 284 345 441 473 649 658 664 721 758 767 784 809 829 849 868 869 876".split(" "));
+/** A number we'd dial: an ordinary Canadian or US one, not premium, not ours. Pure, unit-tested. */
+export function dialable(raw: string): string | null {
+  const n = toE164(raw);
+  return n && /^\+1[2-9]\d{2}[2-9]\d{6}$/.test(n) && !/^\+1(900|976)/.test(n) && !ABROAD.has(n.slice(2, 5)) && n !== smsFrom() ? n : null;
+}
 type Who = Pick<User, "id" | "businessId">;
 async function mine(user: Who, id: unknown) {
   const c = typeof id === "string" ? await going(id) : null;
@@ -397,15 +445,17 @@ async function mine(user: Who, id: unknown) {
 /** Call someone from the browser, showing our number. Their browser rings first (and answers itself), then they do. */
 export async function callOut(user: Who, o: { to: unknown; device: unknown }) {
   if (!softphoneEnabled()) throw new TransitionError("The browser phone isn’t set up.");
-  const to = toE164(typeof o.to === "string" ? o.to : "");
-  if (!to || !/^\+1[2-9]\d{2}[2-9]\d{6}$/.test(to) || /^\+1(900|976)/.test(to)) throw new TransitionError("Enter a Canadian or US phone number.");
-  if (to === smsFrom()) throw new TransitionError("That’s our own number.");
+  const to = dialable(typeof o.to === "string" ? o.to : "");
+  if (!to) throw new TransitionError("Enter a Canadian or US phone number.");
   const p = typeof o.device === "string" ? await db.softphone.findUnique({ where: { userId_device: { userId: user.id, device: o.device } } }) : null;
   if (!p?.ready || p.seenAt.getTime() < Date.now() - SEEN_MS) throw new TransitionError("Turn the phone on first.");
-  if (await db.liveCall.count({ where: { ...live(user.businessId), userId: user.id } })) throw new TransitionError("You’re already on a call.");
   if (await limited(`softphone-call:${user.id}`, 60, 3_600_000)) throw new TransitionError("Too many calls. Wait a few minutes.");
   const client = await clientByPhone(user.businessId, to);
-  const c = await db.liveCall.create({ data: { businessId: user.businessId, clientId: client?.id, direction: "OUT", number: to, state: "RINGING", userId: user.id, softphoneId: p.id } });
+  const c = await db.$transaction(async (tx) => { // two clicks at once can't make two calls
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`softphone-call:${user.id}`}))`;
+    if (await tx.liveCall.count({ where: { ...live(user.businessId), userId: user.id } })) throw new TransitionError("You’re already on a call.");
+    return tx.liveCall.create({ data: { businessId: user.businessId, clientId: client?.id, direction: "OUT", number: to, state: "RINGING", userId: user.id, softphoneId: p.id } });
+  });
   try { await step(() => ringBrowser(c, p)); } catch (e) { await db.liveCall.update({ where: { id: c.id }, data: { state: "ENDED", endedAt: new Date() } }); throw e; }
   return c.id;
 }
@@ -436,8 +486,8 @@ async function transferTarget(user: Who, to: string): Promise<{ to: string; name
     if (!p) throw new TransitionError("They’re not at their phone.");
     return { to: sipOf(p), phone: p.id, name: p.user.name || p.user.email.split("@")[0] };
   }
-  const n = toE164(to);
-  if (!n || /^\+1(900|976)/.test(n) || n === smsFrom()) throw new TransitionError("Enter a Canadian or US phone number.");
+  const n = dialable(to);
+  if (!n) throw new TransitionError("Enter a Canadian or US phone number.");
   return { to: n, name: prettyPhone(n) };
 }
 

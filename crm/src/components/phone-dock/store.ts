@@ -7,7 +7,7 @@ import type { Call, TelnyxRTC } from "@telnyx/webrtc";
 
 export type Card = { name: string; number: string; known: boolean; address?: string | null; next?: string | null; redo?: boolean; href?: string; owing?: string | null };
 export type LiveCall = {
-  id: string; direction: "IN" | "OUT"; state: "RINGING" | "ACTIVE"; mine: boolean; here: boolean; offered: boolean; by: string | null; onHold: boolean;
+  id: string; direction: "IN" | "OUT"; state: "RINGING" | "ACTIVE"; mine: boolean; here: boolean; offered: boolean; returning: boolean; by: string | null; onHold: boolean;
   target: { name: string; in: boolean } | null; leaving: boolean; since: string; card: Card;
 };
 export type Power = "off" | "starting" | "on" | "other-tab" | "blocked" | "failed";
@@ -40,7 +40,7 @@ async function poll() {
   if (polling) return;
   polling = true;
   try {
-    const s = await post<{ enabled: boolean; calls?: LiveCall[]; people?: State["people"]; office?: boolean }>("state", { device: device(), ready: state.power === "on" });
+    const s = await post<{ enabled: boolean; calls?: LiveCall[]; people?: State["people"]; office?: boolean }>("state", { device: device(), ...(state.power === "on" ? { ready: true } : {}) });
     set({ calls: s.calls ?? [], people: s.people ?? [], office: !!s.office });
   } catch { /* offline for a moment: the next one will do */ } finally { polling = false; }
 }
@@ -64,9 +64,9 @@ function onCall(c: Call) {
   const s = String(c.state);
   if (s === "ringing" && c.direction === "inbound") {
     if (c === invite || c === sdk) return;
-    const id = callId(c), mine = state.calls.find((x) => x.id === id);
-    // One we asked for, or our own transfer coming back: pick it up.
-    if (expecting.delete(id) || (mine?.mine && mine.state === "ACTIVE")) return answer(c);
+    const id = callId(c);
+    // Only one we just asked for is picked up by itself; anything else rings, so nobody's microphone opens unasked.
+    if (expecting.delete(id)) return answer(c);
     if (sdk) return; // already talking: it rings elsewhere
     invite = c;
     set({ ringing: id || "unknown" });
@@ -87,6 +87,8 @@ function answer(c: Call) {
   set({ ringing: null });
   void c.answer();
 }
+
+if (typeof window !== "undefined") addEventListener("pagehide", () => { void sdk?.hangup(); }); // really leaving
 
 export async function turnOn() {
   if (state.power === "on" || state.power === "starting") return;
@@ -111,20 +113,26 @@ export async function turnOn() {
   try {
     const [{ TelnyxRTC }, { token }] = await Promise.all([import("@telnyx/webrtc"), post<{ token: string }>("token", { device: device() })]);
     if (!audio) { audio = document.createElement("audio"); audio.autoplay = true; document.body.append(audio); }
-    const c = new TelnyxRTC({ login_token: token, ringtoneFile: "/ringtone.mp3" });
+    const c = new TelnyxRTC({ login_token: token, ringtoneFile: "/ringtone.mp3", hangupOnBeforeUnload: false }); // it would hang up at the "Leave page?" warning, even on Stay
     client = c;
     c.remoteElement = audio;
     c.on("telnyx.ready", () => { if (client === c) { set({ power: "on", error: null }); localStorage.setItem(ON, "1"); void poll(); } });
-    c.on("telnyx.error", () => { if (client === c && state.power === "starting") { turnOff(false); set({ power: "failed" }); } });
+    c.on("telnyx.error", () => { if (client === c && state.power === "starting") failed(null); });
     c.on("telnyx.notification", (n: { type: string; call?: Call }) => { if (n.type === "callUpdate" && n.call) onCall(n.call); });
     await c.connect();
-    setTimeout(() => { if (client === c && state.power === "starting") { turnOff(false); set({ power: "failed" }); } }, 20_000);
+    setTimeout(() => { if (client === c && state.power === "starting") failed(null); }, 20_000);
     renew(c);
   } catch (e) {
-    turnOff(false);
-    set({ power: "failed", error: e instanceof Error ? e.message : null });
+    failed(e instanceof Error ? e.message : null);
   }
 }
+/** Couldn't connect. A phone that had been on keeps trying: nobody's watching for it to have gone quiet. */
+function failed(error: string | null) {
+  turnOff(false);
+  set({ power: "failed", error });
+  if (localStorage.getItem(ON)) setTimeout(() => { if (state.power === "failed") void turnOn(); }, 30_000);
+}
+
 /** The login lasts a day: sign in again halfway, once nobody's talking. */
 function renew(c: TelnyxRTC, wait = 12 * 3_600_000) {
   setTimeout(() => {
@@ -138,6 +146,8 @@ function renew(c: TelnyxRTC, wait = 12 * 3_600_000) {
 export function turnOff(forget = true) {
   if (forget) localStorage.removeItem(ON);
   const c = client;
+  // Only the tab that is the phone says it's off; others just watch.
+  if (c) void post("state", { device: device(), ready: false }).catch(() => {});
   client = null; sdk = null; invite = null;
   void c?.disconnect();
   release?.(); release = null;
@@ -159,8 +169,9 @@ export async function act(action: "hold" | "resume" | "transfer" | "complete" | 
   if (state.busy) return;
   set({ busy: action, error: null });
   try {
+    const c = sdk;
     await post("act", { action, call, to });
-    if (action === "hangup") void sdk?.hangup();
+    if (action === "hangup" && c && sdk === c) void c.hangup(); // not a new call that came in meanwhile
   } catch (e) { set({ error: (e as Error).message }); }
   set({ busy: null });
   await poll();

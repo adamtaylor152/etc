@@ -42,7 +42,7 @@ export function Phone({ dark = false }: { dark?: boolean }) {
     return () => document.removeEventListener("click", go);
   }, [p.power]);
 
-  const shown = p.calls.filter((c) => c.mine || !hidden.includes(c.id));
+  const shown = p.calls.filter((c) => c.mine || c.offered || p.ringing === c.id || !hidden.includes(c.id));
   const on = p.power === "on";
   return (
     <>
@@ -95,6 +95,7 @@ function Clock({ since }: { since: string }) {
 
 function status(c: LiveCall) {
   if (c.state === "RINGING") return c.direction === "IN" ? "Calling now" : "Calling…";
+  if (c.returning) return c.mine ? "The transfer didn’t go through. They’re on hold." : "On hold after a transfer";
   if (c.offered) return `${c.by ?? "Someone"} is transferring this caller to you`;
   if (c.by) return `On the phone with ${c.by}`;
   if (c.target) return c.leaving ? `Handing over to ${c.target.name}` : c.target.in ? `Talking to ${c.target.name}. Caller is on hold.` : `Calling ${c.target.name}. Caller is on hold.`;
@@ -104,8 +105,8 @@ function status(c: LiveCall) {
 function CallCard({ c, onClose }: { c: LiveCall; onClose: () => void }) {
   const p = usePhone();
   const [moving, setMoving] = useState(false);
-  const rings = p.ringing === c.id && (c.offered || (c.state === "RINGING" && c.direction === "IN"));
-  const control = c.mine && c.here && c.state === "ACTIVE";
+  const rings = p.ringing === c.id && (c.offered || c.returning || (c.state === "RINGING" && c.direction === "IN"));
+  const control = c.mine && c.here && c.state === "ACTIVE" && !c.returning;
   const k = c.card;
   return (
     <section aria-label={`Call with ${k.name}`} className={`rounded-xl border bg-white p-4 shadow-xl ${c.state === "RINGING" ? "border-emerald-500" : "border-line"}`}>

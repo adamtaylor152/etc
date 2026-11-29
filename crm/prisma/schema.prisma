@@ -326,7 +326,9 @@ model LiveCall {
   softphoneId String?
   elsewhere   Boolean       @default(false) // answered on the office phone: nothing to control here
   roomSid     String? // Telnyx conference, once the call is in one
-  moving      Boolean       @default(false) // both sides told to join the room
+  rung        String[]      @default([]) // Softphone ids this call rang
+  moving      Boolean       @default(false) // the browser's side told to join the room
+  customerSent Boolean      @default(false) // ...and the customer's
   started     Boolean       @default(false) // Telnyx says the room is running: holds sent before that are lost
   customerIn  Boolean       @default(false)
   agentIn     Boolean       @default(false)
@@ -339,6 +341,7 @@ model LiveCall {
   targetLabel String?
   targetSid   String?
   targetIn    Boolean       @default(false)
+  tried       String[]      @default([]) // Softphone ids rung since a transfer nobody took
   leaving     Boolean       @default(false) // hand the call over as soon as the target answers
   startedAt   DateTime      @default(now())
   answeredAt  DateTime?
