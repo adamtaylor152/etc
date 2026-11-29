@@ -77,7 +77,7 @@ export async function visitChecklist(businessId: string, visitId: string, tx: Tx
   if (!v?.job.checklistTemplateId) return null;
   const t = await tx.checklistTemplate.findFirst({ where: { id: v.job.checklistTemplateId, businessId } });
   if (!t) return null;
-  return tx.visitChecklist.create({ data: { businessId, visitId, templateName: t.name, items: t.items as Prisma.InputJsonValue } });
+  return tx.visitChecklist.upsert({ where: { visitId }, update: {}, create: { businessId, visitId, templateName: t.name, items: t.items as Prisma.InputJsonValue } }); // two people opening it at once
 }
 
 const photoTags = async (tx: Tx, visitId: string) => (await tx.attachment.findMany({ where: { visitId, deletedAt: null, caption: { startsWith: "checklist:" } }, select: { caption: true } })).map((a) => a.caption!);
@@ -105,10 +105,21 @@ export async function assertChecklistDone(tx: Tx, businessId: string, visitId: s
   if (missing.length) throw new TransitionError(`Finish the checklist first: ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "…" : ""}`);
 }
 
-/** What's left before a visit can be marked done, in words (null: nothing). */
-export async function beforeDone(businessId: string, visitId: string, requireSignature: boolean) {
-  const vc = await visitChecklist(businessId, visitId);
-  const list = vc && missingRequired(vc.items as ChecklistItem[], vc.answers as Answers, await photoTags(db, visitId)).length > 0;
-  const sign = requireSignature && !(await db.signature.count({ where: { businessId, visitId, kind: "VISIT" } }));
-  return list && sign ? "the checklist and the client’s signature" : list ? "the checklist" : sign ? "the client’s signature" : null;
+/** What's left before each visit can be marked done, in words. Reading only: opening the day's route must not start its checklists. */
+export async function beforeDone(businessId: string, visits: { id: string; job: { checklistTemplateId: string | null; requireSignature: boolean } }[]) {
+  const out = new Map<string, string>(), ids = visits.map((v) => v.id);
+  if (!ids.length) return out;
+  const [started, templates, photos, signed] = await Promise.all([
+    db.visitChecklist.findMany({ where: { businessId, visitId: { in: ids } } }),
+    db.checklistTemplate.findMany({ where: { businessId, id: { in: visits.flatMap((v) => v.job.checklistTemplateId ?? []) } } }),
+    db.attachment.findMany({ where: { visitId: { in: ids }, deletedAt: null, caption: { startsWith: "checklist:" } }, select: { visitId: true, caption: true } }),
+    db.signature.findMany({ where: { businessId, visitId: { in: ids }, kind: "VISIT" }, select: { visitId: true } }),
+  ]);
+  for (const v of visits) {
+    const own = started.find((c) => c.visitId === v.id), items = (own?.items ?? templates.find((t) => t.id === v.job.checklistTemplateId)?.items) as ChecklistItem[] | undefined;
+    const list = !!items && missingRequired(items, (own?.answers ?? {}) as Answers, photos.filter((p) => p.visitId === v.id).map((p) => p.caption!)).length > 0;
+    const sign = v.job.requireSignature && !signed.some((s) => s.visitId === v.id);
+    if (list || sign) out.set(v.id, list && sign ? "the checklist and the client’s signature" : list ? "the checklist" : "the client’s signature");
+  }
+  return out;
 }

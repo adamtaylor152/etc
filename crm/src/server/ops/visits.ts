@@ -42,7 +42,7 @@ export async function transitionVisit(user: Actor, visitId: string, to: VisitSta
 
 function transitionTx(user: Actor, visitId: string, to: VisitState, extra: TransitionExtra) {
   return db.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "Visit" WHERE id = ${visitId} FOR UPDATE`; // two people at once (Done and Skip): the second sees the first
+    await tx.$queryRaw`SELECT id FROM "Visit" WHERE id = ${visitId} FOR NO KEY UPDATE`; // two people at once (Done and Skip): the second sees the first
     const v = await tx.visit.findFirstOrThrow({
       where: { id: visitId, businessId: user.businessId },
       include: { job: { include: { lineItems: true } }, charges: true, snowEvent: { select: { measuredCm: true } } },

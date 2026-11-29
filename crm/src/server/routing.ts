@@ -2,7 +2,7 @@
 // then the visit's own routeSort (a "today only" reorder) or else the property's standing routeSort (auto-order /
 // "every time" reorders, reused every storm), then address.
 import { OPEN_VISIT } from "./status/visit";
-import { toDbDate, todayLocal } from "./dates";
+import { localDayStart, toDbDate, todayLocal } from "./dates";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { travelMatrix } from "./routing-matrix";
@@ -19,9 +19,9 @@ const include = {
 } satisfies Prisma.VisitInclude;
 export type RouteVisit = Prisma.VisitGetPayload<{ include: typeof include }>;
 
-/** A day's visits. Today also has what a storm still going left to do before midnight: the night's route doesn't end there. */
+/** A day's visits. Today also has what a storm still going left to do before midnight, done since or not: the night's route doesn't end there. */
 export const onDay = (date: string, today = todayLocal()): Prisma.VisitWhereInput => (date === today
-  ? { OR: [{ scheduledDate: toDbDate(date) }, { scheduledDate: { lt: toDbDate(date) }, state: { in: OPEN_VISIT }, snowEvent: { status: "ACTIVE" } }] }
+  ? { OR: [{ scheduledDate: toDbDate(date) }, { scheduledDate: { lt: toDbDate(date) }, snowEvent: { status: "ACTIVE" }, OR: [{ state: { in: OPEN_VISIT } }, { completedAt: { gte: localDayStart(date) } }, { skippedAt: { gte: localDayStart(date) } }] }] }
   : { scheduledDate: toDbDate(date) });
 
 export async function routeVisits(businessId: string, where: Prisma.VisitWhereInput) {

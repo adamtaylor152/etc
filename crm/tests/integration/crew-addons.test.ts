@@ -4,6 +4,7 @@ import { transitionVisit } from "@/server/ops/visits";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
+import { saveAnswers } from "@/server/ops/checklists";
 import { answerPrice } from "@/server/ops/drive-size";
 import { updatePlan } from "@/server/ops/jobs";
 import { dayProgress, runStops, visitScope } from "@/server/runner";
@@ -76,6 +77,16 @@ describe("crew add-ons", () => {
     const r = await (await POST(new Request("http://x/api/run", { method: "POST", body: JSON.stringify({ visitId: v.id, to: "EN_ROUTE" }) }))).json();
     expect(r).toMatchObject({ ok: true, noop: true, state: "COMPLETED", by: expect.any(String) });
     expect((await dayProgress(bid, todayLocal())).find((p) => p.id === owner.id)).toBeTruthy();
+  });
+  it("opening the route says what's left before Done, and starts no checklist", async () => {
+    const tpl = await db.checklistTemplate.create({ data: { businessId: bid, name: "Walk", items: [{ id: "a", label: "Gate shut", type: "CHECKBOX", required: true }] } });
+    const j = await db.job.create({ data: { businessId: bid, number: 77, clientId: (await db.job.findUniqueOrThrow({ where: { id: plan.id } })).clientId, propertyId: plan.propertyId, kind: "ONE_OFF", title: "Walk", billingType: "PER_VISIT", invoiceSchedule: "AFTER_EACH_VISIT", checklistTemplateId: tpl.id, requireSignature: true } });
+    const v = await db.visit.create({ data: { businessId: bid, jobId: j.id, propertyId: plan.propertyId, scheduledDate: toDbDate(todayLocal()), assignees: { create: { userId: crew.id } } } });
+    const days = await Promise.all([1, 2, 3].map(() => runStops(bid, todayLocal(), crew.id)));
+    for (const d of days) expect(d.find((s) => s.visitId === v.id)!.needs).toBe("the checklist and the client’s signature");
+    expect(await db.visitChecklist.count({ where: { visitId: v.id } })).toBe(0);
+    await saveAnswers(crew as never, v.id, { a: true });
+    expect((await runStops(bid, todayLocal(), crew.id)).find((s) => s.visitId === v.id)!.needs).toBe("the client’s signature");
   });
   it("the crew confirm the driveway's size at the stop", async () => {
     me.current = crew;

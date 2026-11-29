@@ -147,6 +147,33 @@ test("a Done can be taken back for a few seconds: nothing was sent", async ({ br
   await crew.close();
 });
 
+test("a Done is sent when they leave the route at once, and on time when they go on to the next stop", async ({ browser }) => {
+  const owner = await browser.newContext({ storageState: STATE.owner });
+  const op = await owner.newPage();
+  const client = await newClient(op, "Leave"), visits: string[] = [];
+  for (const start of ["00:10", "00:20", "00:30"]) {
+    await newJob(op, client.id, { title: unique("Leave"), start, end: "00:50", crew: true });
+    visits.push((await op.locator("a[href^='/visits/']").first().getAttribute("href"))!.split("/").pop()!.split("?")[0]);
+  }
+  await owner.close();
+  const done = async () => Number((await sql<{ n: string }>(`SELECT count(*) AS n FROM "Visit" WHERE id = ANY($1) AND state = 'COMPLETED'`, [visits]))[0].n);
+  const crew = await browser.newContext({ storageState: STATE.crew });
+  const page = await crew.newPage();
+  await page.goto("/run");
+  const stop = page.getByRole("region", { name: "Current stop" });
+  const go = async () => { if (!(await stop.innerText()).includes(client.first)) await page.getByRole("button", { name: new RegExp(`^Go to this stop.*${client.first}`) }).first().click(); await expect(stop).toContainText(client.first); };
+  await go();
+  await stop.getByRole("button", { name: "Done" }).click();
+  await go();
+  await stop.getByRole("button", { name: "Arrived" }).click(); // the next tap doesn't hold the first one up
+  await expect.poll(done, { timeout: 10_000 }).toBe(1);
+  await stop.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("navigation", { name: "Crew" }).getByRole("link", { name: "Time" }).click();
+  await expect(page).toHaveURL(/\/time/);
+  await expect.poll(done, { timeout: 5000 }).toBe(2);
+  await crew.close();
+});
+
 test("the crew say how big a driveway is where they stand; a bigger one waits for the client", async ({ browser }) => {
   const owner = await browser.newContext({ storageState: STATE.owner });
   const op = await owner.newPage();
@@ -154,10 +181,8 @@ test("the crew say how big a driveway is where they stand; a bigger one waits fo
   const [b] = await sql<{ id: string }>('SELECT id FROM "Business" LIMIT 1'), [season] = await sql<{ id: string }>('SELECT id FROM "Season" LIMIT 1'), storm = unique("size").replace(" ", "");
   await sql('INSERT INTO "SnowEvent" (id,"businessId","seasonId",number,name,status,"measuredCm") VALUES ($1,$2,$3,$4,$1,\'COMPLETED\',8)', [storm, b.id, season.id, Math.floor(Math.random() * 1e8)]);
   const visits: string[] = [];
-  for (const start of ["01:00", "01:30"]) {
-    await newJob(op, client.id, { title: unique("Snow shovelling"), start, end: "02:00", crew: true, price: "35" });
-    visits.push((await op.locator("a[href^='/visits/']").first().getAttribute("href"))!.split("/").pop()!.split("?")[0]);
-  }
+  await newJob(op, client.id, { title: unique("Snow shovelling"), start: "01:00", end: "02:00", crew: true, price: "35" });
+  visits.push((await op.locator("a[href^='/visits/']").first().getAttribute("href"))!.split("/").pop()!.split("?")[0]);
   await sql('UPDATE "Visit" SET "snowEventId" = $2 WHERE id = $1', [visits[0], storm]);
   await owner.close();
   const crew = await browser.newContext({ storageState: STATE.crew, viewport: { width: 390, height: 844 } });
@@ -166,11 +191,8 @@ test("the crew say how big a driveway is where they stand; a bigger one waits fo
   const stop = page.getByRole("region", { name: "Current stop" }), size = stop.getByRole("group", { name: "Driveway size" });
   if (!(await size.isVisible())) {
     await page.getByRole("button", { name: /^All stops/ }).click();
-    for (const pick of await page.getByRole("button", { name: new RegExp(`^Go to this stop.*${client.first}`) }).all()) {
-      await pick.click();
-      if (await size.isVisible()) break;
-      await page.getByRole("button", { name: /^All stops/ }).click();
-    }
+    const pick = page.getByRole("button", { name: new RegExp(`^Go to this stop.*${client.first}`) });
+    if (await pick.isVisible()) await pick.click();
   }
   await expect(size).toContainText("Booked as standard");
   await size.getByRole("button", { name: /^Large/ }).click();

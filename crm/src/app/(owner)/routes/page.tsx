@@ -11,7 +11,7 @@ import { DatePick } from "@/components/auto-submit";
 import { RouteReorder } from "@/components/field/route-reorder";
 import { RouteMap } from "@/components/route-map";
 import { Badge, Button, ButtonLink, Card, Empty, Field, Input, PageHeader, btn, figure, inputCls, PeopleChips } from "@/components/ui";
-import { addDays, fromLocalInput, prettyDate, prettyTime, todayLocal, toDbDate } from "@/server/dates";
+import { addDays, fromLocalInput, prettyDate, prettyTime, todayLocal } from "@/server/dates";
 import { business, businessId, db } from "@/server/db";
 import { ON_ROUTE } from "@/server/progress";
 import { clientName } from "@/server/queries";
@@ -36,7 +36,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
   const { visits, groups } = await routeVisits(bid, storm ? { snowEventId: storm.id, state: states } : { ...onDay(day), state: states });
   // An empty page is either a day with nothing on it or one that's all finished: only the second has done stops to show.
   const [cars, melt] = await Promise.all([carsByVisit(visits), meltByVisit(visits)]);
-  const finished = visits.length || showDone ? 0 : await db.visit.count({ where: { businessId: bid, ...ON_ROUTE, ...(storm ? { snowEventId: storm.id } : { scheduledDate: toDbDate(day) }) } });
+  const finished = visits.length || showDone ? 0 : await db.visit.count({ where: { businessId: bid, ...ON_ROUTE, AND: [storm ? { snowEventId: storm.id } : onDay(day)] } });
   const nothing = !visits.length && !finished && !showDone;
   // ETAs run from a set-off time: ?start=HH:MM, else now for today or a storm, else 8am.
   const setOff = /^\d{2}:\d{2}$/.test(String(sp.start)) ? String(sp.start) : null;

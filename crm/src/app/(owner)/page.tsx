@@ -1,4 +1,5 @@
 // Home: what is happening right now (storm, today's route), what needs the owner (to do), then money and pipeline.
+import { onDay } from "@/server/routing";
 import { UNQUOTED } from "@/server/status/pipeline";
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
@@ -68,7 +69,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     db.invoice.findMany({ where: { businessId: bid, status: { in: ["DRAFT", "AWAITING_PAYMENT"] } }, include: { client: true } }),
     db.visitCharge.aggregate({ where: { businessId: bid, invoiceLineItemId: null }, _sum: { totalCents: true } }),
     db.job.aggregate({ where: fixedToInvoice(bid), _sum: { totalCents: true } }),
-    db.visit.findMany({ where: { businessId: bid, scheduledDate: toDbDate(today), state: { not: "CANCELLED" } }, include: { job: { include: { client: true } }, property: true, assignees: { include: { user: true } } }, orderBy: [{ startAt: "asc" }, { property: { routeSort: "asc" } }] }),
+    db.visit.findMany({ where: { businessId: bid, AND: [onDay(today)], state: { not: "CANCELLED" } }, include: { job: { include: { client: true } }, property: true, assignees: { include: { user: true } } }, orderBy: [{ startAt: "asc" }, { property: { routeSort: "asc" } }] }),
     db.task.findMany({ where: { businessId: bid, date: toDbDate(today) }, include: { assignees: { include: { user: true } } }, orderBy: { startAt: "asc" } }),
     db.task.count({ where: { businessId: bid, kind: "TASK", completedAt: null, date: { lte: toDbDate(today) } } }),
     db.unmatchedPayment.count({ where: { businessId: bid, status: "OPEN" } }),

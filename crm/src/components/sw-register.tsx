@@ -1,4 +1,5 @@
 "use client";
+import { myActions, myPhotos } from "./run-queue";
 import { Bell, BellOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -25,17 +26,21 @@ export function ForgetRoutes() {
 }
 
 /** Inside the crew's sign-out form: updates not sent yet wait on this phone for the same person, so say so first. */
-export function WarnUnsent() {
+export function WarnUnsent({ me }: { me: string }) {
   const at = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const form = at.current?.closest("form");
+    let photos = 0;
+    const count = () => void myPhotos(me).then((p) => { photos = p.length; });
+    count();
+    const t = setInterval(count, 5000); // the prompt can't wait for a database
     const ask = (e: Event) => {
-      const n = (JSON.parse(localStorage.getItem("etc-run-queue") || "[]") as unknown[]).length;
-      if (n && !window.confirm(`${n} update${n === 1 ? " hasn’t" : "s haven’t"} been sent yet. ${n === 1 ? "It stays" : "They stay"} on this phone until you sign in on it again. Sign out anyway?`)) e.preventDefault();
+      const n = myActions(me).length + photos;
+      if (n && !window.confirm(`${n} update${n === 1 ? " hasn’t" : "s haven’t"} been sent yet. ${n === 1 ? "It stays" : "They stay"} on this phone until you sign in on it again. Sign out anyway?`)) { e.preventDefault(); e.stopImmediatePropagation(); }
     };
     form?.addEventListener("submit", ask, true);
-    return () => form?.removeEventListener("submit", ask, true);
-  }, []);
+    return () => { clearInterval(t); form?.removeEventListener("submit", ask, true); };
+  }, [me]);
   return <span ref={at} hidden />;
 }
 
@@ -48,11 +53,12 @@ export function WarnUnsaved({ message }: { message: string }) {
     const change = () => { dirty = true; }, saved = () => { dirty = false; };
     const leave = (e: MouseEvent) => {
       const a = (e.target as Element).closest("a[href]");
-      if (dirty && a && !a.getAttribute("href")!.startsWith("#") && (a as HTMLAnchorElement).target !== "_blank" && !window.confirm(message)) { e.preventDefault(); e.stopPropagation(); }
+      if (dirty && a && /^(https?:|\/)/.test(a.getAttribute("href")!) && (a as HTMLAnchorElement).target !== "_blank" && !window.confirm(message)) { e.preventDefault(); e.stopPropagation(); }
     };
     form?.addEventListener("input", change); form?.addEventListener("submit", saved);
-    document.addEventListener("click", leave, true);
-    return () => { form?.removeEventListener("input", change); form?.removeEventListener("submit", saved); document.removeEventListener("click", leave, true); };
+    const other = (e: Event) => { if (dirty && e.target !== form && !window.confirm(message)) { e.preventDefault(); e.stopImmediatePropagation(); } };
+    document.addEventListener("click", leave, true); document.addEventListener("submit", other, true);
+    return () => { document.removeEventListener("submit", other, true); form?.removeEventListener("input", change); form?.removeEventListener("submit", saved); document.removeEventListener("click", leave, true); };
   }, [message]);
   return <span ref={at} hidden />;
 }
