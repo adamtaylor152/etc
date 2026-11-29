@@ -717,6 +717,23 @@ describe("browser phone", () => {
       await ev(c.id, "end", { CallSid: c.sid });
       expect((await get(c.id)).state).toBe("ENDED");
     });
+    it("the card says why they were sent over, with the booking so far and what's on the go", async () => {
+      const c = await inAi();
+      // A booking that didn't go through is kept, and is the reason until the assistant gives one.
+      expect((await tools.book(bid, number, { address: "12 Evergreen Dr SW", services: ["No such service"], payment: "Cash" }, c.sid)).error).toBeTruthy();
+      expect(await get(c.id)).toMatchObject({ aiReason: expect.stringContaining("Booking failed"), aiDraft: { address: "12 Evergreen Dr SW", services: ["No such service"], payment: "Cash" } });
+      const r = await db.request.create({ data: { businessId: bid, clientId: client.id, number: 9000 + n, source: "PHONE", title: `Gutters ${tag}`, services: [] } });
+      await tools.ring_office(bid, number, { reason: "Asked for a person partway through booking", services: ["Snow shovelling"], plan: "Every snowfall", cars: 2 }, c.sid);
+      await vi.waitFor(async () => expect((await get(c.id)).state).toBe("RINGING"));
+      const card = async (u: typeof owner) => { const s = await phoneState(u, { device: u === owner ? "dev-owner-1" : "dev-crew-01" }); return s.enabled ? s.calls.find((x) => x.id === c.id)?.card : undefined; };
+      await db.liveCall.update({ where: { id: c.id }, data: { userId: crew.id } }); // so crew see it too
+      const o = await card(owner), k = await card(crew);
+      expect(o).toMatchObject({ reason: "Asked for a person partway through booking", draft: { lines: ["Snow shovelling · Every snowfall", "Driveway fits 2"], href: `/requests/new?client=${client.id}&call=${c.id}` } });
+      expect(o && "bookings" in o && o.bookings).toContainEqual({ label: `Request #${r.number}: Gutters ${tag}`, href: `/requests/${r.id}` });
+      expect(k).toMatchObject({ reason: "Asked for a person partway through booking", draft: { lines: ["Snow shovelling · Every snowfall", "Driveway fits 2"] } });
+      expect(JSON.stringify(k)).not.toMatch(/href|Request #|notes|email/);
+      await db.request.delete({ where: { id: r.id } });
+    });
     it("nobody picks up: back to the assistant, which says so and won't try again", async () => {
       const c = await inAi();
       await tools.ring_office(bid, number, {}, c.sid);

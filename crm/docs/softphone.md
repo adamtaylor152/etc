@@ -31,6 +31,11 @@ With no assistant, a call nobody answers hears a short "sorry" and gets the usua
   can't press 1, so don't choose one.
 - **Asked for the office:** the assistant's `ring_office` tool pulls the caller off the assistant and rings the same phones. Nobody
   answering brings them back to it, and it offers to take a message. Once per 15 minutes a call. Off with Settings › Calls.
+- **The card** (bottom left) shows everything we know: address, email, tags, notes, what they owe, the last call's summary, and
+  what's on the go (open requests, snow plans, the next visits), each a link. Crew get the address and visits only. A caller the
+  assistant sent over also shows why (`ring_office`'s `reason`; "Booking failed: …" when its `book` was refused) and the booking it
+  had so far, with *Open as a new request* (the request form, filled in). Nothing is saved as a booking until `book` goes through;
+  the draft lives on the call (`LiveCall.aiDraft`) and goes when those rows are swept, two days on.
 - **Answering** opens the caller's client page (owners; not for a number we don't know).
 - **Hold and transfer:** the first one moves both sides into a Telnyx conference. The customer's side is held with our MP3; the
   others stay. Telnyx accepts a hold sent as the conference starts and then does nothing (2 in

@@ -157,7 +157,7 @@ Pass the value `identify` returned for callers on any other number.
 | `redo_times` | `visit_id` (only if there are several) | Open times for a free redo of a visit finished in the last 24 hours. |
 | `book_redo` | `visit_id`, `reason`, and `date` + `window` from `redo_times` (neither if no time works) | Books the redo at no charge and tells you. Refused after 24 hours, or if it's been redone once. |
 | `text_link` | none | Texts their client page link (visits, invoices, card payment) to the number they're calling from. |
-| `ring_office` | none | Rings the phones in Settings › Calls for this caller. Nobody answering brings them back, and it offers to take a message. |
+| `ring_office` | `reason` (a few words: why they want a person), and, when they were partway through a booking, what you have so far under the same names as `book` (`services`, `plan`, `address`, `cars`, `date`, `window`, `payment`, `name`, `access`, `notes`). All optional. | Rings the phones in Settings › Calls for this caller, and shows whoever picks up why, with the booking so far. Nobody answering brings them back, and it offers to take a message. |
 | `storm_status` | none | During a storm: how the route is going, up to how many stops are ahead of them, and a rough time. |
 | `snow_forecast` | none | The week's snow in centimetres, by day, and whether their plan would come if it falls as forecast (its own trigger depth). |
 | `photo_link` | `what` (the job), `address`; new clients also need `name` | Texts a link to send photos, for quoting without a visit. Makes the quote request if they haven't just booked one. |

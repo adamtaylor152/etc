@@ -7,6 +7,7 @@ import { DetailHeader } from "@/components/detail-header";
 import { KeepForm } from "@/components/keep-form";
 import { Button, Card, Field, Input, Textarea, inputCls, PeopleChips, FormActions } from "@/components/ui";
 import { businessId, db } from "@/server/db";
+import { draftFrom, draftLines } from "@/server/ops/softphone";
 import { clientName } from "@/server/queries";
 import { team } from "@/server/schedule";
 import { requestCreate } from "../../work2-actions";
@@ -18,7 +19,9 @@ export default async function NewRequest({ searchParams }: PageProps<"/requests/
   const sp = await searchParams;
   const s = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
   const bid = await businessId();
-  if (!s("client")) return <ClientPick businessId={bid} base="/requests/new" keep={s("date") ? { date: s("date") } : {}} q={s("q")} title="New request" />;
+  // From a call's card: the booking the phone assistant had so far (ops/softphone.ts). The link carries only the call's id.
+  const draft = s("call") ? draftFrom((await db.liveCall.findFirst({ where: { id: s("call"), businessId: bid }, select: { aiDraft: true } }))?.aiDraft) : null;
+  if (!s("client")) return <ClientPick businessId={bid} base="/requests/new" keep={{ ...(s("date") ? { date: s("date") } : {}), ...(s("call") ? { call: s("call") } : {}) }} q={s("q")} title="New request" />;
   const client = await db.client.findFirst({ where: { id: s("client"), businessId: bid }, include: { properties: { where: { archivedAt: null } } } });
   if (!client) notFound();
   const [services, people] = await Promise.all([db.service.findMany({ where: { businessId: bid, active: true }, orderBy: { sortOrder: "asc" } }), team(bid)]);
@@ -33,12 +36,12 @@ export default async function NewRequest({ searchParams }: PageProps<"/requests/
           <section className="space-y-3">
             <h2 className={heading}>What they want</h2>
             {client.properties.length > 0 && <Field label="Property"><select name="propertyId" className={inputCls}>{client.properties.map((p) => <option key={p.id} value={p.id}>{p.formatted}</option>)}</select></Field>}
-            <Field label="Request title"><Input name="title" required placeholder="e.g. Eavestrough cleaning, fall cleanup" /></Field>
+            <Field label="Request title"><Input name="title" required defaultValue={draft?.services?.join(", ") ?? ""} placeholder="e.g. Eavestrough cleaning, fall cleanup" /></Field>
             <fieldset>
               <legend className="mb-1 text-sm font-semibold">Services they asked about</legend>
-              <div className="grid gap-x-5 sm:grid-cols-2">{services.filter((sv) => !sv.isAddon).map((sv) => <label key={sv.id} className={tick}><input type="checkbox" name="service" value={sv.bookingLabel ?? sv.name} className="size-4 shrink-0" />{sv.name}</label>)}</div>
+              <div className="grid gap-x-5 sm:grid-cols-2">{services.filter((sv) => !sv.isAddon).map((sv) => <label key={sv.id} className={tick}><input type="checkbox" name="service" value={sv.bookingLabel ?? sv.name} defaultChecked={!!draft?.services?.some((x) => x === sv.bookingLabel || x === sv.name)} className="size-4 shrink-0" />{sv.name}</label>)}</div>
             </fieldset>
-            <Field label="Details"><Textarea name="details" rows={4} placeholder="What they told you, size of the job, timing…" /></Field>
+            <Field label="Details"><Textarea name="details" rows={draft ? 8 : 4} defaultValue={draft ? `From a call with the phone assistant:\n${draftLines(draft).join("\n")}` : ""} placeholder="What they told you, size of the job, timing…" /></Field>
           </section>
           <fieldset className="space-y-3 border-t border-line-soft pt-5">
             <legend className={`${heading} float-left mb-1 w-full`}>On-site assessment</legend>
