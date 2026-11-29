@@ -81,3 +81,13 @@ describe("classifyInterac", () => {
     expect(classifyInterac("Interac security notice", "We will never ask for your password.")).toBe("other");
   });
 });
+
+describe("an e-Transfer with a tip on top", () => {
+  it("matches its invoice by reference, or by name", () => {
+    const open = [{ id: "a", etransferRef: "ETC-7", balanceCents: 4500, clientName: "Dana Fox", tips: [700] }];
+    expect(matchInvoice({ amountCents: 5200, sender: "Someone Else", refs: ["ETC-7"], message: null }, open)?.id).toBe("a");
+    expect(matchInvoice({ amountCents: 5200, sender: "Dana Fox", refs: [], message: null }, open)?.id).toBe("a");
+    expect(matchInvoice({ amountCents: 5300, sender: "Someone Else", refs: ["ETC-7"], message: null }, open)).toBeNull();
+  });
+});
+

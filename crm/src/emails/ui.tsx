@@ -26,6 +26,8 @@ const mediaCss = (link: string) => `
     .h1 { font-size:26px !important; }
     .stack { display:block !important; width:100% !important; }
     .btn-cell { padding:0 0 10px 0 !important; }
+    .wide { display:none !important; }
+    .big { font-size:34px !important; }
     .stack-pad { padding:14px 0 0 0 !important; text-align:left !important; }
   }`;
 
@@ -130,6 +132,53 @@ export function Button({ href, label, bg = accent(), fg = "#ffffff", border }: {
           </a>
         </td>
       </tr>
+    </Table>
+  );
+}
+
+/** The one thing to do: full width, hard to miss. */
+export function BigButton({ href, label, bg = accent(), fg = "#ffffff" }: { href: string; label: string; bg?: string; fg?: string }) {
+  return (
+    <Table>
+      <tr>
+        <td align="center" {...({ bgcolor: bg } as object)} style={{ borderRadius: 14 }}>
+          <a href={href} style={{ display: "block", padding: "18px 22px", fontFamily: FONT, fontSize: 19, fontWeight: 700, color: fg, textDecoration: "none", borderRadius: 14 }}>{label}</a>
+        </td>
+      </tr>
+    </Table>
+  );
+}
+
+export type TipButton = { pct: number; amount: string; url: string };
+const THANKS = ["Nice work", "Great job", "Above & beyond"], EMOJI = ["☕", "🥪", "🎉"];
+/** Three tips to tap, each opening the invoice page with it picked. */
+export function Tips({ tips, other }: { tips: TipButton[]; other: string }) {
+  return (
+    <Table style={{ background: "#fff7e6", borderRadius: 16 }}>
+      <tr>
+        <td align="center" style={{ padding: "22px 18px 6px" }}>
+          <div style={{ fontFamily: FONT, fontSize: 19, fontWeight: 700, color: NAVY }}>Want to thank the crew?</div>
+          <div style={{ fontFamily: BODY_FONT, fontSize: 14, lineHeight: 1.5, color: INK_SOFT, marginTop: 4 }}>Tips are optional, and split between the people who did your job.</div>
+        </td>
+      </tr>
+      <tr>
+        <td style={{ padding: "12px 14px 4px" }}>
+          <Table>
+            <tr>
+              {tips.map((t, i) => (
+                <td key={t.pct} width={`${Math.floor(100 / tips.length)}%`} style={{ padding: "0 4px" }}>
+                  <a href={t.url} style={{ display: "block", textAlign: "center", background: "#ffffff", border: "2px solid #f3c969", borderRadius: 14, padding: "12px 6px", textDecoration: "none" }}>
+                    <span style={{ display: "block", fontSize: 22, lineHeight: "26px" }}>{EMOJI[i + 3 - tips.length]}</span>
+                    <span style={{ display: "block", fontFamily: FONT, fontSize: 22, fontWeight: 700, color: NAVY, lineHeight: "30px" }}>{t.amount}</span>
+                    <span style={{ display: "block", fontFamily: BODY_FONT, fontSize: 12, color: INK_SOFT }}>{t.pct}%<span className="wide"> · {THANKS[i + 3 - tips.length]}</span></span>
+                  </a>
+                </td>
+              ))}
+            </tr>
+          </Table>
+        </td>
+      </tr>
+      <tr><td align="center" style={{ padding: "8px 18px 18px", fontFamily: BODY_FONT, fontSize: 13 }}><a href={other} style={{ color: NAVY, fontWeight: 600 }}>Another amount</a></td></tr>
     </Table>
   );
 }

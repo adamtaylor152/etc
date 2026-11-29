@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { invoiceSignable, saveSignature } from "@/server/ops/signatures";
 import { TransitionError } from "@/server/status/visit";
-import { tipCents } from "@/server/billing/adjustments";
+import { MAX_TIP_CENTS, tipCents } from "@/server/billing/adjustments";
 import { db } from "@/server/db";
 import { clientIp, limited } from "@/server/http";
 import { getSettings } from "@/server/settings";
@@ -22,8 +22,9 @@ export async function payByCard(f: FormData) {
   const asked = inv.allowPartial && f.get("amount") ? Math.round(Number(f.get("amount")) * 100) : owed;
   const balance = Number.isFinite(asked) ? Math.min(owed, Math.max(50, asked)) : owed;
   if (inv.status !== "AWAITING_PAYMENT" || balance < 50) redirect(`/i/${token}`); // Stripe's minimum is $0.50
-  // Optional tip, only when the business turned tips on: a preset percent, or the amount typed under "Other" when no preset is picked.
-  const tip = (await getSettings(db, inv.businessId)).tipsEnabled ? tipCents(inv.totalCents, String(f.get("tip") || (f.get("tipCustom") ? "custom" : "")), String(f.get("tipCustom") ?? "")) : 0;
+  // The tip showing on the page when they pressed Pay (any amount is theirs to give, up to the cap).
+  const picked = Number(f.get("tipCents") ?? 0);
+  const tip = await tipsOn(inv) && Number.isInteger(picked) && picked > 0 ? Math.min(picked, MAX_TIP_CENTS) : 0;
   // A deposit paid from its quote's page (right after approving) comes back to that page.
   const qt = String(f.get("q") ?? "");
   const q = qt ? await peekToken(db, qt, ["QUOTE"]) : null;
@@ -41,6 +42,20 @@ export async function payByCard(f: FormData) {
     console.error("stripe checkout failed", e);
   }
   redirect(url ?? `${back}?error=${encodeURIComponent("Card payments aren’t working right now. Please try e-Transfer or cash.")}`);
+}
+
+const tipsOn = async (inv: { businessId: string; kind: string }) => inv.kind === "STANDARD" && (await getSettings(db, inv.businessId)).tipsEnabled;
+
+/** Pick (or clear) a tip. Kept on the invoice so an e-Transfer for the balance plus this is read as a tip. */
+export async function chooseTip(f: FormData) {
+  const token = String(f.get("t") ?? "");
+  const t = await peekToken(db, token, ["INVOICE"]);
+  if (!t.ok || !t.token.invoiceId) redirect(`/i/${encodeURIComponent(token)}`);
+  const inv = await db.invoice.findUniqueOrThrow({ where: { id: t.token.invoiceId } });
+  if (inv.status === "AWAITING_PAYMENT" && await tipsOn(inv)) {
+    await db.invoice.update({ where: { id: inv.id }, data: { tipChosenCents: tipCents(inv.totalCents, String(f.get("tip") ?? ""), String(f.get("tipCustom") ?? "")) || null } });
+  }
+  redirect(`/i/${encodeURIComponent(token)}?tip=picked#pay`);
 }
 
 /** Optional "sign to confirm" on the invoice page. */

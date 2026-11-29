@@ -1,0 +1,123 @@
+// Against a real database: the "all done" email stands in for the invoice email, a fixed price is invoiced when its last
+// visit is done, and tips are shared between the crew assigned to the work (in a business of its own).
+import sharp from "sharp";
+import { describe, expect, it } from "vitest";
+import { saveImage } from "@/server/media";
+import { todayLocal, toDbDate } from "@/server/dates";
+import { db } from "@/server/db";
+import { attachmentsFor, renderMessage } from "@/server/email/outbox";
+import { createCustomInvoice, recordPayment, sendInvoice } from "@/server/ops/invoices";
+import { syncStripeRefund } from "@/server/ops/refunds";
+import { tipsByPerson } from "@/server/ops/tips";
+import { transitionVisit } from "@/server/ops/visits";
+
+const tag = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+
+async function setup(opts: { fixed?: boolean; settings?: object; visits?: number; billing?: boolean } = {}) {
+  const t = tag();
+  const biz = await db.business.create({ data: { slug: `ad-${t}`, name: "T", settings: opts.settings ?? {} } });
+  const user = (n: string) => db.user.create({ data: { businessId: biz.id, email: `${n}-${t}@example.test`, name: n } });
+  const [owner, max, ana] = [await user("owner"), await user("max"), await user("ana")];
+  const client = await db.client.create({ data: { businessId: biz.id, firstName: "Dana", lastName: "Fox", email: `dana-${t}@example.test`, source: "MANUAL", ...(opts.billing ? { contacts: { create: { businessId: biz.id, firstName: "Books", email: `books-${t}@example.test`, isBilling: true } } } : {}) } });
+  const property = await db.property.create({ data: { businessId: biz.id, clientId: client.id, formatted: `${t} Done Rd SW, Calgary`, normalized: `${t} done rd sw calgary` } });
+  const job = await db.job.create({ data: { businessId: biz.id, number: 1, clientId: client.id, propertyId: property.id, kind: "ONE_OFF", title: "Snow shovelling", billingType: opts.fixed ? "FIXED_PRICE" : "PER_VISIT", invoiceSchedule: opts.fixed ? "ON_COMPLETION" : "AFTER_EACH_VISIT", totalCents: opts.fixed ? 4500 : null, lineItems: { create: { name: "Driveway", quantity: 1, unitPriceCents: 4500, totalCents: 4500, perVisit: true } } } });
+  const visits = [];
+  for (let i = 0; i < (opts.visits ?? 1); i++) visits.push(await db.visit.create({ data: { businessId: biz.id, jobId: job.id, propertyId: property.id, scheduledDate: toDbDate(todayLocal()), assignees: { create: [{ userId: max.id }, { userId: ana.id }] } } }));
+  const mail = (template: string) => db.emailMessage.findMany({ where: { businessId: biz.id, template } });
+  return { biz, owner, max, ana, client, job, visits, mail };
+}
+
+describe("the all done email", () => {
+  it("stands in for the invoice: one email with the video, the charges, tips and a pay button, and the PDF", async () => {
+    const s = await setup();
+    const png = (c: string) => sharp({ create: { width: 400, height: 300, channels: 3, background: c } }).png().toBuffer();
+    for (const [kind, c] of [["BEFORE", "#ffffff"], ["AFTER", "#333333"]] as const) await saveImage(s.biz.id, { bytes: await png(c), contentType: "image/png" }, { kind, uploadedByType: "USER", sharedWithClient: true, visitId: s.visits[0].id });
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED", { depthCm: 8 });
+    const inv = await db.invoice.findFirstOrThrow({ where: { businessId: s.biz.id } });
+    expect(inv).toMatchObject({ status: "AWAITING_PAYMENT", totalCents: 4500 });
+    const [m] = await s.mail("visit.done");
+    expect(m).toMatchObject({ to: s.client.email, priority: 3 });
+    expect(await s.mail("invoice.sent")).toHaveLength(0);
+    const { html } = await renderMessage(m);
+    expect(html).toContain("All done, <!-- -->Dana");
+    expect(html).toMatch(/api\/before-after\/[^"]+\.gif\?sig=/);
+    expect(html).toContain("$45");
+    for (const [pct, amount] of [[15, "$7"], [25, "$11"], [35, "$16"]]) { expect(html).toContain(`?tip=${pct}#pay`); expect(html).toContain(`>${amount}<`); }
+    expect(await attachmentsFor(m)).toHaveLength(1);
+    // Sending it by hand while that email waits doesn't make a second one.
+    await sendInvoice(s.owner, inv.id);
+    expect(await s.mail("invoice.sent")).toHaveLength(0);
+    // Paid at the door before it goes: it says so, and asks for nothing.
+    await recordPayment(s.owner, { invoiceId: inv.id, method: "CASH", amountCents: 4500 });
+    const paid = (await renderMessage(m)).html;
+    expect(paid).toContain("PAID");
+    expect(paid).not.toContain("?tip=");
+  }, 60_000);
+
+  it("goes out with no charges when invoicing on Done is off, and the invoice is sent on its own", async () => {
+    const s = await setup({ settings: { autoSendVisitInvoices: false } });
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");
+    expect((await db.invoice.findFirstOrThrow({ where: { businessId: s.biz.id } })).status).toBe("DRAFT");
+    expect((await renderMessage((await s.mail("visit.done"))[0])).html).not.toContain("$45");
+  }, 30_000);
+
+  it("a fixed price is invoiced on the last visit, once", async () => {
+    const s = await setup({ fixed: true, visits: 2 });
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");
+    expect(await db.invoice.count({ where: { businessId: s.biz.id } })).toBe(0);
+    await transitionVisit(s.owner, s.visits[1].id, "COMPLETED");
+    expect(await db.invoice.findMany({ where: { businessId: s.biz.id } })).toMatchObject([{ status: "AWAITING_PAYMENT", totalCents: 4500, jobId: s.job.id }]);
+    const last = (await s.mail("visit.done")).find((m) => m.entityId === s.visits[1].id)!;
+    expect((await renderMessage(last)).html).toContain("$45");
+    expect(await s.mail("invoice.sent")).toHaveLength(0);
+    await transitionVisit(s.owner, s.visits[1].id, "SCHEDULED");
+    await transitionVisit(s.owner, s.visits[1].id, "COMPLETED");
+    expect(await db.invoice.count({ where: { businessId: s.biz.id } })).toBe(1);
+  }, 30_000);
+
+  it("an invoice nobody would otherwise get is still emailed: all done is off, or a billing contact gets invoices", async () => {
+    const off = await setup({ settings: { visitDoneEmail: false } });
+    await transitionVisit(off.owner, off.visits[0].id, "COMPLETED");
+    expect(await off.mail("visit.done")).toHaveLength(0);
+    expect((await off.mail("invoice.sent")).map((m) => m.to)).toEqual([off.client.email]);
+    const books = await setup({ billing: true });
+    await transitionVisit(books.owner, books.visits[0].id, "COMPLETED");
+    expect((await books.mail("visit.done")).map((m) => m.to)).toEqual([books.client.email]);
+    expect((await books.mail("invoice.sent")).map((m) => m.to)).toEqual([expect.stringMatching(/^books-/)]);
+  }, 30_000);
+});
+
+describe("tips", () => {
+  it("are split between the crew on the job, kept off the invoice, and come down with a refund", async () => {
+    const s = await setup();
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");
+    const inv = await db.invoice.findFirstOrThrow({ where: { businessId: s.biz.id } });
+    const pi = `pi_${tag()}`;
+    const p = (await recordPayment({ id: null, businessId: s.biz.id }, { invoiceId: inv.id, method: "CARD", amountCents: 4500, tipCents: 701, stripePaymentIntentId: pi }))!;
+    const shares = () => db.tipShare.findMany({ where: { paymentId: p.id }, orderBy: { cents: "desc" } });
+    expect((await shares()).map((x) => x.cents)).toEqual([351, 350]);
+    expect(new Set((await shares()).map((x) => x.userId))).toEqual(new Set([s.max.id, s.ana.id]));
+    expect(await db.invoice.findUniqueOrThrow({ where: { id: inv.id } })).toMatchObject({ status: "PAID", amountPaidCents: 4500 });
+    // Changing who was on it later moves no money.
+    await db.visitAssignee.deleteMany({ where: { visitId: s.visits[0].id } });
+    expect((await tipsByPerson(s.biz.id, todayLocal(), todayLocal())).get(s.max.id)).toBeGreaterThanOrEqual(350);
+    await syncStripeRefund(pi, 301);
+    expect((await shares()).map((x) => x.cents)).toEqual([200, 200]);
+    await syncStripeRefund(pi, 301); // replay
+    expect((await shares()).map((x) => x.cents)).toEqual([200, 200]);
+  }, 30_000);
+
+  it("an e-Transfer over by exactly a suggested or picked tip is the tip; any other extra is credit", async () => {
+    const s = await setup();
+    const make = async () => { const i = await createCustomInvoice(s.owner, { clientId: s.client.id, jobId: s.job.id, subject: "x", lines: [{ name: "Driveway", quantity: 1, unitPriceCents: 4500 }] }); await sendInvoice(s.owner, i.id); return i; };
+    const pay = async (cents: number, chosen?: number) => {
+      const inv = await make();
+      if (chosen) await db.invoice.update({ where: { id: inv.id }, data: { tipChosenCents: chosen } });
+      const p = (await recordPayment({ id: null, businessId: s.biz.id }, { invoiceId: inv.id, method: "ETRANSFER", amountCents: cents }))!;
+      return { tip: p.tipCents, credit: await db.clientCredit.count({ where: { paymentId: p.id } }), shares: (await db.tipShare.findMany({ where: { paymentId: p.id } })).length };
+    };
+    expect(await pay(5200)).toEqual({ tip: 700, credit: 0, shares: 2 });
+    expect(await pay(5350, 850)).toEqual({ tip: 850, credit: 0, shares: 2 });
+    expect(await pay(5300)).toEqual({ tip: null, credit: 1, shares: 0 });
+  }, 30_000);
+});

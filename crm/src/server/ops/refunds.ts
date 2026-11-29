@@ -7,6 +7,7 @@ import { db, type Db, type Tx } from "../db";
 import { enqueue, kickOutbox } from "../email/outbox";
 import { env } from "../env";
 import { logActivity } from "../records";
+import { reshareTip } from "./tips";
 import { TransitionError } from "../status/visit";
 import { splitRefund, stripeEnabled } from "../stripe";
 import { refundCharge, type Refunder } from "../stripe-refunds";
@@ -99,6 +100,7 @@ export async function syncStripeRefund(paymentIntentId: string, refundedTotalCen
       const take = Math.min(tipLeft, Math.max(0, fresh));
       if (take > 0) {
         await tx.payment.update({ where: { id: row.id }, data: { tipRefundedCents: { increment: take } } });
+        await reshareTip(tx, row.id);
         await logActivity(tx, { businessId: row.businessId, type: "payment.refunded", entityType: "Invoice", entityId: row.invoiceId, actorType: "SYSTEM", clientId: row.clientId, data: { amountCents: take, method: row.method, via: "stripe-dashboard", tip: true } });
         fresh -= take;
       }

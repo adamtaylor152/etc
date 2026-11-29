@@ -11,11 +11,11 @@ vi.mock("@/server/stripe", async (orig) => ({
   ...(await orig<typeof import("@/server/stripe")>()),
   tapPi: async (id: string) => pis.get(id),
   tapCancel: async (id: string) => Object.assign(pis.get(id)!, { status: "canceled" }),
-  tapIntent: async (inv: { id: string; businessId: string; balanceCents: number }, key: string) => {
+  tapIntent: async (inv: { id: string; businessId: string; balanceCents: number; tipCents: number }, key: string) => {
     if (created.has(key)) return { ...created.get(key) };
     creates++;
     const id = `pi_${creates}_${Math.random().toString(36).slice(2, 8)}`;
-    const fresh = { id, client_secret: `${id}_secret`, amount: inv.balanceCents, amount_received: 0, status: "requires_payment_method", metadata: { tap: "1", invoiceId: inv.id, businessId: inv.businessId }, latest_charge: null };
+    const fresh = { id, client_secret: `${id}_secret`, amount: inv.balanceCents + inv.tipCents, amount_received: 0, status: "requires_payment_method", metadata: { tap: "1", invoiceId: inv.id, businessId: inv.businessId, ...(inv.tipCents ? { tipCents: String(inv.tipCents) } : {}) }, latest_charge: null };
     pis.set(id, { ...fresh });
     created.set(key, fresh);
     return { ...fresh };
@@ -129,6 +129,23 @@ describe("Tap to Pay", () => {
     expect(pis.get(a.id)?.status).toBe("canceled");
     pis.get((b as { id: string }).id)!.status = "processing"; // a tap going through right now: wait, don't replace it
     expect(await startTap(bid, inv.id)).toMatchObject({ ok: false, status: 409 });
+  }, 30_000);
+
+  it("a tip is charged on top, kept off the invoice, and changing it starts a new intent", async () => {
+    const { bid, inv, t } = await setup();
+    expect((await openInvoices(bid, `Payer${t}`))[0].tips).toEqual([{ pct: 15, cents: 700 }, { pct: 25, cents: 1100 }, { pct: 35, cents: 1600 }]);
+    const a = await startTap(bid, inv.id, 700);
+    expect(a).toMatchObject({ ok: true, amountCents: 5200, tipCents: 700 });
+    expect(await startTap(bid, inv.id, 700)).toEqual(a);
+    const b = (await startTap(bid, inv.id, 1100)) as { id: string };
+    expect(b).toMatchObject({ amountCents: 5600, tipCents: 1100 });
+    expect(pis.get((a as { id: string }).id)?.status).toBe("canceled");
+    Object.assign(pis.get(b.id)!, { status: "succeeded", amount_received: 5600 });
+    expect(await settleTap(b.id)).toMatchObject({ recorded: true });
+    const p = await db.payment.findFirstOrThrow({ where: { invoiceId: inv.id } });
+    expect([p.amountCents, p.tipCents]).toEqual([4500, 1100]);
+    expect(await db.invoice.findUniqueOrThrow({ where: { id: inv.id } })).toMatchObject({ status: "PAID", amountPaidCents: 4500 });
+    expect(await db.clientCredit.count({ where: { paymentId: p.id } })).toBe(0);
   }, 30_000);
 
   it("labels card brands", () => {

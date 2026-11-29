@@ -1,5 +1,6 @@
 // The phone app's team screens (owners): time sheets a week at a time and expenses a month at a time, shaped as the
 // web's /timesheets and /expenses pages show them. Read models only; every change goes through ops/costing.ts.
+import { tipsByPerson } from "./tips";
 import { addDays, dateOnly, mondayOf, todayLocal, toDbDate } from "../dates";
 import { db } from "../db";
 import { signedMediaPath } from "../media";
@@ -26,6 +27,7 @@ export async function timesheetWeek(businessId: string, week?: string | null, no
     }),
     team(businessId),
   ]);
+  const tips = await tipsByPerson(businessId, monday, days[6]);
   const inWeek = entries.filter((e) => days.includes(local(e.startedAt)));
   const jobIds = [...new Set(inWeek.map((e) => e.jobId).filter((x): x is string => !!x))];
   const jobs = new Map((jobIds.length ? await db.job.findMany({ where: { id: { in: jobIds }, businessId }, include: { client: true } }) : []).map((j) => [j.id, `#${j.number} ${clientName(j.client)}`]));
@@ -48,7 +50,7 @@ export async function timesheetWeek(businessId: string, week?: string | null, no
       return {
         id: p.id, name: p.name, color: p.color,
         days: days.map((d) => ({ date: d, minutes: sum(mine.filter((e) => local(e.startedAt) === d)) })),
-        totalMinutes: sum(mine), approvedMinutes: approved, openMinutes: sum(mine) - approved,
+        tipCents: tips.get(p.id) ?? 0, totalMinutes: sum(mine), approvedMinutes: approved, openMinutes: sum(mine) - approved,
         canApprove: mine.some((e) => e.endedAt && !e.approvedAt), canUnapprove: approved > 0, running: mine.some((e) => !e.endedAt),
       };
     }),

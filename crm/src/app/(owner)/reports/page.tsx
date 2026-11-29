@@ -13,6 +13,7 @@ import { instants, parseRange, PRESETS, REPORTS } from "@/server/reports";
 import { TZ, addDays, todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
+import { forecastCheck, SNOW_RATIO } from "@/server/forecast";
 
 export const metadata = { title: "Reports" };
 
@@ -89,6 +90,7 @@ export default async function Reports({ searchParams }: PageProps<"/reports">) {
   const sent = quotes.reduce((a, q) => a + q._count, 0);
   const won = quotes.filter((q) => q.status === "APPROVED" || q.status === "CONVERTED").reduce((a, q) => a + q._count, 0);
   const storms = (season?.events.filter((e) => e.status !== "CANCELLED") ?? []).sort((a, b) => b.number - a.number);
+  const fc = forecastCheck(storms);
   const months = [...byMonth];
   const ranged = `from=${r.from}&to=${r.to}`;
 
@@ -147,6 +149,7 @@ export default async function Reports({ searchParams }: PageProps<"/reports">) {
               </table>
             </div>
           ) : <p className="text-sm text-ink-soft">No storms yet this season.</p>}
+          {fc && <p className="mt-3 text-sm tabular-nums text-ink-soft">Forecast check, {fc.n} forecast storm{fc.n === 1 ? "" : "s"}: measured {fc.avgDiffCm >= 0 ? "+" : "−"}{Math.abs(fc.avgDiffCm)} cm vs forecast on average, more than forecast {fc.under} of {fc.n} times. Best fit {fc.ratio}:1 snow ratio (using {SNOW_RATIO * 10}:1).</p>}
           {storms.length > 0 && <More note={cut(storms.length, "storms", "Latest")} href="/snow" label="See all storms" />}
         </Card>
         <Card title="Hours by person · past 30 days">

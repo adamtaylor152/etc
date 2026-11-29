@@ -16,7 +16,7 @@ export const SettingsSchema = z.object({
   snowAlert: z.boolean().default(true),             // email owners when the forecast meets a plan trigger
   reviewRequests: z.boolean().default(false),
   allowPartialPayments: z.boolean().default(false),
-  tipsEnabled: z.boolean().default(false),          // optional tip (10/15/20% or custom) when a client pays an invoice by card
+  tipsEnabled: z.boolean().default(true),           // optional tip (15/25/35% rounded, or custom) when a client pays an invoice
   reviewDelayHours: z.coerce.number().int().min(1).max(240).default(24), // after a visit is done
   referralRewardCents: z.coerce.number().int().min(0).max(50_000).default(1000), // credit for the referrer
   referralDiscountCents: z.coerce.number().int().min(0).max(50_000).default(0), // credit for the new client // new invoices let clients pay part online       // ask for a Google review after the first job of the season
@@ -81,13 +81,13 @@ export type ToggleKey = { [K in keyof Settings]: Settings[K] extends boolean ? K
 /** Toggles that come with a "days after sending" number (shown beside the switch). */
 export const SETTING_DAYS = { quoteFollowUp: "quoteFollowUpDays", quoteFollowUp2: "quoteFollowUp2Days", lateFee: "lateFeeDays" } as const satisfies Partial<Record<ToggleKey, keyof Settings>>;
 export const SETTING_LABELS: Record<ToggleKey, [string, string]> = {
-  visitDoneEmail: ["“All done” email", "Before & after photos to the client after each visit (5 min after Done)."],
-  autoSendVisitInvoices: ["Invoice per-visit jobs on Done", "One-off jobs get their invoice right away; the pay link rides in the “all done” email."],
+  visitDoneEmail: ["“All done” email", "The before & after video, what the visit came to and a pay button, to the client after each visit (5 min after Done). Sent in place of the invoice email."],
+  autoSendVisitInvoices: ["Invoice jobs on Done", "Per-visit jobs get their invoice right away, and one-off fixed-price jobs when their last visit is done; it goes out in the “all done” email."],
   onMyWayEmail: ["“On my way” email", "Emails the client when you tap On my way."],
   stormHeadsUp: ["Storm heads-up", "Emails every plan client “you’re on our route” when a storm starts."],
   snowAlert: ["Snow alert to owners", "Emails you when the forecast meets a plan trigger in the next 36 hours."],
   allowPartialPayments: ["Partial payments", "New invoices let clients pay part of the balance online (you can change it per invoice)."],
-  tipsEnabled: ["Tips on card payments", "Clients paying an invoice by card can add a tip (10%, 15%, 20% or their own amount). Tips are kept apart from the invoice and from GST."],
+  tipsEnabled: ["Tips", "Clients can add a tip (15%, 25% or 35%, rounded to the dollar, or their own amount) on the invoice page, from the emails and when tapping a card. Split between the crew assigned to the job; kept apart from the invoice and from GST."],
   reviewRequests: ["Google review requests", "Asks clients how the job went, then sends happy ones to Google (needs your review link). How often: Marketing."],
   dailyDigest: ["6 a.m. daily digest", "Today’s visits, late work, unbilled charges and failed emails."],
   quoteFollowUp: ["Quote follow-up", "A reminder if the client hasn’t answered, by email or text (however the quote was last sent)."],

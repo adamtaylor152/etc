@@ -9,7 +9,9 @@ import { Button, ButtonLink, Card, PageHeader, btn, inputCls } from "@/component
 import { timeAdd, timeApprove, timeDelete, timeStop, timeUnapprove, timeUpdate } from "../costing-actions";
 import { addDays, mondayOf, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
+import { cad } from "@/server/money";
 import { hm } from "@/server/ops/costing";
+import { tipsByPerson } from "@/server/ops/tips";
 import { personName, team } from "@/server/schedule";
 
 export const metadata = { title: "Time sheets" };
@@ -36,6 +38,7 @@ export default async function Timesheets({ searchParams }: PageProps<"/timesheet
     db.timeEntry.findMany({ where: { businessId: bid, startedAt: { gte: new Date(`${addDays(monday, -1)}T00:00:00Z`), lt: new Date(`${addDays(monday, 8)}T00:00:00Z`) } }, include: { user: true }, orderBy: { startedAt: "asc" } }),
     team(bid),
   ]);
+  const tips = await tipsByPerson(bid, monday, days[6]);
   const inWeek = entries.filter((e) => days.includes(local(e.startedAt)));
   const jobIds = [...new Set(inWeek.map((e) => e.jobId).filter((x): x is string => !!x))];
   const jobs = new Map((jobIds.length ? await db.job.findMany({ where: { id: { in: jobIds } }, include: { client: true } }) : []).map((j) => [j.id, `#${j.number} ${j.client.firstName} ${j.client.lastName}`.trim()]));
@@ -77,6 +80,7 @@ export default async function Timesheets({ searchParams }: PageProps<"/timesheet
                 <th scope="col" className="border-b border-l border-line px-3 py-2.5 text-right font-medium">Total</th>
                 <th scope="col" className="border-b border-line px-3 py-2.5 text-right font-medium">Approved</th>
                 <th scope="col" className="whitespace-nowrap border-b border-line px-3 py-2.5 text-right font-medium">Not yet</th>
+                <th scope="col" className="border-b border-line px-3 py-2.5 text-right font-medium">Tips</th>
                 <th scope="col" className="border-b border-line px-4 py-2.5"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -93,6 +97,7 @@ export default async function Timesheets({ searchParams }: PageProps<"/timesheet
                     <td className={`whitespace-nowrap border-l border-line px-3 py-3 text-right font-semibold tabular-nums ${cellB}`}>{hm(ok + open)}</td>
                     <td className={`whitespace-nowrap px-3 py-3 text-right tabular-nums ${cellB} ${ok ? "font-medium text-emerald-700" : "text-ink-faint"}`}>{ok ? hm(ok) : "–"}</td>
                     <td className={`whitespace-nowrap px-3 py-3 text-right tabular-nums ${cellB} ${open ? "font-medium text-amber-800" : "text-ink-faint"}`}>{open ? hm(open) : "–"}</td>
+                    <td className={`whitespace-nowrap px-3 py-3 text-right tabular-nums ${cellB} ${tips.get(p.id) ? "font-medium" : "text-ink-faint"}`}>{tips.get(p.id) ? cad(tips.get(p.id)!) : "–"}</td>
                     <td className={`px-4 py-2 ${cellB}`}>
                       <span className="flex justify-end gap-1.5 whitespace-nowrap sm:flex-wrap">
                         {mine.some((e) => e.endedAt && !e.approvedAt) && <form action={timeApprove}>{hid}<Button variant="secondary" className={small}><Check className="size-4 text-emerald-700" strokeWidth={2} aria-hidden />Approve week</Button></form>}
