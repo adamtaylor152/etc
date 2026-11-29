@@ -1,4 +1,5 @@
 // Job costing card: profit bar (revenue − labour − expenses), time entries, expenses, and forms to add both.
+import Link from "next/link";
 import { Paperclip, Trash2 } from "lucide-react";
 import { expenseAdd, expenseDelete, timeAdd, timeDelete } from "@/app/(owner)/costing-actions";
 import { dateOnly, prettyDate, todayLocal } from "@/server/dates";
@@ -15,16 +16,17 @@ export async function JobCosting({ businessId, jobId, people, back }: { business
   const del = "inline-flex size-9 max-sm:size-11 shrink-0 items-center justify-center rounded-lg text-ink-soft hover:bg-red-50 hover:text-red-700";
   const legend = (dot: string, label: string) => <span className="flex items-center gap-1.5"><span className={`size-2 rounded-full ${dot}`} aria-hidden />{label}</span>;
   return (
-    <Card title="Profit" actions={<p className="text-sm tabular-nums"><span className={`font-display text-xl font-semibold ${p.profitCents < 0 ? "text-red-700" : "text-emerald-700"}`}>{cad(p.profitCents)}</span>{p.marginPct != null && <span className="ml-1.5 text-ink-soft">{p.marginPct}% margin</span>}</p>}>
+    <Card title={p.expected ? "Expected profit" : "Profit"} actions={<p className="text-sm tabular-nums"><span className={`font-display text-xl font-semibold ${p.profitCents < 0 ? "text-red-700" : p.expected || p.uncosted.length ? "text-navy" : "text-emerald-700"}`}>{cad(p.profitCents)}</span>{p.marginPct != null && <span className="ml-1.5 text-ink-soft">{p.marginPct}% margin</span>}</p>}>
       <div className="mb-3 flex h-2 overflow-hidden rounded-full bg-tint" aria-hidden>
         <span className="bg-amber-500" style={{ width: `${pct(p.labourCents)}%` }} /><span className="bg-red-500" style={{ width: `${pct(p.expenseCents)}%` }} /><span className="bg-emerald-600" style={{ width: `${pct(Math.max(0, p.profitCents))}%` }} />
       </div>
       <dl className="mb-5 grid grid-cols-2 gap-x-3 gap-y-3 text-xs sm:grid-cols-4">
-        <div><dt className="font-medium text-ink-soft">Revenue</dt><dd className="mt-0.5 text-sm font-semibold tabular-nums">{cad(p.revenueCents)}</dd></div>
+        <div><dt className="font-medium text-ink-soft">{p.expected ? "Expected revenue" : "Revenue"}</dt><dd className="mt-0.5 text-sm font-semibold tabular-nums">{cad(p.revenueCents)}</dd></div>
         <div><dt className="font-medium text-ink-soft">{legend("bg-amber-500", `Labour · ${hm(p.minutes)}`)}</dt><dd className="mt-0.5 text-sm font-semibold tabular-nums">{cad(p.labourCents)}</dd></div>
         <div><dt className="font-medium text-ink-soft">{legend("bg-red-500", "Expenses")}</dt><dd className="mt-0.5 text-sm font-semibold tabular-nums">{cad(p.expenseCents)}</dd></div>
         <div><dt className="font-medium text-ink-soft">{legend("bg-emerald-600", "Profit")}</dt><dd className="mt-0.5 text-sm font-semibold tabular-nums">{cad(p.profitCents)}</dd></div>
       </dl>
+      {p.uncosted.length > 0 && <p className="-mt-2 mb-4 text-sm text-ink-soft">No hourly cost is set for {p.uncosted.join(" or ")}, so their time counts as $0. <Link href="/settings/team" className="font-semibold text-blue hover:text-blue-deep">Set it in Team</Link></p>}
       <div className="grid gap-x-8 gap-y-6 border-t border-line-soft pt-4 md:grid-cols-2">
         <div>
           <h3 className="mb-1 text-sm font-semibold">Time</h3>

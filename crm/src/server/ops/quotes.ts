@@ -209,7 +209,7 @@ export async function markQuoteApproved(user: Actor, quoteId: string, optionKey?
     const options = quoteOptions(q.options);
     const option = options.find((o) => o.key === optionKey);
     if (options.length && !option) throw new TransitionError("Pick which option the client chose");
-    await approveOnce(tx, q, { approvedAt: new Date(), approvedByName: "Approved by phone/in person", ...(option ? { chosenOption: option.key, ...(await money(tx, user.businessId, q.lineItems, q, option.key)) } : {}) });
+    await approveOnce(tx, q, { approvedAt: new Date(), approvedByName: "Approved by phone or in person", ...(option ? { chosenOption: option.key, ...(await money(tx, user.businessId, q.lineItems, q, option.key)) } : {}) });
     await createDepositInvoice(tx, quoteId);
     await logActivity(tx, { businessId: user.businessId, type: "quote.approved", entityType: "Quote", entityId: quoteId, actorType: "USER", actorUserId: user.id, clientId: q.clientId, ...(option ? { data: { option: option.name } } : {}) });
   });

@@ -21,10 +21,11 @@ export default async function Review({ params, searchParams }: PageProps<"/r/[to
   const c = await db.client.findUniqueOrThrow({ where: { id: r.clientId } });
 
   if (r.feedback || sp.sent) return <Done page title={`Thank you, ${c.firstName}.`}>We read every word, and we’ll be in touch to make it right.</Done>;
+  if (r.rating && r.rating >= 4 && !biz.googleReviewUrl) return <Done page title={`Thank you, ${c.firstName}.`}>We’re glad you’re happy with the work. It means a lot to us.</Done>;
   if (r.rating && r.rating >= 4) return (
     <>
       <PageTitle title={`Thank you, ${c.firstName}`} sub="Would you share that on Google? It helps neighbours find a local business, and it means a lot to us." />
-      {biz.googleReviewUrl && <a href={`/r/${token}/go`} className={cta()}>Leave a Google review</a>}
+      <a href={`/r/${token}/go`} className={cta()}>Leave a Google review</a>
     </>
   );
   if (r.rating) return (

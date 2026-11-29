@@ -24,12 +24,12 @@ export type AutoConfig = z.infer<typeof AutoConfig>;
 const b = (type: Block["type"], text = "", url = ""): Block => ({ type, text, url });
 export const AUTOMATIONS: Record<AutomationKey, { name: string; blurb: string; subject: string; blocks: () => Block[] }> = {
   WINBACK: {
-    name: "Win-back", blurb: "Past clients we haven't seen in a while, with nothing booked, quoted or requested. At most once a year each.",
-    subject: "It's been a while. Need a hand?",
-    blocks: () => [b("heading", "Hi {{first_name}}, it's been a while!"), b("text", "Thanks again for having us over. If there's snow to clear, a yard to tidy or an odd job that's been waiting, we'd be glad to help again."), b("button", "Book a job", `${env.siteUrl}/book.html`)],
+    name: "Win-back", blurb: "Past clients we haven’t seen in a while, with nothing booked, quoted or requested. At most once a year each.",
+    subject: "It’s been a while. Need a hand?",
+    blocks: () => [b("heading", "Hi {{first_name}}, it’s been a while!"), b("text", "Thanks again for having us over. If there’s snow to clear, a yard to tidy or an odd job that’s been waiting, we’d be glad to help again."), b("button", "Book a job", `${env.siteUrl}/book.html`)],
   },
   RENEWAL: {
-    name: "Snow plan renewal", blurb: "Clients on last season's every-snowfall plan who haven't renewed, before the season starts, with one reminder. Stops the moment they renew.",
+    name: "Snow plan renewal", blurb: "Clients on last season’s every-snowfall plan who haven’t renewed, before the season starts, with one reminder. Stops the moment they renew.",
     subject: "Keep your every-snowfall plan?",
     blocks: () => [b("heading", "Stay on our snow route, {{first_name}}?"), b("text", "Thanks for being on the every-snowfall plan last winter. Renew in one tap: same address, same price, and nothing to pay now."), b("button", "Renew my plan", RENEW_LINK)],
   },

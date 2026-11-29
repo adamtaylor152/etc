@@ -13,11 +13,15 @@ const QUOTE_STAGE: Record<QuoteStatus, Stage> = {
 };
 export const quoteStage = (status: QuoteStatus): Stage => QUOTE_STAGE[status];
 
+/** An open request nobody has quoted yet: what "new" counts mean on Home, Requests and the pipeline. */
+export const UNQUOTED = { quotes: { none: {} } } as const;
+
 /** A request shows as its own card only until it has a quote or a job (then that card stands for it); null = no card. */
 export function requestStage(r: { status: RequestStatus; quotes: number; jobs: number }): Stage | null {
   if (r.status === "ARCHIVED") return r.jobs ? null : "lost";
   if (r.quotes) return null;
-  if (r.jobs || r.status === "CONVERTED") return "won"; // booked straight to a job (e.g. online snow shovelling)
+  // Booked straight to a job. A booking that also asked for something quoted keeps its status: that quote is still owed.
+  if (r.status === "CONVERTED") return "won";
   return r.status === "ASSESSMENT_SCHEDULED" ? "assessment" : "new";
 }
 

@@ -117,7 +117,8 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
               : <Link href={`/clients/${v.job.clientId}`} className={`${heroBtn} border border-white/35 text-white hover:bg-white/10`}><User className="size-4" aria-hidden />Client</Link>}
           </div>
         </div>
-        {sp.error && <div className="lg:col-span-2 [&>p]:mb-0"><Flash error={sp.error} /></div>}
+        {sp.error && <div className="lg:col-span-2 [&>p]:mb-0"><Flash error={sp.error} />
+      {sp.paid && <Notice tone="good">Payment recorded.</Notice>}</div>}
 
         <div className="flex min-w-0 flex-col gap-5">
         {hasNotes && (

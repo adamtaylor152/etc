@@ -35,7 +35,7 @@ export function ChecklistEditor({ action, t, services }: { action: (f: FormData)
                 <button type="button" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move item ${i + 1} up`} title="Move up" className={iconBtn}><ArrowUp className="size-4" aria-hidden /></button>
                 <button type="button" disabled={i === items.length - 1} onClick={() => move(i, 1)} aria-label={`Move item ${i + 1} down`} title="Move down" className={iconBtn}><ArrowDown className="size-4" aria-hidden /></button>
               </span>
-              <input value={it.label} onChange={(e) => set(i, { label: e.target.value })} placeholder="What to check" aria-label={`Item ${i + 1} label`} className={`${inputCls} min-w-48 flex-1 basis-56`} />
+              <textarea rows={1} value={it.label} onChange={(e) => set(i, { label: e.target.value.replace(/\n/g, " ") })} placeholder="What to check" aria-label={`Item ${i + 1} label`} className={`${inputCls} field-sizing-content min-w-48 flex-1 basis-56 resize-none`} />
               <select value={it.type} onChange={(e) => set(i, { type: e.target.value })} aria-label={`Item ${i + 1} answer type`} className={`${inputCls} basis-32 sm:w-36 sm:flex-none`}>{Object.entries(TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
               <label className={tick}><input type="checkbox" checked={it.required} onChange={(e) => set(i, { required: e.target.checked })} className="size-5" />Required</label>
               <label className={tick}><input type="checkbox" checked={it.showClient} onChange={(e) => set(i, { showClient: e.target.checked })} className="size-5" />Show client</label>

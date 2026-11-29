@@ -5,6 +5,9 @@ import { Download, Printer } from "lucide-react";
 import { DetailHeader } from "@/components/detail-header";
 import { Empty, btn } from "@/components/ui";
 import { businessId } from "@/server/db";
+import { STORM } from "@/components/status";
+import { VISIT_STATUS_LABEL } from "@/server/status/job";
+import { skipLabel } from "@/server/status/visit";
 import { stormReport } from "@/server/stormReport";
 
 export const metadata = { title: "Storm report" };
@@ -29,7 +32,7 @@ export default async function StormReport({ params }: PageProps<"/snow/[id]/repo
       </div>
       <div className="rounded-xl border border-line bg-white p-4 text-sm shadow-card sm:p-6 print:rounded-none print:border-0 print:p-0 print:shadow-none">
         <h2 className="font-display text-xl font-semibold">Proof of service · {ev.name}</h2>
-        <p className="mt-1 tabular-nums text-ink-soft">{ev.season.name} · {ev.forecastCm != null ? `forecast ${ev.forecastCm} cm` : "no forecast depth"} · {ev.measuredCm != null ? `measured ${ev.measuredCm} cm` : "depth not measured"} · {ev.pushCount} push{ev.pushCount > 1 ? "es" : ""} · status {ev.status.toLowerCase()}</p>
+        <p className="mt-1 tabular-nums text-ink-soft">{ev.season.name} · {ev.forecastCm != null ? `forecast ${ev.forecastCm} cm` : "no forecast depth"} · {ev.measuredCm != null ? `measured ${ev.measuredCm} cm` : "depth not measured"} · {ev.pushCount} push{ev.pushCount > 1 ? "es" : ""} · {STORM[ev.status][0].toLowerCase()}</p>
         {rows.length ? (
           <div className="mt-4 overflow-x-auto print:overflow-visible">
             <table className="w-full min-w-[46rem] border-collapse print:min-w-0">
@@ -49,7 +52,7 @@ export default async function StormReport({ params }: PageProps<"/snow/[id]/repo
                       )}
                     </td>
                     <td className="py-2.5 pr-3 text-right">{r.push}</td>
-                    <td className="py-2.5 pr-3">{words(r.state)}{r.skipReason && <div className="text-xs text-ink-soft">{words(r.skipReason)}{r.skipNote && `: ${r.skipNote}`}</div>}</td>
+                    <td className="py-2.5 pr-3">{r.state === "SCHEDULED" ? "Not done" : VISIT_STATUS_LABEL[r.state]}{r.skipReason && <div className="text-xs text-ink-soft">{skipLabel(r.skipReason)}{r.skipNote && `: ${r.skipNote}`}</div>}</td>
                     <td className="whitespace-nowrap py-2.5 pr-3">{r.arrived}</td>
                     <td className="whitespace-nowrap py-2.5 pr-3">{r.completed || r.skipped}</td>
                     <td className="whitespace-nowrap py-2.5 pr-3 text-right">{r.depthCm != null ? `${r.depthCm} cm` : ""}</td>

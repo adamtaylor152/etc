@@ -49,7 +49,7 @@ export default async function Unmatched({ searchParams }: PageProps<"/payments/u
   const shown = all ? items : items.slice(0, FIRST);
   return (
     <div className="max-w-4xl">
-      <PageHeader title="Payments to match" sub="e-Transfers we couldn’t tie to an invoice automatically. Match each one to its invoice, split it across invoices, or dismiss it."
+      <PageHeader title="Payments to match" sub="e‑Transfers we couldn’t tie to an invoice automatically. Match each one to its invoice, split it across invoices, or dismiss it."
         actions={<ButtonLink href="/payments">All payments</ButtonLink>} />
       <Flash error={sp.error} />
       {sp.applied && <Notice tone="good">Applied. Receipts are on their way.</Notice>}
@@ -151,7 +151,7 @@ export default async function Unmatched({ searchParams }: PageProps<"/payments/u
           )}
         </div>
         </InvoiceChoices>
-      ) : <div><Empty>Nothing to match. Every payment found its invoice. New e-Transfers that can’t be tied to an invoice will wait here.</Empty></div>}
+      ) : <div><Empty>Nothing to match. Every payment found its invoice. New e‑Transfers that can’t be tied to an invoice will wait here.</Empty></div>}
       {recent.length > 0 && (
         <Card title="Recently handled" className="mt-5">
           <ul className="divide-y divide-line-soft text-sm">

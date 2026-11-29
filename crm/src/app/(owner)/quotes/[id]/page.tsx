@@ -10,7 +10,7 @@ import { QUOTE } from "@/components/status";
 import { Gallery } from "@/components/gallery";
 import { QuoteLinesEditor } from "@/components/quote-lines";
 import { RecordPanel } from "@/components/record-panel";
-import { Badge, Button, Card, Dl, Field, Input, Notice, Textarea, btn, inputCls, FormActions } from "@/components/ui";
+import { Badge, Button, Card, Dl, Field, Input, Notice, Textarea, btn, inputCls, FormActions, ButtonLink } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
 import { Menu, type MenuItem } from "@/components/menu";
 import { Archive, Copy, Download, Eye } from "lucide-react";
@@ -80,6 +80,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
       {valued && !chosen && <p className="text-right text-xs text-ink-soft">Valued at “{valued.name}” until the client chooses an option.</p>}
     </dl>
   );
+  const approvedBy = q.approvedByName?.replace(/^Approved by /, "").replace("phone/in person", "phone or in person"); // the owner's own approval is stored as a sentence
   return (
     <>
       <DetailHeader
@@ -104,6 +105,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
         </>}
       />
       <Flash error={sp.error} />
+      {typeof sp.error === "string" && sp.error.startsWith("The client needs an address") && <p className="mb-4"><ButtonLink href={`/clients/${q.clientId}/properties/new`}>Add an address for {first}</ButtonLink></p>}
       {sp.sent && <Notice tone="good">{sp.sent === "text" ? `Quote texted to ${prettyPhone(q.client.phone)}.` : `Quote emailed to ${q.client.email}.`}</Notice>}
       {sp.saved && <Notice tone="good">Saved.</Notice>}
       {sp.template && <Notice tone="good">Template saved. Pick it when you start a new quote; rename or delete it in <Link href="/settings" className="underline underline-offset-2">Settings</Link>.</Notice>}
@@ -120,7 +122,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
         <div className="min-w-0 space-y-5 lg:col-span-2">
           {q.status === "APPROVED" && (
             <Card title="Approved: book it" className="border-emerald-200">
-              <p className="mb-3 max-w-[70ch] text-sm">Approved by <span className="font-semibold">{q.approvedByName}</span> · <span className="tabular-nums">{prettyDateTime(q.approvedAt)}</span>{chosen && <> · chose <span className="font-semibold">{chosen.name}</span></>} · total <span className="font-semibold tabular-nums">{cad(q.totalCents)}</span></p>
+              <p className="mb-3 max-w-[70ch] text-sm">Approved by <span className="font-semibold">{approvedBy}</span> · <span className="tabular-nums">{prettyDateTime(q.approvedAt)}</span>{chosen && <> · chose <span className="font-semibold">{chosen.name}</span></>} · total <span className="font-semibold tabular-nums">{cad(q.totalCents)}</span></p>
               <form action={quoteConvert} className="grid items-end gap-3 sm:grid-cols-3">
                 {hidden}
                 <Field label="First visit" hint="Blank = schedule later"><Input type="date" name="date" /></Field>
@@ -212,7 +214,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
           <Card title="Details">
             {deposit && <p className="mb-2 rounded-lg bg-tint px-3 py-2.5 text-sm">Deposit <span className="tabular-nums">{cad(depositCents(q.totalCents, q.depositType, q.depositValue))}</span>{q.depositRequired && " (required)"}: {deposit.status === "PAID" ? <span className="font-semibold text-emerald-700">paid</span> : deposit.status === "VOID" ? <>not needed, <Link href={`/invoices/${deposit.id}`} className={link}>invoice #{deposit.number}</Link> was voided{deposit.voidReason ? ` (${deposit.voidReason.charAt(0).toLowerCase()}${deposit.voidReason.slice(1)})` : ""}</> : <><Link href={`/invoices/${deposit.id}`} className={link}>invoice #{deposit.number}</Link> · <Link href={`/clients/${q.clientId}/collect?invoice=${deposit.id}`} className={link}>record deposit</Link></>}{deposit.appliedToInvoiceId && deposit.status !== "VOID" && " · applied to the job invoice"}</p>}
             {!deposit && q.depositType !== "NONE" && <p className="mb-2 text-sm text-ink-soft">Deposit <span className="tabular-nums">{cad(depositCents(q.totalCents, q.depositType, q.depositValue))}</span>{q.depositRequired && " (required)"}: invoiced when the client approves.</p>}
-            <Dl rows={[["Sent", q.sentAt ? `${prettyDateTime(q.lastSentAt ?? q.sentAt)} by ${q.lastSentVia === "SMS" ? "text" : "email"}` : "Not yet"], ["Good until", prettyDate(dateOnly(q.validUntil))], ["Approved", q.approvedAt ? `${prettyDateTime(q.approvedAt)} by ${q.approvedByName}` : null], ["Option chosen", chosen?.name ?? null]]} />
+            <Dl rows={[["Sent", q.sentAt ? `${prettyDateTime(q.lastSentAt ?? q.sentAt)} by ${q.lastSentVia === "SMS" ? "text" : "email"}` : "Not yet"], ["Good until", prettyDate(dateOnly(q.validUntil))], ["Approved", q.approvedAt ? `${prettyDateTime(q.approvedAt)} by ${approvedBy}` : null], ["Option chosen", chosen?.name ?? null]]} />
             {awaiting && !textable && <p className="mt-2 text-xs text-ink-soft">Send by text is offered when texting is set up and the client has a mobile number, said yes to text updates and hasn’t texted STOP.</p>}
             <div className="mt-3 space-y-3 border-t border-line-soft pt-3">
               {awaiting && (

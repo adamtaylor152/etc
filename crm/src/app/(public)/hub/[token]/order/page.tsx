@@ -38,7 +38,7 @@ export default async function HubOrderPage({ params, searchParams }: PageProps<"
         sub={<>{job ? `Same as “${job.title}”. Change anything you like.` : `Hi ${c.firstName}. Pick what you need and where.`} Prices include tax; pay after the job.</>} />
       <BookingForm services={list} prices={prices} phone={env.phone} mapsKey={mapsKey()} hub={{
         back: `/hub/${token}`, payment: c.preferredPayment === "CASH" ? "Cash" : "e-Transfer", order: hubOrder.bind(null, token),
-        properties: c.properties.map((p) => ({ id: p.id, address: p.formatted, size: p.driveSize ? SIZES[p.driveSize].short : null })),
+        properties: c.properties.map((p) => ({ id: p.id, address: p.formatted, size: p.driveSize ? SIZES[p.driveSize].short : null, extraWalk: p.extraWalk })),
         ...(job ? { prefill: {
           services: labels, propertyId: c.properties.find((p) => p.id === job.propertyId)?.id,
           note: labels.includes(OTHER) ? `Same as last time: ${job.title}` : undefined,

@@ -61,7 +61,7 @@ export default async function Reports({ searchParams }: PageProps<"/reports">) {
   const profits = (await Promise.all(costedJobs.map(async (j) => ({ ...j, ...(await jobProfit(bid, j.id)) })))).sort((a, b) => b.profitCents - a.profitCents);
   const [payments, lines, season, quotes, visitsDone] = await Promise.all([
     db.payment.findMany({ where: { businessId: bid, receivedAt: when }, include: { invoice: { select: { propertyId: true } } } }),
-    db.invoiceLineItem.findMany({ where: { invoice: { businessId: bid, status: { in: ["PAID", "AWAITING_PAYMENT"] }, issuedOn: { gte: toDbDate(r.from), lte: toDbDate(r.to) } } }, select: { name: true, totalCents: true } }),
+    db.invoiceLineItem.findMany({ where: { invoice: { businessId: bid, kind: "STANDARD", status: { in: ["PAID", "AWAITING_PAYMENT"] }, issuedOn: { gte: toDbDate(r.from), lte: toDbDate(r.to) } } }, select: { name: true, totalCents: true } }),
     db.season.findFirst({ where: { businessId: bid, startsOn: { lte: toDbDate(today) }, endsOn: { gte: toDbDate(today) } }, include: { events: { include: { visits: { select: { state: true } }, invoices: { select: { totalCents: true, status: true } } } } } }),
     db.quote.groupBy({ by: ["status"], where: { businessId: bid, sentAt: when }, _count: true }),
     db.visit.count({ where: { businessId: bid, state: "COMPLETED", completedAt: when } }),

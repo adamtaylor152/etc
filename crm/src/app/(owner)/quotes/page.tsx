@@ -48,7 +48,7 @@ export default async function Quotes({ searchParams }: PageProps<"/quotes">) {
         { label: "Sent", value: cad(sent._sum.totalCents ?? 0), sub: `${figure(sent._count._all)} quotes · past 30 days` },
         { label: "Converted", value: cad(won._sum.totalCents ?? 0), sub: `${figure(won._count._all)} quotes · past 30 days` },
       ]}
-      filters={[{ name: "status", label: "Status", value: status ?? "", options: [{ value: "", label: "All active" }, ...STATUSES.map((s) => ({ value: s, label: QUOTE[s][0] }))] }]}
+      filters={[{ name: "status", label: "Status", value: status ?? "", options: [{ value: "", label: "All but archived" }, ...STATUSES.map((s) => ({ value: s, label: QUOTE[s][0] }))] }]}
       columns={[{ key: "client", label: "Client", sortable: true }, { key: "number", label: "Quote", sortable: true }, { key: "property", label: "Property", className: "hidden md:table-cell" }, { key: "created", label: "Created", sortable: true, align: "right", className: "hidden sm:table-cell" }, { key: "status", label: "Status", sortable: true }, { key: "total", label: "Total", sortable: true, align: "right" }]}
       rows={rows.map((x) => ({
         id: x.id, href: `/quotes/${x.id}`,

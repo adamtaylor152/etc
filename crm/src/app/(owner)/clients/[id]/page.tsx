@@ -86,6 +86,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
   ]);
   const ownFields = (target: "CLIENT" | "PROPERTY", values: unknown) => filledFields(defs.filter((d) => d.appliesTo === target), values);
   const credit = credits.reduce((n, k) => n + k.amountCents, 0);
+  const kept = c.payments.filter((p) => p.amountCents > p.refundedCents).length; // a payment refunded in full isn't one
   const lifetime = c.payments.reduce((n, p) => n + p.amountCents - p.refundedCents, 0);
   const lead = !jobs.length && !c.invoices.some((i) => i.status !== "DRAFT") && !c.quotes.some((q) => q.status === "APPROVED" || q.status === "CONVERTED");
   const phones = (Array.isArray(c.phones) && c.phones.length ? c.phones : c.phone ? [{ number: c.phone, label: "Mobile", sms: c.smsOptIn }] : []) as { number: string; label: string; sms: boolean }[];
@@ -182,7 +183,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
           <Stat label="Balance owing" value={cad(books.balanceCents)} tone={owing ? "warn" : undefined}
             sub={<span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">{owing ? <Link href={`/clients/${id}/collect`} className={link}>Collect payment</Link> : <span>Nothing owing</span>}<Link href={`/clients/${id}/statement`} className={link}>Statement</Link></span>} />
         </div>
-        <Stat label="Lifetime value" value={cad(lifetime)} sub={`${figure(c.payments.length)} payment${c.payments.length === 1 ? "" : "s"} received`} />
+        <Stat label="Lifetime value" value={cad(lifetime)} sub={`${figure(kept)} payment${kept === 1 ? "" : "s"} received`} />
         <Stat label="Account credit" value={cad(credit)} tone={credit > 0 ? "good" : undefined} sub={credit > 0 ? "Comes off the next invoice" : "None waiting"} />
       </div>
 
