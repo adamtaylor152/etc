@@ -19,7 +19,7 @@ export async function sizeConfirm(f: FormData) {
 export async function sizeAgreed(f: FormData) {
   const user = await requireOwner();
   const job = await db.job.findFirst({ where: { id: String(f.get("jobId")), businessId: user.businessId, sizeHoldAt: { not: null } } });
-  if (job) await answerPrice(job.id, true, user);
+  if (job) await answerPrice(job.id, true, user, Number(f.get("shown") ?? NaN));
   revalidatePath("/", "layout");
-  redirect(`/snow/sizes?done=${encodeURIComponent(job ? "New price recorded. Back on the route." : "That job isn’t waiting on a price any more.")}`);
+  redirect(`/snow/sizes?done=${encodeURIComponent(job && !(await db.job.findUniqueOrThrow({ where: { id: job.id } })).sizeHoldAt ? "New price recorded. Back on the route." : job ? "The price changed since: look at it again." : "That job isn’t waiting on a price any more.")}`);
 }

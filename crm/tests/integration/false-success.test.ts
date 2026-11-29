@@ -27,7 +27,7 @@ const { mintToken } = await import("@/server/tokens");
 
 let bid = "", n = 0;
 const tag = `fs${Date.now().toString(36)}`;
-const number = () => 900_000 + Math.floor(Math.random() * 90_000);
+const number = () => 1_000_000 + Math.floor(Math.random() * 1_000_000_000);
 const form = (o: Record<string, string | string[]>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) for (const x of [v].flat()) f.append(k, x); return f; };
 const redirectOf = async (p: Promise<unknown>) => { try { await p; return ""; } catch (e) { return decodeURIComponent(String((e as Error).message)).replace("REDIRECT ", ""); } };
 const client = async (email = "") => {
