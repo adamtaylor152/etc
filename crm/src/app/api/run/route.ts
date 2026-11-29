@@ -11,6 +11,7 @@ import { enqueue, kickOutbox } from "@/server/email/outbox";
 import { env } from "@/server/env";
 import { clientIp } from "@/server/http";
 import { saveAnswers } from "@/server/ops/checklists";
+import { depthReminders } from "@/server/ops/depth-check";
 import { saveSignature } from "@/server/ops/signatures";
 import { skippedByPerson, addReturnVisit, transitionVisit } from "@/server/ops/visits";
 import { startedBy, runStops, visitScope } from "@/server/runner";
@@ -35,6 +36,7 @@ const Action = z.object({
   skipNote: z.string().max(500).nullish(), lat: z.number().nullish(), lng: z.number().nullish(),
   size: z.enum(["STANDARD", "LARGE", "OVERSIZED"]).nullish(), // with SIZE: the driveway's, as the crew see it
   agoMs: z.number().nullish(), // tapped this long before it was sent
+  depthAsk: z.boolean().nullish(), // with COMPLETED: this phone asks for a depth where the stop wants one, so a Done without it can be sent back
   passed: z.boolean().nullish(), // with EN_ROUTE: the phone has a later step for this stop waiting, so the client isn't told "on my way"
   answers: z.record(z.string().max(40), z.union([z.string().max(1000), z.boolean(), z.number(), z.null()])).nullish(), // with CHECKLIST, by item id
   name: z.string().max(200).nullish(), signature: z.string().max(450_000).nullish(), // with SIGN: who signed, and the drawn PNG as a data URL
@@ -128,6 +130,13 @@ export async function POST(req: Request) {
     const there = v.state === "IN_PROGRESS" ? (await startedBy(user.businessId, [v])).get(v.id) : null;
     const on = there && there !== user.id ? await db.user.findUnique({ where: { id: there }, select: { name: true, email: true } }) : null;
     return Response.json({ ok: true, state: v.state, noop: true, ...(on ? { on: on.name || on.email.split("@")[0] } : {}), ...(by ? { by: by.name || by.email.split("@")[0] } : {}) });
+  }
+  // Booked after a large snowfall: the crew measure it. Only from a phone that can ask, and only a tap from just now: work
+  // done a while ago with no signal, the owner's own Done, and the phone app are saved as they are (the visit page says a depth is missing).
+  if (to === "COMPLETED" && a.data.depthAsk && a.data.depthCm == null && user.role !== "OWNER" && (a.data.agoMs ?? 0) < 5 * 60_000
+    && (await depthReminders(user.businessId, [{ ...v, job: await db.job.findUniqueOrThrow({ where: { id: v.jobId }, select: { kind: true, title: true, depthTiers: true } }) }])).size) {
+    if (undo) await db.visit.updateMany({ where: { id: v.id, state: "SCHEDULED" }, data: undo });
+    return Response.json({ error: "Enter the snow depth first" }, { status: 409 });
   }
   try {
     await transitionVisit(user, v.id, to, {

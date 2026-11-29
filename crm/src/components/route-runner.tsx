@@ -45,6 +45,8 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
   const [pending, setPending] = useState(0);
   const [autoText, setAutoText] = useState(false);
   const [depth, setDepth] = useState("");
+  const [askDepth, setAskDepth] = useState(""); // the stop where Done was tapped with no depth, and it wants one
+  const depthBox = useRef<HTMLInputElement>(null);
   const [melt, setMelt] = useState({ stop: "", on: false }); // ice melt put down, for the stop it was ticked for
   const [bags, setBags] = useState("");
   const [cars, setCars] = useState({ stop: "", n: "" }); // cars cleaned off, for the stop it was typed for
@@ -349,15 +351,17 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
                 <button type="button" disabled={settling} onClick={() => act(cur, "IN_PROGRESS")} className={cur.state === "EN_ROUTE" ? `${tileNext} col-span-2` : tile}><MapPin className="size-5" aria-hidden />Arrived</button>
               </div>
             )}
-            {cur.snow && (
+            {/* Snow has lain here for more than one snowfall: the crew measure it. Worked out when the route was loaded, so it's here with no signal. Never an amount. */}
+            {cur.depthCheck && <p className="mb-3 rounded-xl border border-sky-300/40 bg-sky-300/10 p-3 text-base font-medium text-white">Booked after a large snowfall: check the depth</p>}
+            {(cur.snow || cur.depthCheck) && (
               <div className="mb-3 grid grid-cols-2 gap-2">
                 <label className="block text-sm font-medium text-white/80">Snow depth (cm)
-                  <input inputMode="numeric" value={depth} onChange={(e) => setDepth(e.target.value.replace(/\D/g, ""))} placeholder="cm" className={`${field} mt-1`} /></label>
-                <div>
+                  <input ref={depthBox} inputMode="numeric" value={depth} onChange={(e) => setDepth(e.target.value.replace(/\D/g, ""))} placeholder="cm" aria-invalid={askDepth === cur.visitId && !depth} className={`${field} mt-1`} /></label>
+                {cur.snow && <div>
                   <span className="block text-sm font-medium text-white/80" aria-hidden>Ice melt</span>
                   <label className={`${tileBase} mt-1 justify-start text-white ${iceMelt ? "border-emerald-400 bg-emerald-400/15" : "border-white/20 bg-white/[0.06]"}`}><input type="checkbox" checked={iceMelt} onChange={(e) => setMelt({ stop: cur.visitId, on: e.target.checked })} className={`${tick} size-6`} />Put down</label>
-                </div>
-                {iceMelt && <label className="col-span-2 block text-sm font-medium text-white/80">Bags of ice melt used
+                </div>}
+                {cur.snow && iceMelt && <label className="col-span-2 block text-sm font-medium text-white/80">Bags of ice melt used
                   <input inputMode="decimal" value={bags} onChange={(e) => setBags(e.target.value.replace(/[^\d.]/g, ""))} placeholder="0.5" className={`${field} mt-1`} /></label>}
               </div>
             )}
@@ -368,12 +372,13 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
             {cur.needs && <p className="mb-3 rounded-xl bg-amber-300 p-3 text-base font-medium text-amber-950">Before Done: {cur.needs}. {cur.checklist || cur.sign
               ? <button type="button" onClick={() => setForms(cur.visitId)} className="inline-flex min-h-11 items-center rounded-lg font-semibold underline underline-offset-2 focus-visible:outline-amber-950">Open it</button>
               : <><a href={`/stop/${cur.visitId}`} className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2">Open it</a>{!online && " It needs signal, so you can go to another stop and come back."}</>}</p>}
+            {cur.depthCheck && askDepth === cur.visitId && !depth && <p role="alert" className="mb-3 rounded-xl bg-amber-300 p-3 text-base font-medium text-amber-950">Enter the snow depth first, then Done.</p>}
             {/* Waiting on the checklist or signature, the big button is the way to them, not a dead one. */}
             {cur.needs ? (cur.checklist || cur.sign
               ? <button type="button" onClick={() => setForms(cur.visitId)} className={toForms}><ClipboardCheck className="size-6" aria-hidden />{first.charAt(0).toUpperCase()}{first.slice(1)} first</button>
               : <a href={`/stop/${cur.visitId}`} className={toForms}><ClipboardCheck className="size-6" aria-hidden />{first.charAt(0).toUpperCase()}{first.slice(1)} first</a>
             ) : (
-              <button type="button" disabled={settling || (bigger?.stop === cur.visitId && !bigger.clear)} onClick={() => act(cur, "COMPLETED", { ...(cur.cars > 0 && carsDone !== "" ? { carsCleared: Math.min(cur.cars, Number(carsDone)) } : {}), depthCm: depth ? Number(depth) : null, iceMeltApplied: cur.snow ? iceMelt : null, iceMeltBags: cur.snow && iceMelt && Number(bags) > 0 ? Math.min(999, Number(bags)) : null })}
+              <button type="button" disabled={settling || (bigger?.stop === cur.visitId && !bigger.clear)} onClick={() => cur.depthCheck && !depth ? (setAskDepth(cur.visitId), depthBox.current?.focus()) : act(cur, "COMPLETED", { ...(cur.cars > 0 && carsDone !== "" ? { carsCleared: Math.min(cur.cars, Number(carsDone)) } : {}), depthCm: depth ? Number(depth) : null, depthAsk: true, iceMeltApplied: cur.snow ? iceMelt : null, iceMeltBags: cur.snow && iceMelt && Number(bags) > 0 ? Math.min(999, Number(bags)) : null })}
                 className="flex min-h-16 w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 text-xl font-semibold text-night hover:bg-emerald-300 focus-visible:outline-white active:bg-emerald-500 disabled:opacity-60"><Check className="size-6" aria-hidden />Done</button>
             )}
           </div>

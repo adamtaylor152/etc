@@ -3,7 +3,7 @@
 import type { DriveSize } from "@/generated/prisma/client";
 import type { Answers } from "@/server/ops/stop-forms";
 
-export type Action = { id: string; visitId: string; to: "EN_ROUTE" | "IN_PROGRESS" | "COMPLETED" | "SKIPPED" | "RETURN" | "SIZE" | "CHECKLIST" | "SIGN"; answers?: Answers; name?: string; size?: DriveSize; leave?: boolean; depthCm?: number | null; iceMeltApplied?: boolean | null; iceMeltBags?: number | null; carsCleared?: number | null; billable?: boolean; skipReason?: string; skipNote?: string; lat?: number | null; lng?: number | null; at?: number; by?: string; address?: string; hold?: number };
+export type Action = { id: string; visitId: string; to: "EN_ROUTE" | "IN_PROGRESS" | "COMPLETED" | "SKIPPED" | "RETURN" | "SIZE" | "CHECKLIST" | "SIGN"; answers?: Answers; name?: string; size?: DriveSize; leave?: boolean; depthCm?: number | null; depthAsk?: boolean; iceMeltApplied?: boolean | null; iceMeltBags?: number | null; carsCleared?: number | null; billable?: boolean; skipReason?: string; skipNote?: string; lat?: number | null; lng?: number | null; at?: number; by?: string; address?: string; hold?: number };
 export type Photo = { id: string; visitId: string; by?: string; kind: string; caption?: string; blob: Blob };
 /** A client's signature waits with the photos (images don't fit in localStorage) under its SIGN action's id, and is sent with that action. */
 export const SIGNATURE = "SIGNATURE";
