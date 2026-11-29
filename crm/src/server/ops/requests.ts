@@ -44,8 +44,9 @@ export async function setRequestArchived(user: Actor, id: string, archive: boole
   if (!archive && r.status !== "ARCHIVED") return;
   await db.$transaction(async (tx) => {
     await tx.request.update({
-      where: { id }, data: archive ? { status: "ARCHIVED", archivedAt: new Date(), lostReason: (reason ?? "").trim().slice(0, 200) || null } : { status: r.convertedAt ? "CONVERTED" : "NEW", archivedAt: null, lostReason: null },
+      where: { id }, data: archive ? { status: "ARCHIVED", archivedAt: new Date(), lostReason: (reason ?? "").trim().slice(0, 200) || null } : { status: r.convertedAt ? "CONVERTED" : r.assessmentAt ? "ASSESSMENT_SCHEDULED" : "NEW", archivedAt: null, lostReason: null },
     });
+    if (archive) await tx.task.deleteMany({ where: { requestId: id, completedAt: null } }); // nobody goes to an assessment for it
     await logActivity(tx, { businessId: user.businessId, type: archive ? "request.archived" : "request.unarchived", entityType: "Request", entityId: id, actorType: "USER", actorUserId: user.id, clientId: r.clientId });
   });
 }

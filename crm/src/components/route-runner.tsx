@@ -32,11 +32,11 @@ async function shrink(file: File): Promise<Blob> {
   } catch { return file; }
 }
 /** The stops as this phone left them: taps still waiting to send are on top of what the office has. */
-export const withQueued = (stops: RunStop[], q: Action[]) => q.reduce((l, a) => (a.to === "RETURN" ? l : l.map((s) => (s.visitId === a.visitId && !["COMPLETED", "SKIPPED"].includes(s.state) ? { ...s, state: a.to } : s))), stops);
+export const withQueued = (stops: RunStop[], q: Action[], me: string) => q.reduce((l, a) => (a.to === "RETURN" ? l : l.map((s) => (s.visitId === a.visitId && !["COMPLETED", "SKIPPED"].includes(s.state) ? { ...s, state: a.to, startedBy: me } : s))), stops);
 /** The stop to show: one picked, else where I am, else where I'm heading (not where someone else is), else the first. */
 export const currentStop = (stops: RunStop[], me: string, picked: string) => {
   const open = stops.filter((s) => !["COMPLETED", "SKIPPED"].includes(s.state)), at = (state: string) => open.find((s) => s.state === state && s.startedBy === me);
-  return open.find((s) => s.visitId === picked) ?? at("IN_PROGRESS") ?? at("EN_ROUTE") ?? open[0];
+  return open.find((s) => s.visitId === picked) ?? at("IN_PROGRESS") ?? at("EN_ROUTE") ?? open.find((s) => !s.startedBy || s.startedBy === me) ?? open[0];
 };
 // Location is a nice-to-have: never let a pending permission prompt (where the API's timeout doesn't run) block a tap.
 const where = () => new Promise<{ lat: number; lng: number } | null>((r) => {
@@ -58,6 +58,8 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
   const [returnFor, setReturnFor] = useState<string | null>(null); // the done stop a return visit is being added after
   const [showList, setShowList] = useState(false);
   const [msg, setMsg] = useState("");
+  const [warnings, setWarnings] = useState<string[]>([]); // things the office didn't take: they stay until read
+  const warn = useCallback((w: string) => setWarnings((l) => (l.includes(w) ? l : [...l, w])), []);
   const [note, setNote] = useState({ stop: "", text: "" }); // a note belongs to the stop it was typed for
   const [last, setLast] = useState<{ to: "COMPLETED" | "SKIPPED"; address: string } | null>(null); // the stop just finished, shown as feedback
   const cam = useRef<HTMLInputElement>(null);
@@ -71,16 +73,19 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
   const send = useCallback(async () => {
     if (!navigator.onLine) return;
     let added = false, stale = false;
+    const held = new Set<string>(); // a stop whose last step didn't go through: the ones after it wait
     for (const a of queue()) {
+      if (held.has(a.visitId)) continue;
       const r = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...a, at: undefined, agoMs: a.at ? Date.now() - a.at : undefined }) }).catch(() => null);
       if (!r) break; // still offline
       if (r.status === 401) { setMsg("Signed out. Open the app and sign in again to send your saved updates."); break; }
       const refused = r.status >= 400 && r.status < 500 && r.status !== 429; // for good: sending it again can't help
+      if (!r.ok && !refused) held.add(a.visitId);
       if (r.ok || refused) localStorage.setItem(QKEY, JSON.stringify(queue().filter((x) => x.id !== a.id)));
       if (refused) {
         // Say which stop, and show the day as the office has it: this phone may have moved on from a stop that isn't done.
         const why = r.status === 404 ? "it’s no longer on your route" : (await r.json().catch(() => ({}))).error ?? "it couldn’t be applied";
-        setMsg(`${(JSON.parse(localStorage.getItem(`etc-run-${date}`) || "[]") as RunStop[]).find((s) => s.visitId === a.visitId)?.address ?? "A stop"} wasn’t updated: ${why}. Tell the office.`);
+        warn(`${(JSON.parse(localStorage.getItem(`etc-run-${date}`) || "[]") as RunStop[]).find((s) => s.visitId === a.visitId)?.address ?? "A stop"} wasn’t updated: ${why}. Tell the office.`);
         stale = true;
       }
       added ||= r.ok && a.to === "RETURN";
@@ -89,7 +94,7 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
     if ((added || stale) && !queue().length) {
       const [day, who] = [date.slice(0, 10), date.slice(11)];
       const fresh = await fetch(`/api/run?date=${day}${who === "all" ? "&who=all" : ""}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-      if (fresh?.stops) { const now = withQueued(fresh.stops, queue()); setStops(now); localStorage.setItem(`etc-run-${date}`, JSON.stringify(now)); }
+      if (fresh?.stops) { const now = withQueued(fresh.stops, queue(), me); setStops(now); localStorage.setItem(`etc-run-${date}`, JSON.stringify(now)); }
     }
     for (const p of await photoQueue("all").catch(() => [])) {
       const body = new FormData(); body.append("visitId", p.visitId); body.append("kind", p.kind); body.append("id", p.id); body.append("file", p.blob, "photo.jpg");
@@ -99,10 +104,10 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
       if (r.status === 401) { setMsg("Signed out. Open the app and sign in again to send your saved photos."); break; }
       if (r.status === 429) break; // too many at once: next time
       if (r.ok || r.status < 500) await photoQueue("del", p.id);
-      if (!r.ok && r.status < 500) setMsg(`A photo wasn’t saved: ${r.status === 404 ? "its stop is no longer on your route" : (await r.json().catch(() => ({}))).error ?? "it was refused"}. Tell the office.`);
+      if (!r.ok && r.status < 500) warn(`A photo wasn’t saved: ${r.status === 404 ? "its stop is no longer on your route" : (await r.json().catch(() => ({}))).error ?? "it was refused"}. Tell the office.`);
     }
     await countPending();
-  }, [countPending, date]);
+  }, [countPending, date, me, warn]);
   const flush = useCallback(async () => {
     if (sending.current) { again.current = true; return; }
     sending.current = true;
@@ -115,7 +120,7 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
     setAutoText(localStorage.getItem(PKEY) === "1");
     const saved = localStorage.getItem(cacheKey);
     if (!navigator.onLine && saved) setStops(JSON.parse(saved));
-    else { const now = withQueued(initial, queue()); setStops(now); localStorage.setItem(cacheKey, JSON.stringify(now)); } // a reload on a weak signal keeps what hasn't sent yet
+    else { const now = withQueued(initial, queue(), me); setStops(now); localStorage.setItem(cacheKey, JSON.stringify(now)); } // a reload on a weak signal keeps what hasn't sent yet
     const up = () => { setOnline(true); void flush(); };
     const down = () => setOnline(false);
     setOnline(navigator.onLine);
@@ -123,7 +128,7 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
     const t = setInterval(() => void flush(), 30_000);
     void flush();
     return () => { window.removeEventListener("online", up); window.removeEventListener("offline", down); clearInterval(t); };
-  }, [cacheKey, initial, flush]);
+  }, [cacheKey, initial, flush, me]);
 
   const open = useMemo(() => stops.filter((s) => !["COMPLETED", "SKIPPED"].includes(s.state)), [stops]);
   // Whatever was added or moved above it; one picked from the list comes first.
@@ -171,7 +176,7 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
   }
   async function addPhoto(files: FileList | null) {
     if (!files?.length || !cur) return;
-    for (const f of [...files].slice(0, 5)) await photoQueue("add", { id: crypto.randomUUID(), visitId: cur.visitId, kind: camKind.current, blob: await shrink(f) });
+    for (const f of files) await photoQueue("add", { id: crypto.randomUUID(), visitId: cur.visitId, kind: camKind.current, blob: await shrink(f) });
     if (cam.current) cam.current.value = "";
     setMsg(`${camKind.current === "BEFORE" ? "Before" : "After"} photo saved${navigator.onLine ? "" : " (sends when you have signal)"}`);
     await countPending();
@@ -206,6 +211,12 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
           {last.to === "COMPLETED" ? <Check className="size-4 shrink-0" aria-hidden /> : <SkipForward className="size-4 shrink-0" aria-hidden />}
           <span className="min-w-0">{last.to === "COMPLETED" ? "Done" : "Skipped"}: {last.address}</span>
         </p>
+      )}
+      {warnings.length > 0 && (
+        <div role="alert" className="rounded-xl bg-amber-300 p-3 text-base font-medium text-amber-950">
+          <ul className="space-y-1.5">{warnings.map((w) => <li key={w} className="[overflow-wrap:anywhere]">{w}</li>)}</ul>
+          <button type="button" onClick={() => setWarnings([])} className="mt-1 min-h-11 rounded-lg font-semibold underline underline-offset-2 focus-visible:outline-amber-950">OK, got it</button>
+        </div>
       )}
       {msg && <p className="rounded-xl border border-white/20 bg-white/10 px-3 py-2.5 text-sm font-medium" aria-live="polite">{msg}</p>}
 

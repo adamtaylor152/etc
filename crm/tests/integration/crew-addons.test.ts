@@ -1,5 +1,6 @@
 // The crew's route: ice melt and cars that were ordered are on the stop, any number of cars can be reported done, and the
 // work of someone who has left is open to whoever is on.
+import { transitionVisit } from "@/server/ops/visits";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
@@ -36,6 +37,29 @@ describe("crew add-ons", () => {
     const r = await POST(new Request("http://x/api/run", { method: "POST", body: JSON.stringify({ visitId: v.id, to: "COMPLETED", iceMeltApplied: true, carsCleared: 12 }) }));
     expect(r.status).toBe(200);
     expect(await db.visit.findUniqueOrThrow({ where: { id: v.id }, include: { charges: true } })).toMatchObject({ state: "COMPLETED", charges: expect.arrayContaining([expect.objectContaining({ name: "Clean off cars", totalCents: 12000 })]) });
+  });
+  it("a Done from a phone with no signal is never thrown away without a word", async () => {
+    me.current = crew;
+    const { POST } = await import("@/app/api/run/route");
+    const done = (visitId: string, agoMs: number) => POST(new Request("http://x/api/run", { method: "POST", body: JSON.stringify({ visitId, to: "COMPLETED", iceMeltApplied: false, agoMs }) }));
+    const mine = (x: object = {}) => visit({ assignees: { create: { userId: crew.id } }, ...x });
+    const state = async (id: string) => (await db.visit.findUniqueOrThrow({ where: { id } })).state;
+    // Skipped by a lower depth: it was cleared all the same.
+    const depth = await mine({ state: "SKIPPED", skipReason: "BELOW_TRIGGER", skippedAt: new Date() });
+    expect((await done(depth.id, 60_000)).status).toBe(200);
+    expect(await state(depth.id)).toBe("COMPLETED");
+    // Taken off by a person: said so, and left.
+    const off = await mine();
+    await transitionVisit(owner, off.id, "SKIPPED", { skipReason: "BELOW_TRIGGER" });
+    expect(await (await done(off.id, 60_000)).json()).toEqual({ error: "it was skipped" });
+    expect((await done((await mine({ state: "CANCELLED" })).id, 60_000)).status).toBe(409);
+    // Reopened since: the Done that was sent before is not applied again; one tapped after it is.
+    const again = await mine();
+    await transitionVisit(owner, again.id, "COMPLETED");
+    await transitionVisit(owner, again.id, "SCHEDULED");
+    expect((await done(again.id, 60_000)).status).toBe(409);
+    expect(await state(again.id)).toBe("SCHEDULED");
+    expect((await done(again.id, 0)).status).toBe(200);
   });
   it("a stop given only to someone who has left is open to the crew and the owner", async () => {
     const v = await visit({ assignees: { create: { userId: left.id } } });

@@ -29,8 +29,8 @@ async function plansHit(tx: Tx | typeof db, ev: Storm, cm: number, push: number)
 const depthOf = (ev: SnowEvent) => ev.measuredCm ?? ev.forecastCm ?? 0;
 
 /** Create visits for push `push` of this storm. Returns how many new visits were created. */
-async function generate(tx: Tx, ev: Storm, cm: number, push: number, day: string, actorId: string) {
-  const hit = await plansHit(tx, ev, cm, push);
+async function generate(tx: Tx, ev: Storm, cm: number, push: number, day: string, actorId: string, only: (p: { id: string; oneVisitPerStorm: boolean }) => boolean = () => true) {
+  const hit = (await plansHit(tx, ev, cm, push)).filter(only);
   const res = await tx.visit.createMany({
     skipDuplicates: true,
     data: hit.map((p) => ({
@@ -131,7 +131,12 @@ export async function setStormDepth(user: Actor, id: string, cm: number) {
     const day = todayLocal();
     // A round added because the storm went past a day goes by its own new snow (addStormDays), not the storm's total.
     const auto = ev.autoPushes;
-    for (let push = 1; push <= ev.pushCount; push++) if (!auto.includes(push)) await generate(tx, ev, cm, push, day, user.id);
+    // A plan that now qualifies joins the round that's on now, not the earlier ones as well (one visit, one charge). A plan
+    // that wants one visit a storm only ever has the first.
+    const onNow = Array.from({ length: ev.pushCount }, (_, i) => i + 1).findLast((n) => !auto.includes(n)) ?? 1;
+    const toDo = new Set((await tx.visit.findMany({ where: { snowEventId: id, isReturn: false, isRedo: false, state: { in: OPEN_VISIT } }, select: { jobId: true } })).map((v) => v.jobId));
+    await generate(tx, ev, cm, 1, day, user.id, (p) => onNow === 1 || p.oneVisitPerStorm);
+    if (onNow > 1) await generate(tx, ev, cm, onNow, day, user.id, (p) => !toDo.has(p.id));
     const visits = await tx.visit.findMany({ where: { snowEventId: id, state: "SCHEDULED", isReturn: false, pushNumber: { notIn: auto }, job: { kind: "SNOW_PLAN" } }, include: { job: true } }); // a return visit was asked for by hand: the trigger doesn't apply
     const keep = new Set(plansTriggered(visits.map((v) => v.job), cm, ev.season.defaultTriggerCm).map((j) => j.id));
     const drop = visits.filter((v) => !keep.has(v.jobId)).map((v) => v.id);

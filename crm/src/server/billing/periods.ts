@@ -17,6 +17,7 @@ export type PeriodTerms = {
   endsOn: string | null; // last visit day of a job that ends
   invoiceDay: number | null;
   pausedFrom?: string | null; pausedUntil?: string | null;
+  closed?: { from: string; until: string }[]; // days it was closed, before it was reopened
 };
 /** `days` of `ofDays`: a first or last month the job only partly runs in, billed for its share (prorate). */
 export type Period = { period: string; dueOn: string; days?: number; ofDays?: number };
@@ -28,7 +29,7 @@ const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate
  * Months whose flat price is due by `today`: each month from the start month to the end month, on the invoice day
  * (the first month on the start day if that's later). A month that falls wholly inside the pause is not billed.
  * The month the job starts in (after the 1st) or ends in (before the last day) carries the days it runs, so it is billed
- * for its share, not a full month for a few days. ponytail: a month partly inside a pause is still billed in full.
+ * for its share, not a full month for a few days; days it was closed aren't billed either. ponytail: a month partly inside a pause is still billed in full.
  */
 export function periodsDue(t: PeriodTerms, today: string): Period[] {
   const out: Period[] = [];
@@ -42,7 +43,9 @@ export function periodsDue(t: PeriodTerms, today: string): Period[] {
     const ofDays = lastDay(y, m);
     const from = t.startsOn.slice(0, 7) === period ? Number(t.startsOn.slice(8)) : 1;
     const to = t.endsOn && t.endsOn.slice(0, 7) === period ? Number(t.endsOn.slice(8)) : ofDays;
-    out.push(from > 1 || to < ofDays ? { period, dueOn, days: to - from + 1, ofDays } : { period, dueOn });
+    const shut = Array.from({ length: to - from + 1 }, (_, i) => `${period}-${pad(from + i)}`).filter((d) => t.closed?.some((c) => c.from <= d && d <= c.until)).length;
+    const days = to - from + 1 - shut;
+    if (days > 0) out.push(days < ofDays ? { period, dueOn, days, ofDays } : { period, dueOn });
   }
   return out;
 }

@@ -18,9 +18,9 @@ const CSS = `
   h1{margin:0;font-size:1.5rem;line-height:1.2;font-weight:600;letter-spacing:-.015em;text-wrap:balance}
   p{margin:8px 0 0;color:#4a5672}
   form{margin:20px 0 0}
-  button{font:inherit;font-weight:600;width:100%;min-height:52px;padding:0 20px;border-radius:8px;border:1px solid #1d6fd8;background:#1d6fd8;color:#fff;cursor:pointer}
+  button{font:inherit;font-weight:600;width:100%;min-height:52px;padding:0 20px;border-radius:8px;border:1px solid #1a68cc;background:#1a68cc;color:#fff;cursor:pointer}
   button:hover{background:#1759ad;border-color:#1759ad}
-  button:focus-visible{outline:2px solid #1d6fd8;outline-offset:2px}
+  button:focus-visible{outline:2px solid #1a68cc;outline-offset:2px}
   footer{border-top:1px solid #dfe5ef;background:#fff;color:#4a5672;font-size:14px}
   footer div{padding-top:20px;padding-bottom:24px}
   footer b{display:block;color:#14213d;font-size:16px;font-weight:600}

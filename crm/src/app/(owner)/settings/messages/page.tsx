@@ -59,7 +59,7 @@ export default async function MessageSettings({ searchParams }: PageProps<"/sett
           <Card title="Logo & colour">
             <Saved when={savedKey === "brand"} />
             <form action={saveBrand} className="space-y-4">
-              <BrandFields logoUrl={settings.logoId ? `/api/media/${settings.logoId}/logo` : null} color={settings.brandColor ?? "#1d6fd8"} businessName={biz.name} />
+              <BrandFields logoUrl={settings.logoId ? `/api/media/${settings.logoId}/logo` : null} color={settings.brandColor ?? "#1a68cc"} businessName={biz.name} />
               <p className="max-w-[70ch] text-xs text-ink-soft">Used on emails, the pages clients open from them (quotes, invoices, booking, their own page) and PDF invoices, quotes and statements. No logo means the “etc.” wordmark.</p>
               <FormActions>
                 <Button>Save logo &amp; colour</Button>

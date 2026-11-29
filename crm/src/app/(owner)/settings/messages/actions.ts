@@ -55,7 +55,7 @@ async function patchSettings(user: { businessId: string }, patch: Partial<Record
 export async function saveBrand(f: FormData) {
   const user = await requireOwner();
   const reset = s(f, "reset"), file = f.get("logo");
-  const patch: Partial<Record<keyof Settings, unknown>> = reset === "color" ? { brandColor: null } : reset === "logo" ? { logoId: null } : { brandColor: s(f, "brandColor").toLowerCase().replace("#1d6fd8", "") || null }; // as saveBrandColor: etc. blue = no colour of their own
+  const patch: Partial<Record<keyof Settings, unknown>> = reset === "color" ? { brandColor: null } : reset === "logo" ? { logoId: null } : { brandColor: s(f, "brandColor").toLowerCase().replace(/^#(1a68cc|1d6fd8)$/, "") || null }; // as saveBrandColor: etc. blue = no colour of their own
   if (!reset && file instanceof File && file.size > 0) {
     try {
       // The old logo's file stays: emails already sent still point at it.

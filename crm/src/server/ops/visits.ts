@@ -310,8 +310,8 @@ export async function setVisitLines(user: Actor, visitId: string, lines: Overrid
 export async function deleteVisit(user: Actor, visitId: string) {
   const v = await db.visit.findFirstOrThrow({ where: { id: visitId, businessId: user.businessId }, include: { charges: true, job: { select: { kind: true, clientId: true } } } });
   if (v.state === "COMPLETED" || v.charges.length) throw new TransitionError("Completed visits can't be deleted; reopen it first");
-  // A plan's storm visit stays as cancelled: gone altogether, the storm would add it again (its next day, or a new depth).
-  if (v.snowEventId && v.job.kind === "SNOW_PLAN" && !v.isReturn && !v.isRedo) {
+  // A plan's storm visit, or one of a repeating job, stays as cancelled: gone altogether, the storm (its next day, or a new depth) or the nightly run would add it again.
+  if (!v.isReturn && !v.isRedo && (v.recurrenceDate || (v.snowEventId && v.job.kind === "SNOW_PLAN"))) {
     await db.$transaction(async (tx) => {
       // Only as it was when read: a Done from the crew at this moment stands.
       if (!(await tx.visit.updateMany({ where: { id: visitId, state: v.state }, data: { state: "CANCELLED" } })).count) throw new TransitionError("This visit just changed. Look at it again first");
@@ -320,7 +320,7 @@ export async function deleteVisit(user: Actor, visitId: string) {
     return;
   }
   await db.$transaction(async (tx) => {
-    await tx.visit.delete({ where: { id: visitId } });
+    if (!(await tx.visit.deleteMany({ where: { id: visitId, state: v.state } })).count) throw new TransitionError("This visit just changed. Look at it again first");
     // A redo that reopened a closed job: without it, and with nothing else planned, the job is closed again.
     if (v.redoReopenedJob && OPEN_VISIT.includes(v.state) && !(await tx.visit.count({ where: { jobId: v.jobId, state: { in: OPEN_VISIT } } }))) await tx.job.update({ where: { id: v.jobId }, data: { closedAt: new Date() } });
   });

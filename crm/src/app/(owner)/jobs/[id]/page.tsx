@@ -131,7 +131,8 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
           <form action={jobClose}>
             <input type="hidden" name="id" value={job.id} /><input type="hidden" name="back" value={here} />
             <input type="hidden" name="closed" value={closed ? "0" : "1"} />
-            <Button variant="secondary">{closed ? "Reopen job" : plan ? "End plan" : "Close job"}</Button>
+            {closed ? <Button variant="secondary">Reopen job</Button>
+              : <ConfirmButton message={`${plan ? "End this plan" : "Close this job"}? Visits still to do are cancelled${job.kind === "RECURRING" && job.billingType === "FIXED_PRICE" ? ", and nothing more is invoiced: if this month isn’t invoiced yet, do that first" : ""}. Reopening brings the coming ones back.`} className={btn("secondary")}>{plan ? "End plan" : "Close job"}</ConfirmButton>}
           </form>
         </>}
       />
