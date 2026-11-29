@@ -37,7 +37,7 @@ export default async function StormReport({ params }: PageProps<"/snow/[id]/repo
           <div className="mt-4 overflow-x-auto print:overflow-visible">
             <table className="w-full min-w-[46rem] border-collapse print:min-w-0">
               <thead><tr className="border-b border-navy/30">
-                <th scope="col" className={`${th} text-right`}>#</th><th scope="col" className={th}>Address</th><th scope="col" className={`${th} text-right`}>Push</th><th scope="col" className={th}>Result</th><th scope="col" className={th}>Arrived</th><th scope="col" className={th}>Done / skipped</th><th scope="col" className={`${th} text-right`}>Depth</th><th scope="col" className={th}>Melt</th><th scope="col" className={`${th} pr-0`}>GPS</th>
+                <th scope="col" className={`${th} text-right`}>#</th><th scope="col" className={th}>Address</th><th scope="col" className={`${th} text-right`}>Push</th><th scope="col" className={th}>Result</th><th scope="col" className={th}>Arrived</th><th scope="col" className={th}>Done / skipped</th><th scope="col" className={`${th} text-right`}>Depth</th><th scope="col" className={th}>Add-ons</th><th scope="col" className={`${th} pr-0`}>GPS</th>
               </tr></thead>
               <tbody>
                 {rows.map((r, i) => (
@@ -56,7 +56,7 @@ export default async function StormReport({ params }: PageProps<"/snow/[id]/repo
                     <td className="whitespace-nowrap py-2.5 pr-3">{r.arrived}</td>
                     <td className="whitespace-nowrap py-2.5 pr-3">{r.completed || r.skipped}</td>
                     <td className="whitespace-nowrap py-2.5 pr-3 text-right">{r.depthCm != null ? `${r.depthCm} cm` : ""}</td>
-                    <td className="py-2.5 pr-3">{r.iceMelt && "Yes"}</td>
+                    <td className="py-2.5 pr-3">{[r.iceMelt && "Ice melt", r.cars > 0 && `${r.cars} car${r.cars === 1 ? "" : "s"}`].filter(Boolean).join(", ")}</td>
                     <td className="py-2.5 text-xs">{r.gps && <a className="font-medium text-blue hover:text-blue-deep" href={`https://www.google.com/maps/search/?api=1&query=${r.gps}`}>{r.gps}</a>}</td>
                   </tr>
                 ))}

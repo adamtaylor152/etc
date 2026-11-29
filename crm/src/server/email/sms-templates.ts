@@ -7,7 +7,8 @@ import { travelMatrix } from "../routing-matrix";
 import { etaWindow } from "../routing/eta";
 import { mintToken } from "../tokens";
 import { money } from "../money";
-import { dollars } from "../ops/drive-size";
+import { addOns, dollars } from "../ops/drive-size";
+import { iceMeltPrice } from "../ops/visit-charges";
 import { prettyDate } from "../dates";
 import { dayCount, dayLines } from "../runner";
 import { smsMeta, smsText, type SmsKey } from "./wording";
@@ -83,10 +84,10 @@ export const smsTemplates = {
     return worded("sms.visit_reminder", { first_name: first(v.job.client.firstName), address: v.property.formatted.split(",")[0], day: dayWord(dateOnly(v.scheduledDate) ?? todayLocal()), link: `${env.appUrl}/c/${raw}` });
   },
   "sms.price_change": async (p: { jobId: string }, ctx: Ctx) => {
-    const job = await db.job.findUniqueOrThrow({ where: { id: p.jobId }, include: { client: true, property: true } });
+    const job = await db.job.findUniqueOrThrow({ where: { id: p.jobId }, include: { client: true, property: true, lineItems: true } });
     const pend = job.pendingPrice as { base: number; walk: number } | null;
     const raw = await mintToken(db, ctx.businessId, "PRICE_CHANGE", { jobId: job.id, clientId: job.clientId });
-    const price = pend ? `${dollars(pend.base + pend.walk)}${job.kind === "SNOW_PLAN" ? " per snowfall" : ""}` : "a new price";
+    const price = pend ? `${dollars(pend.base + pend.walk + addOns(job, await iceMeltPrice(db, ctx.businessId)).cents)}${job.kind === "SNOW_PLAN" ? " per snowfall" : ""}` : "a new price";
     return worded("sms.price_change", { first_name: first(job.client.firstName), address: job.property.formatted.split(",")[0], price, link: `${env.appUrl}/p/${raw}` });
   },
   // Same tokenized link as the quote email; the title is kept short so the link is never clipped off the end.

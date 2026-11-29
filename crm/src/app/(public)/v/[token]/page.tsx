@@ -4,6 +4,7 @@ import type { Answers, ChecklistItem } from "@/server/ops/checklists";
 import { Help, LinkProblem, PageTitle, tap } from "@/components/public/kit";
 import { Badge, Card, Dl } from "@/components/ui";
 import { beforeAfter } from "@/server/before-after";
+import { carsPlanned, parseOverrides } from "@/server/billing/charges";
 import { dateOnly, prettyDate, prettyDateTime } from "@/server/dates";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
@@ -20,7 +21,7 @@ export default async function VisitReport({ params }: PageProps<"/v/[token]">) {
   if (!t.ok || !t.token.visitId) return <LinkProblem title="This link has expired">Get in touch and we’ll send your photos again.</LinkProblem>;
   const v = await db.visit.findUniqueOrThrow({
     where: { id: t.token.visitId },
-    include: { property: true, job: true, attachments: { where: { deletedAt: null, sharedWithClient: true }, orderBy: { createdAt: "asc" } } },
+    include: { property: true, job: { include: { lineItems: true } }, extras: true, attachments: { where: { deletedAt: null, sharedWithClient: true }, orderBy: { createdAt: "asc" } } },
   });
   const video = await beforeAfter(v, v.attachments.filter((a) => a.mediaType === "IMAGE" && (a.kind === "BEFORE" || a.kind === "AFTER")), { make: false });
   const again = await loadForRedo({ id: v.id });
@@ -32,6 +33,7 @@ export default async function VisitReport({ params }: PageProps<"/v/[token]">) {
   const vc = await db.visitChecklist.findUnique({ where: { visitId: v.id } });
   const shown = vc ? (vc.items as ChecklistItem[]).filter((i) => i.showClient && i.type !== "PHOTO") : [];
   const answer = (i: ChecklistItem) => { const a = (vc!.answers as Answers)[i.id]; return i.type === "CHECKBOX" ? (a === true ? "✓ Done" : "—") : i.type === "YESNO" ? (a === "yes" ? "Yes" : a === "no" ? "No" : "—") : a == null || a === "" ? "—" : String(a); };
+  const asked = v.state === "COMPLETED" ? carsPlanned(v.job, { ...v, overrides: parseOverrides(v.lineOverrides) }, v.extras) : 0;
   return (
     <>
       <PageTitle eyebrow={prettyDate(dateOnly(v.scheduledDate))} aside={v.state === "COMPLETED" ? <Badge tone="green">Done</Badge> : undefined}
@@ -50,6 +52,7 @@ export default async function VisitReport({ params }: PageProps<"/v/[token]">) {
             ["Finished", v.completedAt ? prettyDateTime(v.completedAt) : null],
             ["Snow", v.depthCm ? `${v.depthCm} cm` : null],
             ["Ice melt", v.state === "COMPLETED" && v.iceMeltApplied ? "Yes" : null],
+            ["Cars cleaned off", Math.min(asked, v.carsCleared ?? asked) || null],
           ]} />
         </Card>
         {shown.length > 0 && <Card title="What we did"><Dl rows={shown.map((i) => [i.label, answer(i)] as [string, string])} /></Card>}

@@ -160,8 +160,11 @@ export async function updatePlan(by: Actor | { businessId: string; clientId: str
       await setWalkLine(tx, job.id, extraWalk ? (await snowPrices(tx, by.businessId)).walk : 0);
       await tx.property.update({ where: { id: job.propertyId }, data: { extraWalk } }); // what the size check and the next booking start from
     }
-    // Fewer cars, or none, keeps working after it leaves the price book, at the price they had.
-    if (carsChanged) await setCarsLine(tx, job.id, clearCars, clearCars < carsNow ? job.lineItems.find((l) => isCars(l.name))!.unitPriceCents : await carsOffered(tx, by.businessId));
+    // A plan that has cars keeps the price they were booked at, more of them or fewer. Fewer, or none, works after it leaves the price book too.
+    if (carsChanged) {
+      const now = clearCars > carsNow ? await carsOffered(tx, by.businessId) : 0;
+      await setCarsLine(tx, job.id, clearCars, carsNow > 0 ? job.lineItems.find((l) => isCars(l.name))!.unitPriceCents : now);
+    }
     await logActivity(tx, {
       businessId: by.businessId, type: "plan.updated", entityType: "Job", entityId: job.id, clientId: job.clientId, jobId: job.id, data: { ...rest, ...(extraWalk != null ? { extraWalk } : {}), ...(clearCars != null ? { clearCars } : {}), ...(billing ?? {}), ...(depthTiers && !client ? { depthTiers } : {}), changes },
       ...(client ? { actorType: "CLIENT" as const, actorClientId: client } : { actorType: "USER" as const, actorUserId: (by as Actor).id }),

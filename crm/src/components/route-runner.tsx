@@ -45,7 +45,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
   const [pending, setPending] = useState(0);
   const [autoText, setAutoText] = useState(false);
   const [depth, setDepth] = useState("");
-  const [iceMelt, setIceMelt] = useState(false);
+  const [melt, setMelt] = useState({ stop: "", on: false }); // ice melt put down, for the stop it was ticked for
   const [bags, setBags] = useState("");
   const [cars, setCars] = useState({ stop: "", n: "" }); // cars cleaned off, for the stop it was typed for
   const [returnFor, setReturnFor] = useState<string | null>(null); // the done stop a return visit is being added after
@@ -61,17 +61,23 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
 
   const flush = useCallback(async () => {
     if (!navigator.onLine) return;
-    let added = false;
+    let added = false, stale = false;
     for (const a of queue()) {
       const r = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(a) }).catch(() => null);
       if (!r) break; // still offline
       if (r.status === 401) { setMsg("Signed out. Open the app and sign in again to send your saved updates."); break; }
-      if (r.ok || r.status === 409 || r.status === 404) localStorage.setItem(QKEY, JSON.stringify(queue().filter((x) => x.id !== a.id)));
-      if (r.status === 409) setMsg((await r.json().catch(() => ({}))).error ?? "One action couldn’t be applied");
+      const refused = r.status >= 400 && r.status < 500 && r.status !== 429; // for good: sending it again can't help
+      if (r.ok || refused) localStorage.setItem(QKEY, JSON.stringify(queue().filter((x) => x.id !== a.id)));
+      if (refused && r.status !== 404) {
+        // Say which stop, and show the day as the office has it: this phone may have moved on from a stop that isn't done.
+        const why = (await r.json().catch(() => ({}))).error ?? "it couldn’t be applied";
+        setMsg(`${(JSON.parse(localStorage.getItem(`etc-run-${date}`) || "[]") as RunStop[]).find((s) => s.visitId === a.visitId)?.address ?? "A stop"} wasn’t updated: ${why}. Tell the office.`);
+        stale = true;
+      }
       added ||= r.ok && a.to === "RETURN";
     }
     // A return visit is a new stop: fetch the day again so it shows up (only once nothing is waiting to send).
-    if (added && !queue().length) {
+    if ((added || stale) && !queue().length) {
       const [day, who] = [date.slice(0, 10), date.slice(11)];
       const fresh = await fetch(`/api/run?date=${day}${who === "all" ? "&who=all" : ""}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
       if (fresh?.stops) { setStops(fresh.stops); localStorage.setItem(`etc-run-${date}`, JSON.stringify(fresh.stops)); }
@@ -112,6 +118,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
     lastStop.current = cur?.visitId;
     stopCard.current?.scrollIntoView({ block: "start" });
   }, [cur?.visitId]);
+  const iceMelt = cur ? (melt.stop === cur.visitId ? melt.on : cur.iceMelt) : false; // ordered = ticked to start with
   const carsDone = cur && cars.stop === cur.visitId ? cars.n : String(cur?.cars ?? "");
   const done = stops.length - open.length;
   const n = (v: number) => v.toLocaleString("en-CA");
@@ -137,7 +144,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
       const up = next.find((x) => !["COMPLETED", "SKIPPED"].includes(x.state));
       if (up && up.state === "SCHEDULED") { localStorage.setItem(QKEY, JSON.stringify([...queue(), { id: crypto.randomUUID(), visitId: up.visitId, to: "EN_ROUTE" as const }])); setStops(next.map((x) => (x.visitId === up.visitId ? { ...x, state: "EN_ROUTE" } : x))); }
     }
-    setDepth(""); setIceMelt(false); setBags("");
+    setDepth(""); setBags("");
     await countPending();
     void flush();
   }
@@ -225,7 +232,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
                   <input inputMode="numeric" value={depth} onChange={(e) => setDepth(e.target.value.replace(/\D/g, ""))} placeholder="cm" className={`${field} mt-1`} /></label>
                 <div>
                   <span className="block text-sm font-medium text-white/80" aria-hidden>Ice melt</span>
-                  <label className={`${tileBase} mt-1 justify-start text-white ${iceMelt ? "border-emerald-400 bg-emerald-400/15" : "border-white/20 bg-white/[0.06]"}`}><input type="checkbox" checked={iceMelt || false} onChange={(e) => setIceMelt(e.target.checked)} className="size-6 accent-emerald-400" />Put down</label>
+                  <label className={`${tileBase} mt-1 justify-start text-white ${iceMelt ? "border-emerald-400 bg-emerald-400/15" : "border-white/20 bg-white/[0.06]"}`}><input type="checkbox" checked={iceMelt} onChange={(e) => setMelt({ stop: cur.visitId, on: e.target.checked })} className="size-6 accent-emerald-400" />Put down</label>
                 </div>
                 {iceMelt && <label className="col-span-2 block text-sm font-medium text-white/80">Bags of ice melt used
                   <input inputMode="decimal" value={bags} onChange={(e) => setBags(e.target.value.replace(/[^\d.]/g, ""))} placeholder="0.5" className={`${field} mt-1`} /></label>}
@@ -233,7 +240,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
             )}
             {cur.cars > 0 && (
               <label className="mb-3 block text-sm font-medium text-white/80">Cars cleaned off (of {cur.cars})
-                <input inputMode="numeric" value={carsDone} onChange={(e) => setCars({ stop: cur.visitId, n: e.target.value.replace(/\D/g, "").slice(0, 2) })} className={`${field} mt-1`} /></label>
+                <input inputMode="numeric" value={carsDone} onChange={(e) => setCars({ stop: cur.visitId, n: e.target.value.replace(/\D/g, "").slice(0, 3) })} className={`${field} mt-1`} /></label>
             )}
             <button type="button" onClick={() => act(cur, "COMPLETED", { ...(cur.cars > 0 && carsDone !== "" ? { carsCleared: Math.min(cur.cars, Number(carsDone)) } : {}), depthCm: depth ? Number(depth) : null, iceMeltApplied: cur.snow ? iceMelt : null, iceMeltBags: cur.snow && iceMelt && Number(bags) > 0 ? Math.min(999, Number(bags)) : null })}
               className="flex min-h-16 w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 text-xl font-semibold text-night hover:bg-emerald-300 active:bg-emerald-500 focus-visible:outline-white"><Check className="size-6" aria-hidden />Done</button>

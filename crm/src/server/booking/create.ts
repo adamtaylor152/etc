@@ -12,8 +12,8 @@ import { mintToken } from "../tokens";
 import { BASE_NAME, carsPrice, snowCharge, snowPrices, sizeFromLabel, WALK_NAME } from "../ops/drive-size";
 import { bookAssessment, claimSlot, slotText } from "./slots";
 import { money } from "../money";
-import { CARS_NAME } from "../billing/charges";
-import { OTHER, priceLabels, SEED_PRICES, serviceLines, whenText, type Booking, type EstimatePrices } from "./validate";
+import { carsOn, CARS_NAME } from "../billing/charges";
+import { carsWords, OTHER, priceLabels, SEED_PRICES, serviceLines, whenText, type Booking, type EstimatePrices } from "./validate";
 
 export type BookingMeta = {
   businessId: string; source: ClientSource; ip?: string; userAgent?: string; raw?: unknown;
@@ -142,7 +142,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
       if (b.plan === "Every snowfall") {
         const season = await seasonFor(tx, businessId, b.date || today);
         const push = snowCharge(prices, true, sz, false)!.base;
-        const open = await tx.job.findFirst({ where: { businessId, propertyId: property.id, seasonId: season.id, kind: "SNOW_PLAN", closedAt: null } });
+        const open = await tx.job.findFirst({ where: { businessId, propertyId: property.id, seasonId: season.id, kind: "SNOW_PLAN", closedAt: null }, include: { lineItems: true } });
         const job = open ?? await tx.job.create({
           data: {
             businessId, number: await nextNumber(tx, businessId, "JOB"), clientId: client.id, propertyId: property.id,
@@ -158,6 +158,12 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
           },
         });
         jobId = job.id;
+        // They already have this plan: booking again doesn't change it, so the owner hears what was asked for on top.
+        const asked = open ? [b.icemelt && !open.iceMelt && "ice melt", b.clearCars > carsOn(open.lineItems) && carsWords(b.clearCars)].filter(Boolean) : [];
+        if (asked.length && meta.sendEmails !== false) for (const to of env.ownerEmails) await enqueue(tx, {
+          businessId, template: "owner.notice", to, priority: 2, dedupeKey: `request:${request.id}:plan-addons:${to}`,
+          props: { title: `${b.name} booked a plan they already have`, body: `They asked for ${asked.join(" and ")}, which their plan doesn't have. Nothing was changed: add it on the plan if they want it.`, path: `/jobs/${job.id}` },
+        });
       } else {
         const base = snowCharge(prices, false, sz, false)!.base;
         const job = await tx.job.create({

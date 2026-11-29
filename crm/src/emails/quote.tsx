@@ -129,7 +129,7 @@ export function PlanRenewal({ name, season, price, seasonPrice, url, site, phone
   );
 }
 
-export function PriceChange({ name, address, size, was, now, plan, url, site, phone }: { name: string; address: string; size: string; was: string; now: string; plan: boolean; url: string; site: string; phone: string }) {
+export function PriceChange({ name, address, size, was, now, includes, plan, url, site, phone }: { name: string; address: string; size: string; was: string; now: string; includes?: string; plan: boolean; url: string; site: string; phone: string }) {
   return (
     <EtcEmail title="Your snow clearing price" preheader={`Your driveway is bigger than a standard one: ${now}${plan ? " per snowfall" : ""}`} vars={{ first_name: firstName(name), address, price: now, old_price: was }}>
       <Header right="Snow clearing" />
@@ -137,7 +137,7 @@ export function PriceChange({ name, address, size, was, now, plan, url, site, ph
         <td className="px" style={{ padding: "32px 40px 26px" }}>
           <Eyebrow>Before we start</Eyebrow>
           <H1>Hi {firstName(name)}, we checked your driveway</H1>
-          <Intro><P>We had a look at {address}. It&apos;s a {size.toLowerCase()} driveway, so the price is {now}{plan ? " per snowfall" : ""} instead of {was}. Nothing changes until you say yes, and you can cancel at no charge.</P></Intro>
+          <Intro><P>We had a look at {address}. It&apos;s a {size.toLowerCase()} driveway, so the price is {now}{plan ? " per snowfall" : ""} instead of {was}{includes ? `, ${includes} included` : ""}. Nothing changes until you say yes, and you can cancel at no charge.</P></Intro>
           <Button href={url} label="See the price and choose" />
         </td>
       </tr>

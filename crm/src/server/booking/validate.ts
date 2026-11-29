@@ -121,9 +121,12 @@ export function priceLabels(p: EstimatePrices, plan: boolean) {
 }
 
 export const carsWords = (n: number) => `clean off ${n} car${n === 1 ? "" : "s"}`;
+/** The shovelling add-ons on a booking, in words. Pure, unit-tested. */
+export const addOnWords = (b: Partial<Pick<Booking, "icemelt" | "extraWalk" | "clearCars">>) =>
+  [b.extraWalk && "extra sidewalk", b.icemelt && "ice melt", b.clearCars && carsWords(b.clearCars)].filter((w): w is string => !!w);
 export function serviceLines(b: Pick<Booking, "services" | "plan" | "icemelt"> & Partial<Pick<Booking, "size" | "extraWalk" | "clearCars">>): string[] {
   const size = b.size && b.size !== "Standard" ? `, ${b.size.toLowerCase()} driveway` : "";
-  return b.services.map((s) => (s === "Snow shovelling" ? `${s} (${b.plan}${size}${b.extraWalk ? ", + extra sidewalk" : ""}${b.icemelt ? ", + ice melt" : ""}${b.clearCars ? `, + ${carsWords(b.clearCars)}` : ""})` : s));
+  return b.services.map((s) => (s === "Snow shovelling" ? `${s} (${b.plan}${size}${addOnWords(b).map((w) => `, + ${w}`).join("")})` : s));
 }
 
 export function whenText(b: Pick<Booking, "date" | "plan">): string {

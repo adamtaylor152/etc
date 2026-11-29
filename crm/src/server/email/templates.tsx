@@ -13,6 +13,7 @@ import { skipNotice } from "../status/visit";
 import { OwnerPhotosUploaded, PhotoUploadRequest, VisitDone } from "@/emails/visit";
 import { beforeAfter, PHOTOS } from "../before-after";
 import { tipOptions } from "../billing/adjustments";
+import { carsPlanned, parseOverrides } from "../billing/charges";
 import { invoiceTotals } from "../billing/invoice";
 import { parseSettings } from "../settings";
 import { money } from "../money";
@@ -28,7 +29,8 @@ import { env } from "../env";
 import { mintAppCode, mintToken } from "../tokens";
 import { parseTiers } from "../snow/tiers";
 import { optionLines, optionTotals, quoteOptions } from "../status/quote";
-import { currentCharge, dollars, SIZES, type Pending } from "../ops/drive-size";
+import { addOns, currentCharge, dollars, SIZES, type Pending } from "../ops/drive-size";
+import { iceMeltPrice } from "../ops/visit-charges";
 import { invoicePdf, quotePdf, statementPdf, type PdfFile } from "../pdf/documents";
 import { loadStatement, type StatementRange } from "../statement";
 import { samples } from "./samples";
@@ -98,8 +100,9 @@ const visitDone: Template<DoneProps> = {
   async render(p, ctx) {
     const v = await db.visit.findUniqueOrThrow({
       where: { id: p.visitId },
-      include: { job: { include: { client: true } }, property: true, attachments: PHOTOS },
+      include: { job: { include: { client: true, lineItems: true } }, property: true, extras: true, attachments: PHOTOS },
     });
+    const asked = carsPlanned(v.job, { ...v, overrides: parseOverrides(v.lineOverrides) }, v.extras), cars = Math.min(asked, v.carsCleared ?? asked);
     const report = await mintToken(db, ctx.businessId, "VISIT_REPORT", { visitId: v.id, clientId: v.job.clientId });
     const inv = await carriedInvoice(db, ctx.businessId, p, v);
     const video = await beforeAfter(v, v.attachments);
@@ -113,7 +116,8 @@ const visitDone: Template<DoneProps> = {
           ...(mins ? [{ label: "on site", value: mins }] : []),
           ...(v.completedAt ? [{ label: "finished", value: v.completedAt.toLocaleTimeString("en-CA", { timeZone: TZ, hour: "numeric", minute: "2-digit" }) }] : []),
           ...(v.iceMeltApplied ? [{ label: "ice melt", value: "Done" }] : []),
-        ].slice(0, 3)}
+          ...(cars ? [{ label: `car${cars === 1 ? "" : "s"} cleaned off`, value: String(cars) }] : []),
+        ]}
         photos={v.attachments.map((a) => ({ kind: a.kind as "BEFORE" | "AFTER", url: env.appUrl + signedMediaPath(a.id, "md") }))}
         video={video && { gif: env.appUrl + video.gif, upright: video.upright, playable: !!video.mp4 }}
         reportUrl={`${env.appUrl}/v/${report}`} site={env.siteUrl} phone={env.phone}
@@ -323,9 +327,9 @@ const priceChange: Template<{ jobId: string }> = {
   async render(p, ctx) {
     const job = await db.job.findUniqueOrThrow({ where: { id: p.jobId }, include: { client: true, property: true, lineItems: true } });
     const pend = job.pendingPrice as unknown as Pending;
-    const was = currentCharge(job.lineItems);
+    const was = currentCharge(job.lineItems), extra = addOns(job, await iceMeltPrice(db, ctx.businessId));
     const raw = await mintToken(db, ctx.businessId, "PRICE_CHANGE", { jobId: job.id, clientId: job.clientId });
-    return <PriceChange name={clientName(job.client)} address={job.property.formatted.split(",")[0]} size={SIZES[pend.size].short} was={dollars(was.base + was.walk)} now={dollars(pend.base + pend.walk)} plan={job.kind === "SNOW_PLAN"} url={`${env.appUrl}/p/${raw}`} site={env.siteUrl} phone={env.phone} />;
+    return <PriceChange name={clientName(job.client)} address={job.property.formatted.split(",")[0]} size={SIZES[pend.size].short} was={dollars(was.base + was.walk + extra.cents)} now={dollars(pend.base + pend.walk + extra.cents)} includes={extra.words} plan={job.kind === "SNOW_PLAN"} url={`${env.appUrl}/p/${raw}`} site={env.siteUrl} phone={env.phone} />;
   },
 };
 

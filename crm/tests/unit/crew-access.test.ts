@@ -253,7 +253,7 @@ describe("visitScope", () => {
     // Their own on any date; unassigned ones only yesterday..tomorrow (also across a month end).
     expect(visitScope({ id: "u1", role: "CREW" }, "2026-12-01")).toEqual({ OR: [
       { assignees: { some: { userId: "u1" } } },
-      { assignees: { none: {} }, scheduledDate: { gte: new Date("2026-11-30T00:00:00.000Z"), lte: new Date("2026-12-02T00:00:00.000Z") } },
+      { assignees: { none: { user: { active: true } } }, scheduledDate: { gte: new Date("2026-11-30T00:00:00.000Z"), lte: new Date("2026-12-02T00:00:00.000Z") } },
     ] });
   });
 });

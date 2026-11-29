@@ -1,13 +1,14 @@
 // Driveway size pricing for snow shovelling. Clients pick a size when booking; an owner checks it on the satellite view
 // before the first visit. Smaller or same: price applied. Bigger: the job is held and the client gets a link to OK the
 // new price (or cancel). Oversized: held until someone sends a quote.
-import { CARS_KEY, CARS_NAME, carsOn, isCars, WALK_PREFIX } from "../billing/charges";
+import { CARS_KEY, CARS_NAME, carsOn, chargesForVisit, isCars, WALK_PREFIX } from "../billing/charges";
 import { Prisma, type DriveSize } from "@/generated/prisma/client";
 import { db, type Tx } from "../db";
 import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
 import { env } from "../env";
 import { clientName } from "../queries";
 import { logActivity } from "../records";
+import { iceMeltPrice } from "./visit-charges";
 
 type Actor = { id: string; businessId: string };
 export const SIZES: Record<DriveSize, { label: string; short: string }> = {
@@ -45,6 +46,14 @@ export const WALK_NAME = "Extra sidewalk (corner lot / long walk)";
 /** What the job charges per visit now (base + extra sidewalk lines). */
 export function currentCharge(lines: { name: string; unitPriceCents: number }[]) {
   return { base: lines.find((l) => isBase(l.name))?.unitPriceCents ?? 0, walk: lines.find((l) => isWalk(l.name))?.unitPriceCents ?? 0 };
+}
+
+/** What a visit of this snow job charges on top of currentCharge (ice melt, cars, the owner's own lines): the same sum billing does, and in words. Pure, unit-tested. */
+export function addOns(job: Omit<Parameters<typeof chargesForVisit>[0], "lineItems"> & { lineItems: { name: string; quantity: unknown; unitPriceCents: number }[] }, iceMeltCents: number) {
+  const rest = job.lineItems.filter((l) => !isBase(l.name) && !isWalk(l.name)).map((l) => ({ ...l, quantity: Number(l.quantity), perVisit: true }));
+  const lines = chargesForVisit({ ...job, billingType: "PER_VISIT", pricePerPushCents: 0, depthTiers: null, lineItems: rest }, { iceMeltApplied: null }, iceMeltCents).filter((l) => l.totalCents > 0);
+  const words = lines.map((l) => (isCars(l.name) ? `${l.quantity} car${l.quantity === 1 ? "" : "s"} cleaned off` : l.name === "Ice melt" ? "ice melt" : l.name));
+  return { cents: lines.reduce((a, l) => a + l.totalCents, 0), words: words.join(", ").replace(/, (?=[^,]*$)/, " and ") };
 }
 
 async function applyCharge(tx: Tx, job: { id: string; kind: string }, size: "STANDARD" | "LARGE", c: { base: number; walk: number }) {
@@ -113,9 +122,10 @@ export async function confirmSize(user: Actor, propertyId: string, size: DriveSi
 /** The client's answer from the price-change page. */
 export async function answerPrice(jobId: string, yes: boolean) {
   await db.$transaction(async (tx) => {
-    const job = await tx.job.findUniqueOrThrow({ where: { id: jobId }, include: { client: true } });
+    const job = await tx.job.findUniqueOrThrow({ where: { id: jobId }, include: { client: true, lineItems: true } });
     const p = job.pendingPrice as unknown as Pending | null;
     if (!job.sizeHoldAt || !p || p.quote) return;
+    const extra = addOns(job, await iceMeltPrice(tx, job.businessId)); // in the price they were shown
     if (yes) await applyCharge(tx, job, p.size as "STANDARD" | "LARGE", p);
     else {
       await tx.job.update({ where: { id: job.id }, data: { closedAt: new Date(), sizeHoldAt: null, pendingPrice: Prisma.DbNull } });
@@ -123,9 +133,9 @@ export async function answerPrice(jobId: string, yes: boolean) {
     }
     await logActivity(tx, { businessId: job.businessId, type: yes ? "job.price_accepted" : "job.price_declined", entityType: "Job", entityId: job.id, actorType: "CLIENT", actorClientId: job.clientId, clientId: job.clientId, jobId: job.id });
     for (const to of env.ownerEmails) {
-      await enqueue(tx, { businessId: job.businessId, template: "owner.notice", to, priority: 2, dedupeKey: `price-answer:${job.id}:${yes}`, props: {
+      await enqueue(tx, { businessId: job.businessId, template: "owner.notice", to, priority: 2, dedupeKey: `price-answer:${job.id}:${yes}:${p.base + p.walk}:${to}`, props: {
         title: `${clientName(job.client)} ${yes ? "accepted" : "declined"} the new snow price`,
-        body: yes ? `$${((p.base + p.walk) / 100).toFixed(2)} per visit. Back on the route.` : "The snow job was closed and its scheduled visits cancelled.", path: `/jobs/${job.id}`,
+        body: yes ? `${dollars(p.base + p.walk + extra.cents)} per visit${extra.words ? `, ${extra.words} included` : ""}. Back on the route.` : "The snow job was closed and its scheduled visits cancelled.", path: `/jobs/${job.id}`,
       } });
     }
   });

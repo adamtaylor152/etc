@@ -1,6 +1,6 @@
 // Parity with the Python site's validate()/estimate() (tests/test_server.py cases + the estimate table).
 import { describe, expect, it } from "vitest";
-import { BookingError, bookingLabels, estimate, reorderLabels, serviceLines, validate, whenText } from "@/server/booking/validate";
+import { addOnWords, BookingError, bookingLabels, estimate, reorderLabels, serviceLines, validate, whenText } from "@/server/booking/validate";
 
 const TODAY = "2026-11-27";
 const good = {
@@ -72,6 +72,8 @@ describe("estimate", () => {
   it("service lines and when text", () => {
     const b = { services: ["Snow shovelling", "Bin cleaning"], plan: "Every snowfall", icemelt: true, date: "" };
     expect(serviceLines(b)).toEqual(["Snow shovelling (Every snowfall, + ice melt)", "Bin cleaning"]);
+    expect(addOnWords({ extraWalk: true, icemelt: true, clearCars: 3 })).toEqual(["extra sidewalk", "ice melt", "clean off 3 cars"]);
+    expect(addOnWords({ extraWalk: false, icemelt: false, clearCars: 0 })).toEqual([]);
     expect(whenText(b)).toBe("after every snowfall");
     expect(whenText({ date: "", plan: "One-time visit" })).toBe("as soon as possible");
   });
