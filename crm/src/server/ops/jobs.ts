@@ -1,6 +1,6 @@
 // Job operations from the back office: new one-off jobs, every-snowfall plans, pause/close.
 import { alertAssigned } from "./assign-alerts";
-import { WALK_PREFIX } from "../billing/charges";
+import { CARS_NAME, carsOn, isCars, MAX_CARS, WALK_PREFIX } from "../billing/charges";
 import { defaultChecklistFor } from "./checklists";
 import { Prisma, type SnowBillingMode } from "@/generated/prisma/client";
 import { maxInstalments, planBillingLocked, seasonalTermsError } from "../billing/instalments";
@@ -11,7 +11,7 @@ import { lastRecurrenceDate, outsidePause, recurrenceDates, toRRule, type Repeat
 import { db, type Tx } from "../db";
 import { logActivity, nextNumber } from "../records";
 import { seasonFor } from "../booking/create";
-import { currentCharge, setWalkLine, snowPrices } from "./drive-size";
+import { carsPrice, currentCharge, setWalkLine, snowPrices, setCarsLine } from "./drive-size";
 import { jobEditLocks } from "../status/job";
 import { TransitionError } from "../status/visit";
 import { getSettings } from "../settings";
@@ -78,7 +78,7 @@ export async function createOneOffJob(user: Actor, input: {
   });
 }
 
-export async function createSnowPlan(user: Actor, input: { clientId: string; propertyId: string; triggerCm: number | null; pricePerPushCents: number; iceMelt: boolean; billing?: PlanBilling; depthTiers?: DepthTier[] }) {
+export async function createSnowPlan(user: Actor, input: { clientId: string; propertyId: string; triggerCm: number | null; pricePerPushCents: number; iceMelt: boolean; clearCars?: number; billing?: PlanBilling; depthTiers?: DepthTier[] }) {
   const prop = await db.property.findFirstOrThrow({ where: { id: input.propertyId, clientId: input.clientId, businessId: user.businessId } });
   return db.$transaction(async (tx) => {
     const season = await seasonFor(tx, user.businessId, todayLocal());
@@ -94,9 +94,21 @@ export async function createSnowPlan(user: Actor, input: { clientId: string; pro
         lineItems: { create: [{ name: "Snow shovelling, every snowfall (per push)", unitPriceCents: input.pricePerPushCents, totalCents: input.pricePerPushCents }] },
       },
     });
+    if (input.clearCars) await setCarsLine(tx, job.id, carsAllowed(input.clearCars), await carsOffered(tx, user.businessId));
     await logActivity(tx, { businessId: user.businessId, type: "plan.created", entityType: "Job", entityId: job.id, actorType: "USER", actorUserId: user.id, clientId: input.clientId, jobId: job.id });
     return job;
   });
+}
+
+/** A number of cars to clean off that makes sense. */
+function carsAllowed(n: number) {
+  if (!Number.isInteger(n) || n < 0 || n > MAX_CARS) throw new TransitionError(`Cars to clean off must be 0 to ${MAX_CARS}`);
+  return n;
+}
+async function carsOffered(tx: Tx, businessId: string) {
+  const cents = await carsPrice(tx, businessId);
+  if (cents == null) throw new TransitionError("Cleaning off cars isn't in the price book right now");
+  return cents;
 }
 
 const PLAN_BILLING: Record<SnowBillingMode, string> = { PER_PUSH: "per push", PER_EVENT: "per storm", SEASONAL: "season price" };
@@ -105,14 +117,15 @@ const PLAN_BILLING: Record<SnowBillingMode, string> = { PER_PUSH: "per push", PE
  *  that isn't waiting on a price OK. Nothing already charged moves: ice melt and extra sidewalk are read when a visit is completed.
  *  billing omitted = leave the billing mode alone. Changing mode, season price or instalment plan is refused once the plan is locked. */
 export async function updatePlan(by: Actor | { businessId: string; clientId: string }, jobId: string,
-                                 input: { triggerCm?: number | null; pricePerPushCents?: number; iceMelt?: boolean; extraWalk?: boolean; billing?: PlanBilling; depthTiers?: DepthTier[] }) {
+                                 input: { triggerCm?: number | null; pricePerPushCents?: number; iceMelt?: boolean; extraWalk?: boolean; clearCars?: number; billing?: PlanBilling; depthTiers?: DepthTier[] }) {
   const client = "clientId" in by ? by.clientId : null;
   const job = await db.job.findFirstOrThrow({
     where: { id: jobId, businessId: by.businessId, kind: "SNOW_PLAN", ...(client ? { clientId: client, closedAt: null, sizeHoldAt: null } : {}) },
     include: { lineItems: true, season: true },
   });
   if (client && job.snowBillingMode === "SEASONAL") throw new TransitionError("Add-ons on a season-price plan are set by the office"); // nothing is charged per visit
-  const { billing, extraWalk, depthTiers, ...rest } = input;
+  const { billing, extraWalk, clearCars, depthTiers, ...rest } = input;
+  const carsNow = carsOn(job.lineItems), carsChanged = clearCars != null && carsAllowed(clearCars) !== carsNow;
   // Tiers are the office's to set; like the price, a change applies to visits completed from now on.
   let cols: Prisma.JobUncheckedUpdateInput = depthTiers && !client ? { depthTiers: depthTiers.length ? depthTiers : Prisma.DbNull } : {};
   if (billing && !client) {
@@ -128,6 +141,7 @@ export async function updatePlan(by: Actor | { businessId: string; clientId: str
   const changes = [
     ...change("Trigger (cm)", job.triggerCm, rest.triggerCm), ...change("Per push", price(job.pricePerPushCents), price(rest.pricePerPushCents)), ...change("Ice melt", job.iceMelt, rest.iceMelt),
     ...change("Extra sidewalk", currentCharge(job.lineItems).walk > 0, extraWalk),
+    ...change("Cars to clean off", carsNow, clearCars),
     ...change("Billing", PLAN_BILLING[job.snowBillingMode ?? "PER_PUSH"], cols.snowBillingMode && PLAN_BILLING[cols.snowBillingMode as SnowBillingMode]),
     ...change("Season price", price(job.seasonalPriceCents), price(cols.seasonalPriceCents as number | null | undefined)),
     ...(cols.depthTiers !== undefined && JSON.stringify(job.depthTiers ?? []) !== JSON.stringify(depthTiers ?? []) ? [{ field: "Deep-snow prices", from: "", to: "changed" }] : []),
@@ -143,8 +157,10 @@ export async function updatePlan(by: Actor | { businessId: string; clientId: str
       await setWalkLine(tx, job.id, extraWalk ? (await snowPrices(tx, by.businessId)).walk : 0);
       await tx.property.update({ where: { id: job.propertyId }, data: { extraWalk } }); // what the size check and the next booking start from
     }
+    // Fewer cars, or none, keeps working after it leaves the price book, at the price they had.
+    if (carsChanged) await setCarsLine(tx, job.id, clearCars, clearCars < carsNow ? job.lineItems.find((l) => isCars(l.name))!.unitPriceCents : await carsOffered(tx, by.businessId));
     await logActivity(tx, {
-      businessId: by.businessId, type: "plan.updated", entityType: "Job", entityId: job.id, clientId: job.clientId, jobId: job.id, data: { ...rest, ...(extraWalk != null ? { extraWalk } : {}), ...(billing ?? {}), ...(depthTiers && !client ? { depthTiers } : {}), changes },
+      businessId: by.businessId, type: "plan.updated", entityType: "Job", entityId: job.id, clientId: job.clientId, jobId: job.id, data: { ...rest, ...(extraWalk != null ? { extraWalk } : {}), ...(clearCars != null ? { clearCars } : {}), ...(billing ?? {}), ...(depthTiers && !client ? { depthTiers } : {}), changes },
       ...(client ? { actorType: "CLIENT" as const, actorClientId: client } : { actorType: "USER" as const, actorUserId: (by as Actor).id }),
     });
   });
@@ -403,6 +419,7 @@ export async function renewPlan(businessId: string, clientId: string, actor: { u
         lineItems: { create: [
           { name: "Snow shovelling, every snowfall (per push)", unitPriceCents: last.pricePerPushCents ?? 3000, totalCents: last.pricePerPushCents ?? 3000 },
           ...last.lineItems.filter((l) => l.name.startsWith(WALK_PREFIX)).map((l) => ({ name: l.name, unitPriceCents: l.unitPriceCents, totalCents: l.totalCents, perVisit: true, sortOrder: 2 })), // the extra sidewalk carries over
+          ...last.lineItems.filter((l) => isCars(l.name)).map((l) => ({ name: CARS_NAME, quantity: l.quantity, unitPriceCents: l.unitPriceCents, totalCents: l.totalCents, perVisit: true, sortOrder: 3 })), // and the cars
         ] },
       },
     });

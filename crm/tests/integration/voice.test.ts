@@ -24,7 +24,7 @@ describe("phone assistant tools", () => {
     expect((await callStart(bid, caller)).greeting).toContain("Are you a new or an existing client?");
 
     const base = { address: `${tag} Everwillow Park SW, Calgary`, services: ["Snow shovelling"], plan: "One-time visit", payment: "Cash", size: "Standard" };
-    expect((await tools.book(bid, caller, { name: `Voice ${tag}`, ...base })).error).toMatch(/email/); // a new caller has no email on file
+    expect((await tools.book(bid, "anonymous", { name: `Voice ${tag}`, ...base })).error).toMatch(/email/); // a hidden number: the email is the only way to reach them
     expect(await tools.book(bid, caller, { name: `Voice ${tag}`, email: `voice-${tag}@example.com`, ...base })).toMatchObject({ ok: true, estimate: "$35" });
     const client = await db.client.findFirstOrThrow({ where: { businessId: bid, email: `voice-${tag}@example.com` } });
     expect(client.source).toBe("PHONE");

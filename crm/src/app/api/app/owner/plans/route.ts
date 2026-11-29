@@ -36,7 +36,7 @@ export async function POST(req: Request) {
         defaults: { ...d.times, assigneeIds: [] }, billing: { method: d.method, when: d.invoicing.when, invoiceDay: d.invoicing.invoiceDay },
       })
       : await createSnowPlan(user, {
-        clientId: d.clientId, propertyId: d.propertyId, triggerCm: d.triggerCm, pricePerPushCents: d.pricePerPushCents, iceMelt: d.iceMelt,
+        clientId: d.clientId, propertyId: d.propertyId, triggerCm: d.triggerCm, pricePerPushCents: d.pricePerPushCents, iceMelt: d.iceMelt, clearCars: d.clearCars,
         billing: toPlanBilling(d.billing), depthTiers: toTiers(d.depthTiers),
       });
     return Response.json({ id: job.id });

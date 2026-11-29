@@ -13,6 +13,7 @@ import { shrink } from "./photo-uploader";
 import { cta } from "./public/kit";
 import { inputCls } from "./ui";
 import { prettyPhone } from "./phone";
+import { MAX_CARS } from "@/server/billing/charges";
 import { estimate, priceLabels, type EstimatePrices } from "@/server/booking/validate";
 
 type Service = { label: string; description?: string | null; price: string | null };
@@ -64,13 +65,14 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
   const words = priceLabels(prices, plan === "Every snowfall"); // the price book's prices, as the server's estimate uses them
   const [extraWalk, setExtraWalk] = useState(false);
   const [icemelt, setIcemelt] = useState(false);
+  const [clearCars, setClearCars] = useState(0);
   const [photos, setPhotos] = useState<File[]>([]);
   const [state, setState] = useState<{ status: "idle" | "sending" | "done" | "error"; msg?: string; at?: "services"; upload?: string; estimate?: string; id?: number; sent?: number; unsent?: number; lines?: string[]; next?: string }>({ status: "idle" });
   const shovel = picked.includes("Snow shovelling");
   const quoted = picked.some((s) => s !== "Snow shovelling") || (shovel && (known ?? size) === "Oversized"); // same rule as the server
   const looks = picked.filter((s) => s !== "Snow shovelling"), assess = looks.length > 0; // these get an on-site look first (same rule as the server)
   // The same sum as the server's estimate, for what is picked right now. A size we already hold brings its own extra sidewalk.
-  const snow = estimate({ services: ["Snow shovelling"], plan, icemelt, size: known ?? size, extraWalk: known ? place!.extraWalk : extraWalk && size !== "Oversized" }, prices);
+  const snow = estimate({ services: ["Snow shovelling"], plan, icemelt, clearCars, size: known ?? size, extraWalk: known ? place!.extraWalk : extraWalk && size !== "Oversized" }, prices);
   const days = (slots?.days ?? []).filter((d) => d.windows.length);
   const pickTime = assess && days.length > 0;
   const day = days.find((d) => d.date === dayPick) ?? days[0];
@@ -95,7 +97,7 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
         // set only when they picked a suggestion from the address list
         ...(f.get("lat") ? { lat: Number(f.get("lat")), lng: Number(f.get("lng")), placeId: f.get("placeId"), postalCode: f.get("postalCode") } : {}),
       }),
-      services: picked, plan: shovel ? plan : "", icemelt: shovel && f.get("icemelt") === "on",
+      services: picked, plan: shovel ? plan : "", icemelt: shovel && f.get("icemelt") === "on", clearCars: shovel ? clearCars : 0,
       size: shovel ? f.get("size") : undefined, extraWalk: shovel && f.get("extraWalk") === "on",
       date: shovel && plan === "Every snowfall" ? "" : f.get("date"), notes: f.get("notes"), payment: f.get("payment"), website: f.get("website"), smsOptIn: f.get("smsOptIn") === "on",
       offers: f.get("offers") === "on", ...(refCode ? { ref: refCode } : {}), ...(utm ? { utm } : {}), ...(pickTime && slot ? { slot } : {}),
@@ -197,6 +199,12 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
         <div className="space-y-2">
           {!known && <label className={choice}><input type="checkbox" name="extraWalk" checked={extraWalk} onChange={(e) => setExtraWalk(e.target.checked)} className="size-5 shrink-0" /> <span className="flex-1">Corner lot or extra sidewalk</span><span className="shrink-0 font-semibold tabular-nums">{words.walk}</span></label>}
           <label className={choice}><input type="checkbox" name="icemelt" checked={icemelt} onChange={(e) => setIcemelt(e.target.checked)} className="size-5 shrink-0" /> <span className="flex-1">Add ice melt</span><span className="shrink-0 font-semibold tabular-nums">{words.iceMelt}</span></label>
+          {words.cars && (
+            <label className={choice}><span className="flex-1">Clean the snow off cars</span><span className="shrink-0 font-semibold tabular-nums">{words.cars}</span>
+              <select name="clearCars" value={clearCars} onChange={(e) => setClearCars(Number(e.target.value))} aria-label="How many cars to clean off" className="min-h-11 shrink-0 rounded-lg border border-line bg-white px-3">
+                {Array.from({ length: MAX_CARS + 1 }, (_, i) => <option key={i} value={i}>{i === 0 ? "None" : i === 1 ? "1 car" : `${i} cars`}</option>)}
+              </select></label>
+          )}
         </div>
       </fieldset>
       {!known && <p className="text-sm text-ink-soft">Prices are for the size you pick. We check every driveway on the map before the first visit; if it’s bigger, we’ll send you the right price to OK first.</p>}

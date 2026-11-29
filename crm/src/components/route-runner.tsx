@@ -6,7 +6,7 @@ import { Camera, Check, ChevronDown, ClipboardCheck, MapPin, Navigation, Phone, 
 import type { RunStop } from "@/server/runner";
 import { SKIP_LABEL } from "@/server/status/visit";
 
-type Action = { id: string; visitId: string; to: "EN_ROUTE" | "IN_PROGRESS" | "COMPLETED" | "SKIPPED" | "RETURN"; depthCm?: number | null; iceMeltApplied?: boolean | null; iceMeltBags?: number | null; billable?: boolean; skipReason?: string; skipNote?: string; lat?: number | null; lng?: number | null };
+type Action = { id: string; visitId: string; to: "EN_ROUTE" | "IN_PROGRESS" | "COMPLETED" | "SKIPPED" | "RETURN"; depthCm?: number | null; iceMeltApplied?: boolean | null; iceMeltBags?: number | null; carsCleared?: number | null; billable?: boolean; skipReason?: string; skipNote?: string; lat?: number | null; lng?: number | null };
 const QKEY = "etc-run-queue", PKEY = "etc-run-autotext";
 
 // ---- tiny IndexedDB store for queued photos (blobs don't fit in localStorage) ----
@@ -47,6 +47,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
   const [depth, setDepth] = useState("");
   const [iceMelt, setIceMelt] = useState(false);
   const [bags, setBags] = useState("");
+  const [cars, setCars] = useState({ stop: "", n: "" }); // cars cleaned off, for the stop it was typed for
   const [returnFor, setReturnFor] = useState<string | null>(null); // the done stop a return visit is being added after
   const [showList, setShowList] = useState(false);
   const [msg, setMsg] = useState("");
@@ -104,6 +105,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
 
   const open = useMemo(() => stops.filter((s) => !["COMPLETED", "SKIPPED"].includes(s.state)), [stops]);
   const cur = open[0];
+  const carsDone = cur && cars.stop === cur.visitId ? cars.n : String(cur?.cars ?? "");
   const done = stops.length - open.length;
   const n = (v: number) => v.toLocaleString("en-CA");
 
@@ -222,7 +224,11 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
                   <input inputMode="decimal" value={bags} onChange={(e) => setBags(e.target.value.replace(/[^\d.]/g, ""))} placeholder="0.5" className={`${field} mt-1`} /></label>}
               </div>
             )}
-            <button type="button" onClick={() => act(cur, "COMPLETED", { depthCm: depth ? Number(depth) : null, iceMeltApplied: cur.snow ? iceMelt : null, iceMeltBags: cur.snow && iceMelt && Number(bags) > 0 ? Math.min(999, Number(bags)) : null })}
+            {cur.cars > 0 && (
+              <label className="mb-3 block text-sm font-medium text-white/80">Cars cleaned off (of {cur.cars})
+                <input inputMode="numeric" value={carsDone} onChange={(e) => setCars({ stop: cur.visitId, n: e.target.value.replace(/\D/g, "").slice(0, 2) })} className={`${field} mt-1`} /></label>
+            )}
+            <button type="button" onClick={() => act(cur, "COMPLETED", { ...(cur.cars > 0 && carsDone !== "" ? { carsCleared: Math.min(cur.cars, Number(carsDone)) } : {}), depthCm: depth ? Number(depth) : null, iceMeltApplied: cur.snow ? iceMelt : null, iceMeltBags: cur.snow && iceMelt && Number(bags) > 0 ? Math.min(999, Number(bags)) : null })}
               className="flex min-h-16 w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 text-xl font-semibold text-night hover:bg-emerald-300 active:bg-emerald-500 focus-visible:outline-white"><Check className="size-6" aria-hidden />Done</button>
           </div>
 

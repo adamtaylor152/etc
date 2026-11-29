@@ -2,6 +2,8 @@
 import { activeFieldDefs, filledFields } from "./custom-fields";
 import { addDays, dateOnly, todayLocal, toDbDate } from "./dates";
 import { db } from "./db";
+import { CARS_KEY, carsPlanned, parseOverrides } from "./billing/charges";
+import { carsWords } from "./booking/validate";
 import { clientName } from "./queries";
 import { visitProgress } from "./progress";
 import { routeVisits } from "./routing";
@@ -12,6 +14,7 @@ export type RunStop = {
   access: string | null; gate: string | null; pets: string | null; hazards: string | null; job: string; snow: boolean; iceMelt: boolean;
   state: string; time: string | null; people: string[]; communityName: string | null;
   sizeNote: string | null; // snow stop whose driveway size nobody has checked yet
+  cars: number; // to clean the snow off
   extras: string[]; // one-off add-ons the client ordered for this visit: names only, crew never see prices
   isReturn: boolean; // a return visit on the same storm (never whether it's billable: crew don't see prices)
   isRedo: boolean; redoReason: string | null; // the client wasn't happy with the last visit, and why
@@ -30,6 +33,15 @@ const mineOrOpen = (userId: string, openDates?: { gte: Date; lte: Date }) =>
 export const visitScope = (u: { id: string; role: string }, today = todayLocal()) =>
   u.role === "OWNER" ? {} : mineOrOpen(u.id, { gte: toDbDate(addDays(today, -1)), lte: toDbDate(addDays(today, 1)) });
 
+/** Cars to clean off at each of these visits. */
+export async function carsByVisit(visits: { id: string; jobId: string; isRedo: boolean; isReturn: boolean; lineOverrides: unknown; job: { billingType: string } }[]) {
+  const [lines, extras] = await Promise.all([
+    db.jobLineItem.findMany({ where: { jobId: { in: visits.map((v) => v.jobId) } }, select: { jobId: true, name: true, quantity: true, perVisit: true } }),
+    db.visitExtra.findMany({ where: { visitId: { in: visits.map((v) => v.id) }, serviceKey: CARS_KEY }, select: { visitId: true, serviceKey: true, quantity: true } }),
+  ]);
+  return new Map(visits.map((v) => [v.id, carsPlanned({ billingType: v.job.billingType, lineItems: lines.filter((l) => l.jobId === v.jobId) }, { isRedo: v.isRedo, isReturn: v.isReturn, overrides: parseOverrides(v.lineOverrides) }, extras.filter((e) => e.visitId === v.id))]));
+}
+
 export async function runStops(businessId: string, date: string, userId: string | "all") {
   // An owner's own list ("mine + unassigned") is not date-limited; a crew member's is.
   const owner = userId !== "all" && (await db.user.findFirst({ where: { id: userId, businessId }, select: { role: true } }))?.role === "OWNER";
@@ -38,7 +50,8 @@ export async function runStops(businessId: string, date: string, userId: string 
     scheduledDate: toDbDate(date), state: { not: "CANCELLED" },
     ...(userId === "all" ? {} : owner ? mineOrOpen(userId) : visitScope({ id: userId, role: "CREW" })),
   });
-  const extras = await db.visitExtra.findMany({ where: { visitId: { in: visits.map((v) => v.id) } }, orderBy: { createdAt: "asc" }, select: { visitId: true, name: true } });
+  const extras = await db.visitExtra.findMany({ where: { visitId: { in: visits.map((v) => v.id) } }, orderBy: { createdAt: "asc" }, select: { visitId: true, name: true, serviceKey: true } });
+  const cars = await carsByVisit(visits);
   const usual = await usualByProperty(businessId, visits.map((v) => v.propertyId));
   const who = await db.visitAssignee.findMany({ where: { visitId: { in: visits.map((v) => v.id) } }, include: { user: { select: { name: true, email: true } } } });
   const crew = await crewFieldsFor(businessId, visits.map((v) => ({ clientId: v.job.client.id, property: v.property })));
@@ -49,7 +62,8 @@ export async function runStops(businessId: string, date: string, userId: string 
     state: v.state, time: v.startAt && !v.anytime ? v.startAt.toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" }) : null,
     people: who.filter((a) => a.visitId === v.id).map((a) => a.user.name || a.user.email.split("@")[0]), communityName: v.property.community?.name ?? null,
     sizeNote: sizeNote(v.job.kind === "SNOW_PLAN" || !!v.snowEventId, v.property),
-    extras: extras.filter((e) => e.visitId === v.id).map((e) => e.name),
+    cars: cars.get(v.id)!,
+    extras: [...(cars.get(v.id) ? [carsWords(cars.get(v.id)!)] : []), ...extras.filter((e) => e.visitId === v.id && e.serviceKey !== CARS_KEY).map((e) => e.name)],
     isReturn: v.isReturn && !v.isRedo, isRedo: v.isRedo, redoReason: v.redoReason, storm: !!v.snowEventId, usualMin: (!v.isReturn && usual.get(usualKey(v.propertyId, isSnowVisit(v)))) || null,
     more: !!v.job.checklistTemplateId || v.job.requireSignature,
   }));

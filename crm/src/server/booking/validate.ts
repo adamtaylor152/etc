@@ -1,6 +1,7 @@
 // Port of validate() / estimate() / service_lines() from the Python site's server.py, except that the services a
 // booking may name now come from the price book (passed in, so this file stays pure).
 // tests/unit/booking.test.ts pins the same cases as tests/test_server.py.
+import { MAX_CARS } from "../billing/charges";
 import { money } from "../money";
 
 export const OTHER = "Something else"; // the catch-all: always accepted, always quoted
@@ -19,6 +20,7 @@ const CTRL = /[\x00-\x09\x0b-\x1f\x7f]/g; // everything but \n
 export type Booking = {
   name: string; email: string; phone: string; address: string; access: string; notes: string;
   plan: string; payment: string; date: string; services: string[]; icemelt: boolean; estimate: string;
+  clearCars: number; // snow shovelling only: cars to clean the snow off, each visit
   size: string; extraWalk: boolean; // snow shovelling only: driveway size and corner lot / long sidewalk
   // optional geo from Places autocomplete (new; ignored if absent or outside Calgary)
   lat: number | null; lng: number | null; placeId: string; postalCode: string;
@@ -41,7 +43,7 @@ const inCalgary = (lat: number, lng: number) => lat > 50.7 && lat < 51.4 && lng 
 
 /** todayLocal = Calgary's YYYY-MM-DD. Python allowed 1 day of slack for timezones; we keep it. allowed = bookingLabels(...),
  *  prices = bookingPrices(...) (the price book), so the estimate says what the job will charge.
- *  known = a client ordering from their own page: one added by phone may have no email, and that form has no field for it. */
+ *  known = we can already reach them (a client on their own page, or a caller): they may have no email. */
 export function validate(d: Record<string, unknown>, todayLocal: string, allowed: readonly string[], prices: EstimatePrices = SEED_PRICES, known = false): Booking {
   const b = {
     name: text(d, "name", 100, true),
@@ -74,11 +76,14 @@ export function validate(d: Record<string, unknown>, todayLocal: string, allowed
   }
   const size = !shovel ? "" : d.size == null || d.size === "" ? "Standard" : String(d.size);
   if (shovel && !(DRIVE_SIZES as readonly string[]).includes(size)) throw new BookingError("pick a driveway size");
+  // Not offered (no price for it) = ignored, so a page opened before it was turned off still books.
+  const clearCars = !shovel || prices.cars == null || d.clearCars == null || d.clearCars === "" ? 0 : Number(d.clearCars);
+  if (!Number.isInteger(clearCars) || clearCars < 0 || clearCars > MAX_CARS) throw new BookingError(`cars to clean off must be 0 to ${MAX_CARS}`);
   const lat = typeof d.lat === "number" ? d.lat : null;
   const lng = typeof d.lng === "number" ? d.lng : null;
   const geoOk = lat != null && lng != null && inCalgary(lat, lng);
   const out: Booking = {
-    ...b, services: uniq, icemelt: shovel && d.icemelt === true, estimate: "", size, extraWalk: shovel && size !== "Oversized" && d.extraWalk === true,
+    ...b, services: uniq, icemelt: shovel && d.icemelt === true, clearCars, estimate: "", size, extraWalk: shovel && size !== "Oversized" && d.extraWalk === true,
     lat: geoOk ? lat : null, lng: geoOk ? lng : null,
   };
   out.estimate = estimate(out, prices);
@@ -86,17 +91,17 @@ export function validate(d: Record<string, unknown>, todayLocal: string, allowed
 }
 
 /** What a booking estimate is built from, in cents: the price book's snow rows (snowPrices) and ice melt. */
-export type EstimatePrices = { once: Record<"STANDARD" | "LARGE", number>; push: Record<"STANDARD" | "LARGE", number>; walk: number; iceMelt: number };
+export type EstimatePrices = { once: Record<"STANDARD" | "LARGE", number>; push: Record<"STANDARD" | "LARGE", number>; walk: number; iceMelt: number; cars?: number | null }; // cars: per car; none = not offered
 /** The price book as first seeded (and snowPrices' fallbacks): only for callers with no price book to hand. */
 export const SEED_PRICES: EstimatePrices = { once: { STANDARD: 3500, LARGE: 5000 }, push: { STANDARD: 3000, LARGE: 4500 }, walk: 1000, iceMelt: 500 };
 
 /** Prices are tax included. Shovelling has a fixed price by driveway size (oversized is quoted); everything else is quoted. Pure, unit-tested. */
-export function estimate(b: Pick<Booking, "services" | "plan" | "icemelt"> & Partial<Pick<Booking, "size" | "extraWalk">>, prices: EstimatePrices = SEED_PRICES): string {
+export function estimate(b: Pick<Booking, "services" | "plan" | "icemelt"> & Partial<Pick<Booking, "size" | "extraWalk" | "clearCars">>, prices: EstimatePrices = SEED_PRICES): string {
   const quoted = b.services.filter((s) => s !== "Snow shovelling");
   if (!b.services.includes("Snow shovelling") || b.size === "Oversized") return "Quote";
   const plan = b.plan === "Every snowfall";
   const base = (plan ? prices.push : prices.once)[b.size === "Large" ? "LARGE" : "STANDARD"];
-  return money(base + (b.icemelt ? prices.iceMelt : 0) + (b.extraWalk ? prices.walk : 0)) + (plan ? " / snowfall" : "") + (quoted.length ? " + quote" : "");
+  return money(base + (b.icemelt ? prices.iceMelt : 0) + (b.extraWalk ? prices.walk : 0) + (b.clearCars ?? 0) * (prices.cars ?? 0)) + (plan ? " / snowfall" : "") + (quoted.length ? " + quote" : "");
 }
 
 /** The price words the booking forms show beside each choice, from the same prices as the estimate. Pure, unit-tested. */
@@ -106,13 +111,14 @@ export function priceLabels(p: EstimatePrices, plan: boolean) {
     from: `from ${money(Math.min(p.once.STANDARD, p.push.STANDARD))}`,
     planOff: off > 0 ? `${money(off)} off every time` : null,
     large: rate.LARGE > rate.STANDARD ? ` (+${money(rate.LARGE - rate.STANDARD)})` : "",
-    walk: `+${money(p.walk)}`, iceMelt: `+${money(p.iceMelt)}`,
+    walk: `+${money(p.walk)}`, iceMelt: `+${money(p.iceMelt)}`, cars: p.cars != null ? `+${money(p.cars)} a car` : null,
   };
 }
 
-export function serviceLines(b: Pick<Booking, "services" | "plan" | "icemelt"> & Partial<Pick<Booking, "size" | "extraWalk">>): string[] {
+export const carsWords = (n: number) => `clean off ${n} car${n === 1 ? "" : "s"}`;
+export function serviceLines(b: Pick<Booking, "services" | "plan" | "icemelt"> & Partial<Pick<Booking, "size" | "extraWalk" | "clearCars">>): string[] {
   const size = b.size && b.size !== "Standard" ? `, ${b.size.toLowerCase()} driveway` : "";
-  return b.services.map((s) => (s === "Snow shovelling" ? `${s} (${b.plan}${size}${b.extraWalk ? ", + extra sidewalk" : ""}${b.icemelt ? ", + ice melt" : ""})` : s));
+  return b.services.map((s) => (s === "Snow shovelling" ? `${s} (${b.plan}${size}${b.extraWalk ? ", + extra sidewalk" : ""}${b.icemelt ? ", + ice melt" : ""}${b.clearCars ? `, + ${carsWords(b.clearCars)}` : ""})` : s));
 }
 
 export function whenText(b: Pick<Booking, "date" | "plan">): string {

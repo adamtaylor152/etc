@@ -240,6 +240,20 @@ describe("snow size and add-ons", () => {
   const job = { services: ["Snow shovelling"], payment: "Cash", name: "Sam Roe" };
   const book = (bid: string, from: string, a: object) => tools.book(bid, from, { ...job, email: `${uid()}@example.com`, ...a });
 
+  it("takes every booking: many in a row, other addresses, and no email needed when they call", async () => {
+    const { id: bid } = await business();
+    await snow(bid);
+    const from = number(), a = { services: ["Snow shovelling"], payment: "e-Transfer", plan: "One-time visit" };
+    expect((await callStart(bid, from)).prices).toContain("ice melt $5,");
+    const other = await db.client.create({ data: { businessId: bid, firstName: "Old", lastName: "", email: "", phone: number(), source: "PHONE" } });
+    for (let n = 1; n <= 6; n++) expect(await tools.book(bid, from, { ...a, name: "Adam Poe", address: `${n}00 Main St SW` })).toMatchObject({ ok: true, confirmation: expect.stringMatching(/Not emailed/) });
+    const c = await db.client.findFirstOrThrow({ where: { businessId: bid, phone: from } });
+    expect(c.id).not.toBe(other.id); // another client with no email isn't them
+    expect(await db.request.count({ where: { clientId: c.id } })).toBe(6);
+    expect(await db.property.count({ where: { clientId: c.id } })).toBe(6);
+    expect(await tools.book(bid, from, { ...a, address: "11430 Main Street Southwest", email: "adam@example.com", cars: 3, corner_lot: false, icemelt: true })).toMatchObject({ ok: true, estimate: "$55", confirmation: "Emailed to adam@example.com." }); // the call that was refused
+  });
+
   it("books by how many cars fit, with the corner lot and ice melt", async () => {
     const { id: bid } = await business();
     await snow(bid);
