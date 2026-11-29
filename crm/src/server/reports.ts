@@ -5,9 +5,11 @@ import { db } from "./db";
 import { clientName } from "./queries";
 import { personName } from "./schedule";
 import { invoicedByJob, planProfit } from "./ops/costing";
+import { propertyProfit, staffPace } from "./ops/profit";
+import { MIN_STOPS, WITHIN_GRACE } from "./ops/pace";
 
 export type Kind = "text" | "money" | "num" | "hours"; // money is in cents, hours in minutes: the CSV writes plain dollars and decimal hours
-export type Table = { columns: [string, Kind][]; rows: (string | number | null)[][]; note?: string };
+export type Table = { columns: [string, Kind][]; rows: (string | number | null)[][]; note?: string; noTotals?: boolean }; // noTotals: the columns are medians and shares, a sum would mean nothing
 export type Range = { from: string; to: string; person?: string; season?: string }; // person: one team member (timesheets only); season: a Season id (snow plan reports)
 
 /** ?from&to, or a preset (?range=month|last-month|year|12m). Defaults to this calendar year. Pure, unit-tested. */
@@ -42,7 +44,7 @@ export function ageBucket(dueOn: string | null, today: string) {
 }
 
 /** seasonal: picked by snow season instead of a date range. */
-type Report = { title: string; sub: string; ranged: boolean; seasonal?: boolean; run: (businessId: string, r: Range) => Promise<Table> };
+type Report = { title: string; sub: string; ranged: boolean; seasonal?: boolean; /** ranged, with each snow season offered as a period */ seasonLinks?: boolean; run: (businessId: string, r: Range) => Promise<Table> };
 
 /** The season a seasonal report is for: the one asked for, else the current one, else the latest. */
 export async function reportSeason(businessId: string, id?: string) {
@@ -195,6 +197,38 @@ export const REPORTS: Record<string, Report> = {
       return {
         columns: [["Community", "text"], ["Plans", "num"], ["Losing money", "num"], ["Visits done", "num"], ["Invoiced", "money"], ["Not yet invoiced", "money"], ["Labour", "money"], ["Expenses", "money"], ["Profit", "money"], ["Margin", "text"], ["Revenue per visit ($)", "text"]],
         rows, note,
+      };
+    },
+  },
+  "property-profit": {
+    title: "Profit by property", sub: "Each property for the period: what its visits brought in, what the time on them cost, and what is left. Least profitable first.", ranged: true, seasonLinks: true,
+    async run(businessId, r) {
+      const rows = await propertyProfit(businessId, r);
+      return {
+        columns: [["Property", "text"], ["Client", "text"], ["Visits done", "num"], ["Avg minutes on site", "text"], ["Revenue", "money"], ["Labour", "money"], ["Expenses", "money"], ["Profit", "money"], ["Margin", "text"], ["Rests on estimates", "text"]],
+        rows: rows.map((p) => [p.property.formatted.replace(/, Calgary.*$/, ""), clientName(p.property.client), p.visits, p.avgMinutes == null ? "" : String(p.avgMinutes), p.revenueCents, p.labourCents, p.expenseCents, p.profitCents, pct(p.profitCents, p.revenueCents), p.estimated]),
+        note: "Revenue = the charges of visits completed in the period (invoiced or not) + invoiced job work that has no visit charge (fixed and monthly prices, by invoice date), less discounts; deposits, void and written-off invoices left out. "
+          + "A seasonal snow plan counts its season price spread evenly over the season’s days, not its instalment invoices. Labour = time entries in the period × each person’s hourly cost; "
+          + "a visit nobody timed uses its minutes on site (Arrived to Done), else the property’s usual minutes, × the hourly cost of each person on it. Expenses are the ones linked to the property’s jobs. The last column says which rows rest on estimates.",
+      };
+    },
+  },
+  "staff-pace": {
+    title: "Team pace", sub: "Each person’s stops for the period: typical minutes on site, against your goals and against what each property usually takes.", ranged: true,
+    async run(businessId, r) {
+      const { people, goals, untimed } = await staffPace(businessId, r);
+      const signed = (n: number | null, zero: string) => (n == null ? "" : n === 0 ? zero : `${Math.abs(n)} min ${n > 0 ? "over" : "under"}`);
+      const line = (who: string, work: string, p: (typeof people)[number]["all"], goal: number | null) => [
+        who, work, p.n, p.median == null ? "" : String(p.median), goal == null ? "" : String(goal), p.median == null || goal == null ? "" : signed(p.median - goal, "On goal"),
+        signed(p.overUsual, "On usual"), p.withinPct == null ? "" : `${p.withinPct}%`, p.enough ? "" : "Not enough stops yet",
+      ];
+      return {
+        columns: [["Person", "text"], ["Work", "text"], ["Stops", "num"], ["Median minutes", "text"], ["Goal minutes", "text"], ["Against goal", "text"], ["Against usual time", "text"], ["Within usual time", "text"], ["Reading", "text"]],
+        rows: people.flatMap((p) => [line(p.name, "All stops", p.all, null), ...p.groups.map((g) => line(p.name, g.label, g, g.goal))]),
+        noTotals: true,
+        note: `Minutes on site are Arrived to Done (else the visit’s timer). A stop several people shared counts for each of them. Return visits are left out${untimed ? `, and so ${untimed === 1 ? "is 1 stop" : `are ${untimed.toLocaleString("en-CA")} stops`} with no times` : ""}. `
+          + `“Usual time” is each property’s own average once it has 3 timed visits, so a big driveway isn’t a slow person; “within” allows ${WITHIN_GRACE} minutes over. `
+          + `Under ${MIN_STOPS} stops a line shows its count only. ${goals.goalWithinUsualPct == null ? "No “within usual time” goal is set (Settings, Team goals)." : `Your goal: ${goals.goalWithinUsualPct}% of stops within the usual time.`}`,
       };
     },
   },

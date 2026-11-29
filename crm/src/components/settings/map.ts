@@ -1,5 +1,5 @@
 // Every settings page, grouped by what it is about: the settings menu and the settings home page both read this.
-import { Banknote, Bell, Building2, CalendarClock, CalendarOff, FileText, ListChecks, MessageSquareText, PhoneCall, PhoneIncoming, Route, SlidersHorizontal, Snowflake, Star, Tags, Users, type LucideIcon } from "lucide-react";
+import { Banknote, Bell, Building2, CalendarClock, CalendarOff, FileText, ListChecks, MessageSquareText, PhoneCall, PhoneIncoming, Route, SlidersHorizontal, Snowflake, Star, Tags, Target, Users, type LucideIcon } from "lucide-react";
 
 export type SettingsPage = { href: string; label: string; text: string; icon: LucideIcon };
 export const SETTINGS: { title: string; pages: SettingsPage[] }[] = [
@@ -10,6 +10,7 @@ export const SETTINGS: { title: string; pages: SettingsPage[] }[] = [
   ] },
   { title: "Team", pages: [
     { href: "/settings/team", label: "People", text: "Each person’s profile, hours, phone and access.", icon: Users },
+    { href: "/settings/goals", label: "Team goals", text: "Minutes per stop to aim for, and the share of stops done in the usual time.", icon: Target },
     { href: "/settings/time-off", label: "Time off & closed days", text: "Who is away, and days nobody works.", icon: CalendarOff },
   ] },
   { title: "Phone", pages: [

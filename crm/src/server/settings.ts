@@ -28,6 +28,12 @@ export const SettingsSchema = z.object({
   referralRewardCents: z.coerce.number().int().min(0).max(50_000).default(1000), // credit for the referrer
   referralDiscountCents: z.coerce.number().int().min(0).max(50_000).default(0), // credit for the new client // new invoices let clients pay part online       // ask for a Google review after the first job of the season
   serviceMinutes: z.coerce.number().int().min(1).max(240).default(12), // time at a stop, for route ETAs (12 = a snow stop)
+  // Team goals (Settings › Team goals, ops/pace.ts). null = no goal set: a stop then falls back to serviceMinutes.
+  goalSnowStandardMin: z.coerce.number().int().min(1).max(240).nullable().default(null),  // minutes per snow stop, by driveway size
+  goalSnowLargeMin: z.coerce.number().int().min(1).max(240).nullable().default(null),
+  goalSnowOversizedMin: z.coerce.number().int().min(1).max(240).nullable().default(null),
+  goalOtherMin: z.coerce.number().int().min(1).max(240).nullable().default(null),         // minutes per stop of any other work
+  goalWithinUsualPct: z.coerce.number().int().min(1).max(100).nullable().default(null),   // share of stops finished within the property's usual time
   // Snow pricing (snow/tiers.ts). depthTiers: what a new plan starts from; each plan then keeps its own copy.
   depthTiers: z.array(z.object({ overCm: z.number().int().min(1).max(300), addCents: z.number().int().min(0).max(100_000) })).max(4).default([]),
   returnVisitPct: z.coerce.number().int().min(0).max(200).default(50), // a billable return visit = this % of the plan's clearing price

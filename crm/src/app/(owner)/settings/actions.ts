@@ -92,6 +92,21 @@ export async function saveRouteSettings(f: FormData): Promise<Result> {
   return save("/settings/route", async () => settingsOps.patchSettings(user, { serviceMinutes: num(f, "serviceMinutes", "Minutes at a stop", 1, 240) }));
 }
 
+/** Team goals (Settings › Team goals): minutes per stop and the share within the usual time. A blank box = no goal. */
+export async function saveGoals(f: FormData): Promise<Result> {
+  const user = await requireOwner();
+  const goal = (k: string, what: string, max: number) => {
+    const v = s(f, k), n = Number(v);
+    if (!v) return null;
+    if (!Number.isInteger(n) || n < 1 || n > max) throw new TransitionError(`${what}: enter a whole number from 1 to ${max}, or leave it blank for no goal`, k);
+    return n;
+  };
+  return save("/settings/goals", async () => settingsOps.patchSettings(user, {
+    goalSnowStandardMin: goal("goalSnowStandardMin", "Standard driveway", 240), goalSnowLargeMin: goal("goalSnowLargeMin", "Large driveway", 240), goalSnowOversizedMin: goal("goalSnowOversizedMin", "Oversized driveway", 240),
+    goalOtherMin: goal("goalOtherMin", "Other work", 240), goalWithinUsualPct: goal("goalWithinUsualPct", "The share of stops", 100),
+  }));
+}
+
 /** Snow pricing (the Snow page): the depth tiers a new plan starts from, and what a billable return visit costs. */
 export async function saveSnowPricing(f: FormData): Promise<Result> {
   const user = await requireOwner();

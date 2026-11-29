@@ -1,4 +1,5 @@
 // One tabular report (see src/server/reports.ts): date range, totals row, CSV download. Prints as a plain report.
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Download } from "lucide-react";
 import { cad } from "@/components/billing/money";
@@ -7,7 +8,7 @@ import { PrintReportButton } from "@/components/reports/print-button";
 import { RangeBar, Segmented, dateLabel, rangeLabel } from "@/components/reports/range-bar";
 import { ButtonLink, Card, Empty, btn } from "@/components/ui";
 import { requireOwner } from "@/server/auth";
-import { todayLocal } from "@/server/dates";
+import { dateOnly, todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
 import { hm } from "@/server/ops/costing";
 import { parseRange, PRESETS, reportSeason, REPORTS, totals, type Kind } from "@/server/reports";
@@ -44,8 +45,19 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
   const r = parseRange(sp);
   // Snow plan reports are per season, not per date range.
   const picked = def.seasonal ? await reportSeason(user.businessId, typeof sp.season === "string" ? sp.season : undefined) : null;
+  const seasons = def.seasonLinks ? (await reportSeason(user.businessId)).seasons.map((s) => ({ name: s.name, from: dateOnly(s.startsOn)!, to: dateOnly(s.endsOn)! })) : [];
   const t = await def.run(user.businessId, { ...r, season: picked?.season?.id });
   const sums = totals(t);
+  // Sorting: a column heading is a link (?sort=<column>&dir=). Numbers by value, "12%" and "14" as numbers, the rest as words; blanks last.
+  const by = Number(typeof sp.sort === "string" && sp.sort !== "" ? sp.sort : NaN), desc = sp.dir === "desc";
+  if (t.columns[by]) {
+    const val = (v: string | number | null) => (typeof v === "string" && /^-?\d+(\.\d+)?%?$/.test(v) ? parseFloat(v) : v);
+    t.rows.sort((ra, rb) => {
+      const a = val(ra[by]), b = val(rb[by]);
+      if (a == null || a === "" || b == null || b === "") return Number(a == null || a === "") - Number(b == null || b === "");
+      return (typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "en-CA", { numeric: true })) * (desc ? -1 : 1);
+    });
+  }
   const qs = def.ranged ? `?from=${r.from}&to=${r.to}` : picked?.season ? `?season=${picked.season.id}` : "";
   // Stored codes read as words on screen ("AWAITING_PAYMENT" -> "Awaiting payment"); the CSV keeps the raw values.
   const words = (v: string) => (v === "ETRANSFER" ? "e-Transfer" : v === "ONE_OFF" ? "One-off"
@@ -67,6 +79,12 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
             <a href={`/api/export/report/${report}${qs}`} className={btn("secondary")}><Download className="size-4" strokeWidth={1.75} aria-hidden />Download CSV</a>
           </>} />
         {def.ranged && <RangeBar base={`/reports/${report}`} presets={PRESETS} range={r} />}
+        {seasons.length > 0 && (
+          <div className="-mt-2 mb-5">
+            <span className="mb-1 block text-xs font-medium text-ink-soft">Or a whole snow season</span>
+            <Segmented label="Snow season" items={seasons.map((s) => ({ href: `/reports/${report}?from=${s.from}&to=${s.to}`, label: s.name, active: r.from === s.from && r.to === s.to }))} />
+          </div>
+        )}
         {picked && picked.seasons.length > 1 && (
           <div className="mb-5">
             <span className="mb-1 block text-xs font-medium text-ink-soft">Season</span>
@@ -90,7 +108,9 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
           <div className="report-scroll relative max-h-[70vh] overflow-auto">
             <table className={`report-table w-full border-separate border-spacing-0 ${t.columns.length >= 12 ? "text-xs [&_td]:px-1.5! [&_th]:px-1.5! [&_td]:min-w-0! [&_td]:whitespace-normal!" : "text-sm"}`}>
               <thead>
-                <tr>{t.columns.map(([l, k], j) => <th key={l} scope="col" className={`sticky top-0 z-10 ${t.columns.length >= 10 ? "align-bottom whitespace-normal!" : "whitespace-nowrap"} border-b border-line bg-white px-3 py-2.5 shadow-[0_1px_0_var(--color-line)] text-xs font-medium text-ink-soft first:pl-4 last:pr-4 ${cell(k)} ${j === 0 ? "left-0 z-20" : ""}`}>{l}</th>)}</tr>
+                <tr>{t.columns.map(([l, k], j) => <th key={l} scope="col" className={`sticky top-0 z-10 ${t.columns.length >= 10 ? "align-bottom whitespace-normal!" : "whitespace-nowrap"} border-b border-line bg-white px-3 py-2.5 shadow-[0_1px_0_var(--color-line)] text-xs font-medium text-ink-soft first:pl-4 last:pr-4 ${cell(k)} ${j === 0 ? "left-0 z-20" : ""}`} aria-sort={by === j ? (desc ? "descending" : "ascending") : undefined}>
+                  <Link href={`/reports/${report}${qs ? `${qs}&` : "?"}sort=${j}${by === j && !desc ? "&dir=desc" : ""}`} title={`Sort by ${l}`} className="inline-flex min-h-9 items-center gap-1 hover:text-navy max-sm:min-h-11 print:min-h-0">{l}{by === j && <span aria-hidden>{desc ? "↓" : "↑"}</span>}</Link>
+                </th>)}</tr>
               </thead>
               <tbody>
                 {t.rows.map((row, i) => (
@@ -99,9 +119,9 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
                   </tr>
                 ))}
               </tbody>
-              <tfoot>
+              {!t.noTotals && <tfoot>
                 <tr>{sums.map((s, j) => <td key={j} className={`border-t-2 border-navy bg-tint px-3 py-2.5 font-semibold first:pl-4 last:pr-4 ${cell(t.columns[j][1])} ${j === 0 ? "sticky left-0" : ""}`}>{j === 0 ? `Total (${t.rows.length.toLocaleString("en-CA")})` : show(s, t.columns[j][1])}</td>)}</tr>
-              </tfoot>
+              </tfoot>}
             </table>
           </div>
           {t.note && <p className="max-w-[70ch] border-t border-line-soft px-4 py-3 text-xs text-ink-soft print:border-0 print:px-0">{t.note}</p>}

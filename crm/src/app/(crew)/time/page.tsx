@@ -1,4 +1,5 @@
-// My time: clock in/out for the day and this person's own week. No costs and nobody else's hours, so crew can open it.
+// My time: clock in/out for the day and this person's own week, with their own pace (stops, typical minutes against
+// the goal) in plain words. No costs and nobody else's hours or pace, so crew can open it.
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Play, Route, Square } from "lucide-react";
 import { RunningClock } from "@/components/field/running-clock";
@@ -9,6 +10,7 @@ import { addDays, localDayStart, mondayOf, prettyDate, todayLocal, TZ } from "@/
 import { db } from "@/server/db";
 import { cad } from "@/server/money";
 import { hm } from "@/server/ops/costing";
+import { myPace } from "@/server/ops/profit";
 import { tipsByPerson } from "@/server/ops/tips";
 import { clockTotals, isGeneral } from "@/server/status/clock";
 import { clockInAction, clockOutAction } from "./actions";
@@ -32,6 +34,7 @@ export default async function MyTime({ searchParams }: PageProps<"/time">) {
   const jobs = new Map((jobIds.length ? await db.job.findMany({ where: { id: { in: jobIds }, businessId: user.businessId }, select: { id: true, kind: true, title: true, property: { select: { formatted: true } } } }) : [])
     .map((j) => [j.id, `${j.kind === "SNOW_PLAN" ? "Snow" : j.title} · ${j.property.formatted.split(",")[0]}`]));
   const tips = (await tipsByPerson(user.businessId, monday, days[6], user.id)).get(user.id) ?? 0;
+  const pace = await myPace(user, monday);
   const now = new Date(); // request time, for the running entry
   const totals = clockTotals(week, now);
   const approved = clockTotals(week.filter((e) => e.approvedAt), now).total;
@@ -74,6 +77,14 @@ export default async function MyTime({ searchParams }: PageProps<"/time">) {
           <div className="mt-1 font-display text-[1.7rem] font-semibold leading-none tabular-nums">{hm(totals.total)}</div>
           {(totals.job > 0 || approved > 0) && <div className="mt-1.5 text-xs tabular-nums text-ink-soft">{[totals.job > 0 && `${hm(totals.job)} on visits`, approved > 0 && `${hm(approved)} approved`].filter(Boolean).join(" · ")}</div>}
           {tips > 0 && <div className="mt-2 text-sm font-semibold tabular-nums text-emerald-700">{cad(tips)} in tips</div>}
+        </div>
+        <div className="mb-3 rounded-lg bg-tint px-4 py-3" data-testid="my-pace">
+          <div className="text-xs font-medium text-ink-soft">Stops you finished this week</div>
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 tabular-nums">
+            <span className="font-display text-[1.7rem] font-semibold leading-none">{pace.done.toLocaleString("en-CA")}</span>
+            {pace.typical != null && <span className="text-sm text-ink-soft">typically <span className="font-semibold text-navy">{pace.typical} min</span> a stop · the aim for these is <span className="font-semibold text-navy">{pace.target} min</span></span>}
+          </div>
+          <p className="mt-2 text-sm text-ink-soft">{pace.words}</p>
         </div>
         <ul className="divide-y divide-line-soft text-sm">
           {days.map((d) => {
