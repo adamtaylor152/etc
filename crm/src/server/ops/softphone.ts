@@ -279,17 +279,17 @@ async function popNotices(businessId: string, c: LiveCall, name: string | null) 
 const going = (id: string) => db.liveCall.findFirst({ where: { id, state: { in: ["RINGING", "ACTIVE", "TRANSFERRED"] } } });
 
 /** The call ended: log it (once; the phone-line callback may have already) and close the row. */
-export async function finish(id: string) {
+export async function finish(id: string, at = new Date()) {
   const c = await db.liveCall.findUnique({ where: { id } });
   if (!c) return;
   const answered = !!c.answeredAt, ours = smsFrom();
   const data = {
     businessId: c.businessId, clientId: c.clientId, direction: c.direction, from: c.direction === "IN" ? c.number : ours, to: c.direction === "IN" ? ours : c.number,
-    status: answered ? "answered" : c.direction === "IN" ? "missed" : "no_answer", startedAt: c.startedAt, durationSec: answered ? Math.max(1, Math.round((Date.now() - c.answeredAt!.getTime()) / 1000)) : null, loggedById: c.userId,
+    status: answered ? "answered" : c.direction === "IN" ? "missed" : "no_answer", startedAt: c.startedAt, durationSec: answered ? Math.max(1, Math.round((at.getTime() - c.answeredAt!.getTime()) / 1000)) : null, loggedById: c.userId,
   };
   // Closed and logged together, so a failure leaves both for the next event to do again.
   const close = () => db.$transaction(async (tx) => {
-    const closed = await tx.liveCall.updateMany({ where: { id, state: { not: "ENDED" } }, data: { state: "ENDED", endedAt: new Date() } });
+    const closed = await tx.liveCall.updateMany({ where: { id, state: { not: "ENDED" } }, data: { state: "ENDED", endedAt: at } });
     if (closed.count && c.customerSid) await tx.callLog.upsert({ where: { providerId: c.customerSid }, create: { ...data, providerId: c.customerSid }, update: {} });
   });
   if (c.cellSid && c.cellState !== "taken") void endLeg(c.cellSid); // a phone still ringing, or being asked
@@ -475,9 +475,30 @@ export async function stopRinging(id: string) {
 }
 
 /** The call's own ending, as Telnyx reports it for our number: the one thing said however it ends. */
-export async function callEnded(sids: string[]) {
+export async function callEnded(businessId: string, sids: string[], at?: Date) {
   const c = await db.liveCall.findFirst({ where: { customerSid: { in: sids }, state: { not: "ENDED" } } });
-  if (c) await customerGone(c.id);
+  if (c) await customerGone(c.id, at);
+  // From the log, so a delivery after a failed one still follows up; it sends one text a day per number and keeps one open task.
+  const missed = await db.callLog.findFirst({ where: { businessId, providerId: { in: sids }, direction: "IN", status: "missed" } });
+  if (missed) await followUpMissed(businessId, [missed]);
+}
+
+/**
+ * Every minute: ask Telnyx about each call we think is going on. Its "it's over" can be lost (a deploy, an outage), which would
+ * leave the call on screen, and whoever had it busy, for hours. Only a plain "not alive" ends it, never an error.
+ */
+export async function reconcileCalls(now = new Date()) {
+  if (!softphoneEnabled()) return;
+  const open = await db.liveCall.findMany({ where: { state: { not: "ENDED" }, startedAt: { gte: new Date(now.getTime() - LIVE_MS), lt: new Date(now.getTime() - 60_000) } } });
+  for (const c of open) try {
+    const sid = c.customerSid ?? c.agentSid; // calling out, before the customer is rung: our own side
+    if (!sid) continue;
+    const t = (await telnyx(`/calls/${encodeURIComponent(sid)}`, "GET")).data as { is_alive?: boolean; end_time?: string } | undefined;
+    if (t?.is_alive !== false) continue;
+    const at = t.end_time && !Number.isNaN(Date.parse(t.end_time)) ? new Date(t.end_time) : now;
+    if (c.customerSid) await callEnded(c.businessId, [sid], at);
+    else await db.liveCall.updateMany({ where: { id: c.id, customerSid: null, agentSid: sid, state: { not: "ENDED" } }, data: { state: "ENDED", endedAt: at } });
+  } catch (e) { console.error("softphone reconcile", e); }
 }
 
 /** A browser we rang is in. An outgoing call: ring the customer now. A transfer that came back: take the customer off hold. */
@@ -495,10 +516,10 @@ async function agentJoined(id: string) {
   } else if (!c.moving) await db.liveCall.updateMany({ where: { id, state: "ACTIVE", targetTo: null }, data: { wantHold: false, tried: [] } });
 }
 
-async function customerGone(id: string) {
+async function customerGone(id: string, at?: Date) {
   const c = await db.liveCall.findUnique({ where: { id } });
   if (!c || c.state === "ENDED") return;
-  await finish(id);
+  await finish(id, at);
   await Promise.all([endLeg(c.agentSid), endLeg(c.targetSid)]); // nobody left talking to an empty room
 }
 

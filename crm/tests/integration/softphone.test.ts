@@ -7,7 +7,7 @@ import { POST as status } from "@/app/api/telnyx/voice/status/route";
 import { POST as voice } from "@/app/api/telnyx/voice/route";
 import { db } from "@/server/db";
 import { TransitionError } from "@/server/status/visit";
-import { callOut, cancelTransfer, completeTransfer, eventUrl, finish, hangUp, holdCall, phoneState, softphoneToken, sweepSoftphones, timing, transferCall } from "@/server/ops/softphone";
+import { callOut, cancelTransfer, completeTransfer, eventUrl, finish, hangUp, holdCall, phoneState, reconcileCalls, softphoneToken, sweepSoftphones, timing, transferCall } from "@/server/ops/softphone";
 
 // Its own business, so the settings it changes don't reach other tests; the phone line answers as that one.
 const ref = vi.hoisted(() => ({ bid: "" }));
@@ -16,7 +16,7 @@ vi.mock("@/server/db", async (orig) => ({ ...(await orig<typeof import("@/server
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const tag = `sp${Date.now().toString(36)}`;
 const ENV = { TELNYX_API_KEY: "k", TELNYX_PUBLIC_KEY: publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64"), TELNYX_FROM: "+14036568200", TELNYX_SOFTPHONE_CONNECTION_ID: "conn", TELNYX_TEXML_APP_ID: "app", VOICE_FORWARD_TO: "+15873305279", TELNYX_ASSISTANT_ID: "" };
-let bid = "", hold: (() => Promise<void>) | null = null, sent: { method: string; path: string; body: Record<string, string> }[] = [], n = 0, fail = "";
+let dead: Record<string, object> = {}, bid = "", hold: (() => Promise<void>) | null = null, sent: { method: string; path: string; body: Record<string, string> }[] = [], n = 0, fail = "";
 let owner: { id: string; businessId: string; role: "OWNER" | "CREW" }, crew: typeof owner, client: { id: string };
 const number = `+1403${String(Date.now()).slice(-7).replace(/^[01]/, "5")}`;
 
@@ -31,7 +31,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   for (const [k, v] of Object.entries(ENV)) vi.stubEnv(k, v);
-  sent = []; fail = ""; hold = null;
+  sent = []; fail = ""; hold = null; dead = {};
   await db.softphone.updateMany({ where: { userId: { in: [owner.id, crew.id] } }, data: { ready: true, seenAt: new Date() } });
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const path = decodeURIComponent(String(url).replace(/^https:\/\/api\.telnyx\.com\/v2/, "").replace("/texml/Accounts/org", "")), b = init?.body;
@@ -41,6 +41,7 @@ beforeEach(async () => {
     if (path === "/whoami") return Response.json({ data: { organization_id: "org" } });
     if (hold && path.endsWith("/Participants")) await hold();
     sent.push({ method: init?.method ?? "GET", path, body });
+    if (path.startsWith("/calls/") && dead[path.slice(7)]) return Response.json({ data: dead[path.slice(7)] });
     if (path.endsWith("/token")) return new Response("header.payload.sig");
     if (path === "/telephony_credentials") return Response.json({ data: { id: `cred-${++n}`, sip_username: `gennew${n}` } });
     return Response.json({ call_sid: `v3:new${++n}` });
@@ -393,6 +394,31 @@ describe("browser phone", () => {
     await ev(d.id, "agent", { CallSid: (await get(d.id)).agentSid!, CallStatus: "in-progress" });
     expect(await get(d.id)).toMatchObject({ state: "ACTIVE", userId: owner.id, agentIn: true, held: false, tried: [] });
     expect(posts(/Participants\/customer/)[0].body).toEqual({ Hold: "false" });
+  });
+
+  it("Telnyx's ending never came: it's asked, and only a call it says is over is closed", async () => {
+    const sid = `v3:lost${++n}${tag}`, begun = new Date(Date.now() - 104 * 60_000), end = new Date(begun.getTime() + 7000);
+    const c = await db.liveCall.create({ data: { businessId: bid, clientId: client.id, direction: "IN", number, state: "ACTIVE", elsewhere: true, customerSid: sid, startedAt: begun, answeredAt: begun } });
+    const shown = async () => { const s = await phoneState(owner, {}); return s.enabled && s.calls.some((x) => x.id === c.id); };
+    await reconcileCalls(); // no plain answer
+    dead[sid] = { is_alive: true };
+    await reconcileCalls();
+    dead[sid] = { is_alive: false, end_time: end.toISOString() };
+    fail = `GET /calls/${sid}`;
+    await reconcileCalls();
+    expect(await shown()).toBe(true);
+    fail = "";
+    await reconcileCalls();
+    expect(await shown()).toBe(false);
+    expect(await get(c.id)).toMatchObject({ state: "ENDED", endedAt: end });
+    expect(await db.callLog.findUnique({ where: { providerId: sid } })).toMatchObject({ status: "answered", durationSec: 7 });
+  });
+
+  it("a lost call out frees whoever placed it", async () => {
+    const c = await db.liveCall.create({ data: { businessId: bid, direction: "OUT", number, state: "RINGING", userId: owner.id, agentSid: "v3:lostout", startedAt: new Date(Date.now() - 5 * 60_000) } });
+    dead["v3:lostout"] = { is_alive: false, end_time: null as unknown as string };
+    await reconcileCalls();
+    expect((await get(c.id)).state).toBe("ENDED");
   });
 
   describe("press 1", () => {
