@@ -170,7 +170,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
         </>}
         actions={<>
           {inv.status === "DRAFT" && <form action={invoiceSend}>{hidden}<Button>Send invoice</Button></form>}
-          {inv.status !== "DRAFT" && canPay && <a href="#record-payment" className={btn("secondary", "lg:hidden")}>Record payment</a>}
+          {inv.status !== "DRAFT" && canPay && <a href="#record-payment" className={btn("primary", "lg:hidden")}>Record payment</a>}
           {view === "PAID" && <span className="inline-flex min-h-10 items-center gap-1.5 px-1 text-sm font-semibold text-emerald-700"><CircleCheck className="size-4" strokeWidth={1.75} aria-hidden />Paid in full</span>}
           {inv.status === "AWAITING_PAYMENT" && <form action={invoiceSend}>{hidden}<Button variant="secondary">Resend</Button></form>}
           {inv.status === "DRAFT" && inv.kind !== "DEPOSIT" && <ButtonLink href={`${here}/edit`}>Edit</ButtonLink>}

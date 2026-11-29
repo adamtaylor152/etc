@@ -10,7 +10,7 @@ Build every recommendation in the audit, one merged PR per feature. Then redesig
 
 - **Features:** the audit's recommendations are built, except QuickBooks/Xero sync. The audit lists that under "Later", only if the bookkeeper needs it after the CSV export.
 - **Redesign:** done across the app. No reviewer has scored it 10/10.
-- **Reviews:** 25 independent rounds. Each recent round found real bugs, in old code and in the previous round's fixes, so no round has come back clean.
+- **Reviews:** 25 independent code rounds, and a full design review (26). Each recent round found real bugs, in old code and in the previous round's fixes, so no round has come back clean.
 - **Production then:** 8578b32 (PR 164). PRs 165 to 179, and the design changes merged with this file, were not live. The owner said "Not now" to deploying, on 2026-11-29. Don't deploy or ask again unless something new comes up; check what is live before saying so.
 
 | Review | 17 | 18 | 19 | 20 | 21 | 22 | 23 |
@@ -22,6 +22,10 @@ The dips are rounds that went into less-reviewed code (20: job lifecycles; 22: s
 Review 24 (PRs 178 to 180; code / design): home and schedule 9 / 9, clients 9 / 9, field ops 6 / 8.5, billing 8.5 / 9, settings 9 / 9, client pages 8.5 / 9. It found three serious money faults around the crew size check; they and its other bugs are fixed in the PR after 180, except the ones listed under "Known and left". That PR is 181.
 
 Review 25 (181, money first): field ops code 8, billing code 6.5. 181 kept only a clearing's base price: sidewalk, cars, ice melt and depth tiers were still read live, so a done visit could be re-priced. Fixed in 182: a done visit keeps everything it was priced with (`Visit.pricedAs`), a late or reopened Done keeps the price agreed when it was done, and a client can only agree to the price shown. 182 has not been reviewed.
+
+Design review 26 (after `aj/design25`; every page at 390 and 1440): home and schedule 8.6, clients and sales 9.0, field ops 8.3, billing and reports 9.0, settings and messaging 9.1, client pages 8.9. Fixed on `aj/design26` (not reviewed): the route planner (times start from where each person is, no stop numbers when people are mixed, street-only rows, stops before the tools on a phone); the phone calendar (month shows a count per day, week is a list); an undo on the crew's "Ask the client and move on"; whole rows tappable in the crew's "All stops"; a main button on a phone invoice; plan pages titled by address.
+
+Left from review 26: the crew's checklist (`/stop`) and `/time` pages are white, reached from the dark route (they share the owner's light components: a night theme is its own piece of work); report tables cut off on a phone with no cue; quote options read as a flat list on the owner's page; the price book is one long page. Client-visible, so waiting on the owner: tip tiles before how to pay on the client invoice; expired-link pages with no "get a new link"; 18px footer links on client pages; the referral link breaking inside ".html".
 
 ## Not live yet, and matters most
 
@@ -71,6 +75,6 @@ Client pages, only with the owner's yes: lead /book with snow; merge the quote's
 
 ## Next steps
 
-1. Independent review of 182 (money first) and of the `aj/design25` changes.
+1. Independent review of 182, money first. The design changes were reviewed in round 26; its fixes (`aj/design26`) were not.
 2. Fix what it finds. Stop the rounds when one finds no real defects.
 3. When the owner says deploy: back up the database, deploy, check health, the migration, and the crew route on a phone.

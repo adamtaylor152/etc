@@ -5,6 +5,7 @@ import type { DriveSize } from "@/generated/prisma/client";
 export type Action = { id: string; visitId: string; to: "EN_ROUTE" | "IN_PROGRESS" | "COMPLETED" | "SKIPPED" | "RETURN" | "SIZE"; size?: DriveSize; leave?: boolean; depthCm?: number | null; iceMeltApplied?: boolean | null; iceMeltBags?: number | null; carsCleared?: number | null; billable?: boolean; skipReason?: string; skipNote?: string; lat?: number | null; lng?: number | null; at?: number; by?: string; address?: string; hold?: number };
 export type Photo = { id: string; visitId: string; by?: string; kind: string; blob: Blob };
 export const UNDO_MS = 6000; // a Done or Skip waits this long before it's sent, so a mis-tap can be taken back
+export const holdUntil = () => Date.now() + UNDO_MS;
 const QKEY = "etc-run-queue";
 export const WARNED = "etc:run-warned";
 
