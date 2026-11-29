@@ -5,7 +5,7 @@
 // A caller on a number we don't have says their account phone or address once (identify), then passes `account`.
 import { bookingMenu, bookingPrices, normalizeAddress, placeBooking } from "../booking/create";
 import { claimReschedule, clientMovesVisit, publicTimes, redoTimes, rescheduleTimes, slotText } from "../booking/slots";
-import { BookingError, bookingLabels, serviceLines, sizeFromCars, validate, whenText } from "../booking/validate";
+import { BookingError, bookingLabels, serviceLines, sizeFromCars, validate, whenText, type EstimatePrices } from "../booking/validate";
 import { fmtMin, localParts } from "../availability";
 import { addDays, dateOnly, dayWord, prettyDate, prettyDateTime, todayLocal, toDbDate } from "../dates";
 import { claimConversation, openRecord } from "../conversations";
@@ -211,10 +211,15 @@ const quickForecast = (ms: number) => Promise.race([forecast(), new Promise<null
 export const HOUSE_NUMBERS = `House numbers: you are on a voice call and the voice reads digits as "one hundred and twenty-eight". So never write a house number in digits, even if the caller or a tool did: write it in words, in pairs, never with "hundred and". `
   + `${["128", "129", "255", "105", "640", "1204"].map((n) => `${n} is "${sayNumber(n)}"`).join(", ")}. Only tool arguments use digits.`;
 
+/** The snow prices in words, for the call's instructions: the model quoted a made-up ice melt price when it had to look them up. Pure, unit-tested. */
+export const snowPriceWords = (p: EstimatePrices) =>
+  `One-time shovel: ${money(p.once.STANDARD)} for 1 or 2 cars, ${money(p.once.LARGE)} for 3 or more. Every snowfall: ${money(p.push.STANDARD)} for 1 or 2 cars, ${money(p.push.LARGE)} for 3 or more, each time. `
+  + `Extras, on top of that, each visit: ice melt ${money(p.iceMelt)}, corner lot or extra sidewalk ${money(p.walk)}. When you offer an extra, say its own price (ice melt is ${money(p.iceMelt)}), never the total with it.`;
+
 /** Telnyx's dynamic variables at call start: {{greeting}} and what the instructions use. Values must be strings. */
 export async function callStart(businessId: string, caller: string | null, aloud = true, callId = "") {
   const today = todayLocal();
-  const [client, periods] = await Promise.all([caller ? clientByPhone(businessId, caller) : null, quickForecast(600)]);
+  const [client, periods, prices] = await Promise.all([caller ? clientByPhone(businessId, caller) : null, quickForecast(600), bookingPrices(db, businessId)]);
   const props = client ? await addressesOf(client.id) : [];
   // Same budget as the forecast: a slow answer is left out rather than holding up the greeting.
   const storm = await Promise.race([stormStatus(businessId, client?.id ?? null, new Date(), (a) => sayAddress(a, aloud)).catch((e) => { console.error("storm status", e); return null; }), new Promise<null>((r) => setTimeout(() => r(null), 600))]);
@@ -231,6 +236,7 @@ export async function callStart(businessId: string, caller: string | null, aloud
     addresses: props.map((p) => sayAddress(p.formatted, aloud)).join("; "),
     next_snow: periods ? snowWords(snowWeek(periods, today), today) : "not known right now; call snow_forecast",
     storm: storm ?? "no storm being worked right now",
+    prices: snowPriceWords(prices),
     office: tried ? "already tried on this call and nobody picked up: offer request_callback" : set.callOffice === "ring" ? "call ring_office" : "not taking calls: offer to take a message with request_callback",
     extra_instructions: [set.aiExtra, aloud && HOUSE_NUMBERS].filter(Boolean).join("\n") || "none",
   };
@@ -263,7 +269,8 @@ export const tools: Record<string, Tool> = {
 
   /** An existing client calling from a number we don't have: find them by their account phone or their address. */
   async identify(bid, caller, a, callId = "") {
-    if (await limited(`voice-identify:${caller}`, 10, HOUR)) return { error: "Too many tries. Offer request_callback." };
+    // The one limit here: it stops someone guessing addresses to see other people's accounts. They can still book.
+    if (await limited(`voice-identify:${caller}`, 10, HOUR)) return { error: "Too many tries. Book them as a new client." };
     const phone = toE164(str(a.phone, 40)), said = writtenNumber(str(a.address));
     let client: { id: string; firstName: string } | null = phone ? await clientByPhone(bid, phone) : null;
     if (!client && said) {
@@ -310,13 +317,13 @@ export const tools: Record<string, Tool> = {
     return { days: days.filter((d) => d.windows.length).map((d) => ({ date: d.date, day: prettyDate(d.date), windows: d.windows.flatMap((k) => { const w = wins.find((x) => x.key === k); return w ? [{ key: k, label: `${w.label} (${windowHint(w)})` }] : []; }) })).filter((d) => d.windows.length) };
   },
 
-  /** Book a service, same rules as the website form. Existing clients: the email on file, and their saved address when it's one of theirs. */
+  /** Book a service, same rules as the website form, as often and for as many addresses as they like; the team confirms. Existing clients:
+   *  the email on file, if any, and their saved address when it's one of theirs. */
   async book(bid, caller, a, callId = "") {
     const known = await whoIs(bid, caller, a);
     const said = writtenNumber(str(a.address)), matches = known && said ? (await addressesOf(known.id)).filter((p) => sameAddress(said, p.formatted)) : [];
     if (matches.length > 1) return { error: `That could be ${matches.map((p) => place(p.formatted, callId)).join(" or ")}. Ask which one, then call book with that address.` };
     const saved = matches[0];
-    if (await limited(`voice-book:${caller}`, 3, HOUR)) return { error: "Too many bookings from this number. Offer request_callback." };
     const picked = Array.isArray(a.services) ? a.services.map((s) => str(s, 80)) : [];
     // Booking a plan they already have would change nothing, add-ons included.
     if (saved && picked.includes("Snow shovelling") && str(a.plan, 40) === "Every snowfall" && await openPlan(bid, known!.id, saved.id)) {
@@ -337,7 +344,7 @@ export const tools: Record<string, Tool> = {
         name: str(a.name, 100) || (known ? clientName(known) : ""), email: known?.email || str(a.email, 200), phone: theirs ? caller : "", address: saved?.formatted ?? said, access: str(a.access),
         notes: `${str(a.notes, 1800)}\n(Booked with the assistant${theirs ? "" : `, from ${caller}`}.)`.trim(), plan: str(a.plan, 40), payment: str(a.payment, 20),
         date: str(a.date, 10), size, extraWalk, services: picked, icemelt: bool(a.icemelt) ?? false,
-      }, todayLocal(), bookingLabels(services), await bookingPrices(db, bid)); // the price book, like the website form
+      }, todayLocal(), bookingLabels(services), await bookingPrices(db, bid), !!known || !!toE164(caller)); // the price book, like the website form; no email needed when there's a number to reach them on
     } catch (e) {
       if (e instanceof BookingError) return { error: `${e.message}. Allowed services: ${bookingLabels(services).join(", ")}. Payment: Cash or e-Transfer. Plan (snow): One-time visit or Every snowfall. Snow: ask how many cars fit in the driveway (cars); size only for "Oversized" (acreage, back lane, shared or commercial).` };
       throw e;
@@ -345,7 +352,7 @@ export const tools: Record<string, Tool> = {
     const res = await placeBooking(b, slot, { businessId: bid, source: "PHONE", clientId: known?.id, propertyId: saved?.id, raw: { ...a, via: "phone assistant", caller } });
     if (!res) return { error: "That time just filled up. Call open_times and offer another." };
     await keepConversation(bid, caller, res.clientId, res.requestId);
-    return { ok: true, booking_number: res.number, estimate: b.estimate, booked: serviceLines(b), where: place(b.address, callId), when: res.slot ? `On-site look ${slotText(res.slot)}` : whenText(b), confirmation: `Emailed to ${b.email}.`, ...(await stormOffer(b)) };
+    return { ok: true, booking_number: res.number, estimate: b.estimate, booked: serviceLines(b), where: place(b.address, callId), when: res.slot ? `On-site look ${slotText(res.slot)}` : whenText(b), confirmation: b.email ? `Emailed to ${b.email}.` : "Not emailed (no email given). Say the team will confirm it.", ...(await stormOffer(b)) };
   },
 
   /** Their upcoming visits (with when we'll arrive) and what they owe. */
@@ -372,7 +379,6 @@ export const tools: Record<string, Tool> = {
     if (!c) return { error: "This number isn't on file. Ask if they're an existing client and call identify." };
     const what = str(a.add_on, 20), on = bool(a.on) ?? true, visitId = str(a.visit_id, 40);
     if (what !== "ice_melt" && what !== "extra_walk") return { error: "add_on must be ice_melt or extra_walk (corner lot or extra sidewalk)." };
-    if (await limited(`voice-addon:${caller}`, 10, HOUR)) return { error: "Too many changes just now. Offer request_callback." };
     const label = what === "ice_melt" ? "Ice melt" : "Extra sidewalk";
     const tell = async (where: string, path: string) => {
       for (const to of env.ownerEmails) await enqueue(db, { businessId: bid, template: "owner.notice", to, priority: 2, props: { title: `${clientName(c)} turned ${label.toLowerCase()} ${on ? "on" : "off"}`, body: `With the assistant, for ${where}.`, path } });
@@ -418,7 +424,6 @@ export const tools: Record<string, Tool> = {
   async move_visit(bid, caller, a) {
     const m = await movable(bid, caller, a);
     if ("error" in m) return m;
-    if (await limited(`resched:${m.visit.id}`, 5, HOUR)) return { error: "Moved too many times just now. Offer request_callback." };
     const date = str(a.date, 10), w = await claimReschedule(bid, m.visit, date, str(a.window, 40));
     if (!w) return { error: "That time is no longer open. Call reschedule_times and offer another." };
     await clientMovesVisit(m.visit, date, w, "phone");
@@ -439,7 +444,6 @@ export const tools: Record<string, Tool> = {
   async book_redo(bid, caller, a) {
     const c = await whoIs(bid, caller, a);
     if (!c) return { error: "This number isn't on file. Ask if they're an existing client and call identify." };
-    if (await limited(`voice-redo:${caller}`, 5, HOUR)) return { error: "Too many tries. Offer request_callback." };
     const date = str(a.date, 10), window = str(a.window, 40);
     if (!!date !== !!window) return { error: "Give both date and window from redo_times, or neither if no time works." };
     try {
@@ -487,7 +491,6 @@ export const tools: Record<string, Tool> = {
     const known = await whoIs(bid, caller, a), name = str(a.name, 100), what = str(a.what, 500);
     if (!known && !name) return { error: "Ask for their name, then call photo_link again with it." };
     if (await textStopped(bid, caller, known)) return { error: "They texted STOP, so we can't text them. They can email photos to " + env.helpEmail + "." };
-    if (await limited(`voice-photos:${caller}`, 3, HOUR)) return { error: "Too many links just now. Offer request_callback." };
     const said = writtenNumber(str(a.address));
     const request = await db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`photos:${bid}:${caller}`}))`; // two at once take turns

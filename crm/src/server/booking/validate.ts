@@ -41,7 +41,7 @@ const inCalgary = (lat: number, lng: number) => lat > 50.7 && lat < 51.4 && lng 
 
 /** todayLocal = Calgary's YYYY-MM-DD. Python allowed 1 day of slack for timezones; we keep it. allowed = bookingLabels(...),
  *  prices = bookingPrices(...) (the price book), so the estimate says what the job will charge.
- *  known = a client ordering from their own page: one added by phone may have no email, and that form has no field for it. */
+ *  known = we can already reach them (a client on their own page, or a caller): they may have no email. */
 export function validate(d: Record<string, unknown>, todayLocal: string, allowed: readonly string[], prices: EstimatePrices = SEED_PRICES, known = false): Booking {
   const b = {
     name: text(d, "name", 100, true),

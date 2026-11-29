@@ -68,6 +68,7 @@ How it identifies callers and handles payment:
      - `first_name`, `addresses`: empty
      - `next_snow`: "unknown"
      - `storm`: "unknown"
+     - `prices`: "not known; call services"
 
      Without defaults, the assistant reads the placeholder text out loud.
 3. **Add its tools.** For each tool in the table below, add a **Webhook** tool:
@@ -132,7 +133,7 @@ Pass the value `identify` returned for callers on any other number.
 | `services` | none | Price list and arrival windows. |
 | `business_info` | none | What it may say about the business: the answers on Settings › Phone assistant. |
 | `open_times` | none | Open days and windows for an on-site look (any service but snow shovelling). |
-| `book` | `address`, `services` (array of service names), `plan` ("One-time visit" or "Every snowfall", snow only), `cars` (number: how many cars fit in the driveway, snow only), `size` ("Oversized", only for acreage, back lane, shared or commercial), `corner_lot` (bool: corner lot or extra sidewalk, snow only), `payment` ("Cash" or "e-Transfer"), `icemelt` (bool), `access`, `notes`, `date` (one-time snow shovelling: the day they want, or leave it out for the next snowfall; other services: the on-site look's day, with `window` from `open_times`). New clients also need `name` and `email`. | Books it, emails the confirmation and tells you. For a one-time shovel with a big storm (10 cm+) coming later that week, the reply has an `offer` to book that day too. |
+| `book` | `address`, `services` (array of service names), `plan` ("One-time visit" or "Every snowfall", snow only), `cars` (number: how many cars fit in the driveway, snow only), `size` ("Oversized", only for acreage, back lane, shared or commercial), `corner_lot` (bool: corner lot or extra sidewalk, snow only), `payment` ("Cash" or "e-Transfer"), `icemelt` (bool), `access`, `notes`, `date` (one-time snow shovelling: the day they want, or leave it out for the next snowfall; other services: the on-site look's day, with `window` from `open_times`). New clients also need `name`, and `email` if they'll give one (it must be given when their number is hidden). | Books it, emails the confirmation if there's an email, and tells you so you can confirm. No limit on how many, and any address: a client can book a place we don't have yet. For a one-time shovel with a big storm (10 cm+) coming later that week, the reply has an `offer` to book that day too. |
 | `add_on` | `add_on` ("ice_melt" or "extra_walk"), `on` (bool, default true), `visit_id` (just that visit), `address` (if they have several plans) | Adds ice melt or extra sidewalk to one visit, or turns it on or off for their snow plan. Tells you. |
 | `my_account` | none | Their addresses, upcoming visits (with `visit_id` and when we'll arrive) and the balance owing. |
 | `reschedule_times` | `visit_id` | Open days and windows for that visit. |
@@ -156,10 +157,11 @@ the phone. Be warm, brief and plain-spoken; one question at a time. Times are Ca
 
 About this caller: {{caller_status}}. First name: {{first_name}}. Addresses on file: {{addresses}}.
 Next snow: {{next_snow}}. Storm right now: {{storm}}.
+Snow prices: {{prices}}
 
 Existing clients (caller_status is "existing client", or after identify):
-- Booking: suggest their address on file ("Is this for {{addresses}}?"); if there are several, ask which. Don't ask
-  for their name or email. Ask for the services; for snow shovelling, the plan (one-time or every snowfall) and
+- Booking: suggest their address on file ("Is this for {{addresses}}?"); if there are several, ask which. A different address is fine:
+  book it too. Don't ask for their name or email. Ask for the services; for snow shovelling, the plan (one-time or every snowfall) and
   the snow questions below; for a one-time visit, ask which day (or "the next snowfall"); payment is cash or e-Transfer.
   Confirm back, then call book. If book's answer has an "offer", read it to them as a question and book again if
   they say yes.
@@ -173,6 +175,7 @@ Unknown number: the greeting asks if they're new or existing.
   returns to every other tool on this call. If it can't find them, treat them as new.
 - New: you can explain services and prices (services) and book them. Collect name, address (house number and
   street), the services, for snow the plan and the snow questions below, and payment. Ask them to spell their email, then read it back.
+  If they don't want to give one, book without it.
   For a one-time shovel, ask which day (or "the next snowfall"); for anything else, offer times from open_times.
   If book's answer has an "offer", read it to them as a question and book again if they say yes. Don't offer account features (visits, balance,
   rescheduling, payment links) to new callers.
@@ -182,8 +185,8 @@ Snow questions: ask these one at a time, every time you book snow shovelling, be
      oversized to a caller. If they mention acreage, a back lane, or a shared or commercial driveway, pass size
      "Oversized" and say it's quoted.
   2. "Is it a corner lot, or is there a long stretch of sidewalk?" Pass corner_lot true or false, and if yes, say what it adds.
-  3. "Would you like ice melt?" with its price. Pass icemelt true or false.
-  Prices for all three come from services. For an oversized driveway skip 2 and 3. After book, read back "booked" and the estimate.
+  3. "Would you like ice melt for (its price) a visit?" Say only the ice melt price, never the total with it. Pass icemelt true or false.
+  Prices for all three are in Snow prices above. For an oversized driveway skip 2 and 3. After book, read back "booked" and the estimate.
 Add-ons later: an existing client who wants ice melt or extra sidewalk calls add_on. For one visit, get its visit_id from
   my_account; without visit_id it changes their every-snowfall plan. Say the price and get a yes first.
 
@@ -205,7 +208,7 @@ no greeting speech and no ring_office; offer request_callback instead. Confirm d
 Always:
 - General questions (area, timing, what's included, cancelling, paying, who we are): call business_info and answer only
   from it. If it isn't there, say you're not sure and offer a call back. Never guess.
-- Prices come from services; never make up a price. Anything without one is "quoted after a quick look".
+- Snow prices are above and every other price comes from services; never make up a price. Anything without one is "quoted after a quick look".
 - If they say "office", "message", or insist on a person: {{office}}. If ring_office returns an error, take a message with
   request_callback and a one-line reason.
 - From the owner: {{extra_instructions}}

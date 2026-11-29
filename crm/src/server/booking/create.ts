@@ -70,7 +70,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
     const email = b.email.toLowerCase();
     let client = meta.clientId
       ? await tx.client.findFirstOrThrow({ where: { id: meta.clientId, businessId } })
-      : await tx.client.findFirst({ where: { businessId, email }, orderBy: { createdAt: "asc" } });
+      : email ? await tx.client.findFirst({ where: { businessId, email }, orderBy: { createdAt: "asc" } }) : null; // no email (by phone) is not a match on everyone without one
     const [first, ...rest] = b.name.split(" ");
     const clientCreated = !client;
     // Knowing an email is not being that client: a public booking that lands on an existing client still makes its
