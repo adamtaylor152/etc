@@ -1,3 +1,4 @@
+import { carsOn } from "@/server/billing/charges";
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { STORM } from "@/components/status";
@@ -35,7 +36,7 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
     }),
     season ? db.job.findMany({
       where: { businessId: bid, kind: "SNOW_PLAN", seasonId: season.id, closedAt: null },
-      include: { client: true, property: { include: { community: true } }, invoices: { where: { instalmentKey: { not: null }, status: "PAID" }, select: { id: true } } }, orderBy: { number: "asc" },
+      include: { client: true, lineItems: true, property: { include: { community: true } }, invoices: { where: { instalmentKey: { not: null }, status: "PAID" }, select: { id: true } } }, orderBy: { number: "asc" },
     }) : [],
   ]);
   // A storm already going leads the page; starting a second one is asked for on purpose. Newest first, whatever season it's in.
@@ -50,6 +51,7 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
   const listHref = (o: { all?: boolean; plans?: boolean }) => { const q = [o.all ?? allStorms ? "all=1" : "", o.plans ?? allPlans ? "plans=1" : ""].filter(Boolean).join("&"); return q ? `/snow?${q}` : "/snow"; };
   const moreCls = "mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-blue hover:text-blue-deep";
   const row = "group -mx-2 flex min-h-11 items-center justify-between gap-3 rounded-lg px-2 py-2.5 hover:bg-tint";
+  const addons = (p: { iceMelt: boolean; lineItems: { name: string; quantity: unknown }[] }) => `${p.iceMelt ? " + melt" : ""}${carsOn(p.lineItems) ? ` + ${carsOn(p.lineItems)} car${carsOn(p.lineItems) === 1 ? "" : "s"}` : ""}`;
   const depthFields = <>
     <Field label="How much snow (cm)?"><Input name="forecastCm" type="number" inputMode="numeric" min={0} max={300} required /></Field>
     <Field label="Notes"><Input name="notes" placeholder="e.g. heavy and wet overnight" /></Field>
@@ -118,8 +120,8 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
                       <span className="min-w-0"><span className="font-semibold group-hover:text-blue-deep">{clientName(p.client)}</span><span className="block text-ink-soft">{p.property.formatted}</span></span>
                       <span className="flex shrink-0 gap-x-3 gap-y-1 max-sm:flex-wrap max-sm:items-center max-sm:justify-between sm:flex-col sm:items-end">
                         <span className="tabular-nums sm:text-right">{p.triggerCm ?? season?.defaultTriggerCm} cm · {p.snowBillingMode === "SEASONAL"
-                          ? `${cad(p.seasonalPriceCents ?? 0)} season · ${p.invoices.length}/${p.seasonalInstalments ?? 1} paid${p.iceMelt && !p.addonsIncluded ? " + melt" : ""}`
-                          : `${parseTiers(p.depthTiers).length ? "from " : ""}${cad(p.pricePerPushCents ?? 3000)}${p.snowBillingMode === "PER_EVENT" ? " per storm" : ""}${p.iceMelt ? " + melt" : ""}`}</span>
+                          ? `${cad(p.seasonalPriceCents ?? 0)} season · ${p.invoices.length}/${p.seasonalInstalments ?? 1} paid${p.addonsIncluded ? "" : addons(p)}`
+                          : `${parseTiers(p.depthTiers).length ? "from " : ""}${cad(p.pricePerPushCents ?? 3000)}${p.snowBillingMode === "PER_EVENT" ? " per storm" : ""}${addons(p)}`}</span>
                         {p.planPausedAt ? <Badge tone="amber">Paused</Badge> : p.property.community && <span className="text-xs text-ink-soft">{p.property.community.name}</span>}
                       </span>
                     </Link>

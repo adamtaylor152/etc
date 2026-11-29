@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carsPlanned, chargesForVisit, extrasOffered } from "@/server/billing/charges";
+import { carsPlanned, chargesForVisit, extrasOffered, meltPlanned } from "@/server/billing/charges";
 import { plansTriggered } from "@/server/snow/select";
 import { assertTransition, canTransition } from "@/server/status/visit";
 
@@ -131,6 +131,19 @@ describe("cleaning off cars", () => {
   it("bills only the cars that were there, never more than asked for", () => {
     for (const [n, want] of [[0, []], [1, [[1, 300]]], [2, [[2, 600]]], [9, [[2, 600]]]] as const) expect(cars(chargesForVisit(two, { iceMeltApplied: null, carsCleared: n }, 500))).toEqual(want);
     expect(chargesForVisit(two, { iceMeltApplied: null, carsCleared: 0 }, 500).map((l) => l.totalCents)).toEqual([3000]); // the clearing itself still is
+  });
+  it("two car lines share the count the crew gave", () => {
+    const job = { ...two, lineItems: [...two.lineItems, { name: "Clean off cars (truck)", quantity: 2, unitPriceCents: 400, perVisit: true }] };
+    expect(cars(chargesForVisit(job, { iceMeltApplied: null, carsCleared: 2 }, 500)).reduce((n, [q]) => n + q, 0)).toBe(2);
+  });
+  it("what the crew is asked to do: cars on a fixed price too, whole cars, and ice melt however it was ordered", () => {
+    const line = (name: string, quantity: number, perVisit = true) => ({ name, quantity, perVisit });
+    expect(carsPlanned({ billingType: "FIXED_PRICE", lineItems: [line("Clean off cars", 3, false)] }, {}, [])).toBe(3);
+    expect(carsPlanned({ billingType: "PER_VISIT", lineItems: [line("Clean off cars", 1.5)] }, {}, [])).toBe(2);
+    expect(carsPlanned({ billingType: "PER_VISIT", lineItems: [line("Clean off cars", 12)] }, {}, [])).toBe(12);
+    const plan = { iceMelt: true, lineItems: [] }, none = { iceMelt: false, lineItems: [] };
+    expect([meltPlanned(plan, {}, []), meltPlanned(none, {}, []), meltPlanned(none, {}, [{ serviceKey: "ice_melt" }]), meltPlanned({ iceMelt: false, lineItems: [line("Ice melt", 1)] }, {}, [])]).toEqual([true, false, true, true]);
+    expect([meltPlanned(plan, { isRedo: true }, []), meltPlanned(plan, { isReturn: true }, [])]).toEqual([false, false]);
   });
   it("an extra on one visit: per car, and never on top of the plan's", () => {
     expect(cars(chargesForVisit(base, { iceMeltApplied: null }, 500, [extra]))).toEqual([[3, 900]]);
