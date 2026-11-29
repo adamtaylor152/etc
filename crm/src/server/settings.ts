@@ -8,6 +8,12 @@ import { WINDOWS } from "./windows";
 /** The texting screen's one-tap replies until the owner writes their own (Settings › Messages). */
 export const QUICK_REPLIES = ["On our way!", "All done, thanks! Photos are on your invoice email.", "Thanks! Can you text us a photo of the area?", "Got it, we’ll send you a quote shortly."];
 
+/** What the assistant says after "Hi Jane." or "Hi, thanks for calling etc.", and any snow news. */
+export const GREET_KNOWN = "We're on the line with other callers, but I can help you while you wait. Are you calling to book a new service, reschedule a job, make a payment, or something else? You can also ask things like when we'll arrive, pricing, or general questions. So, how can I help?";
+export const GREET_NEW = "We're on the line with other callers, but I can help you while you wait. Are you a new or an existing client?";
+/** Things the assistant can be told not to do. */
+export const AI_CAN = ["book", "move", "redo", "link", "photos"] as const;
+
 export const SettingsSchema = z.object({
   visitDoneEmail: z.boolean().default(true),        // "all done" email with before/after photos
   autoSendVisitInvoices: z.boolean().default(true), // per-visit jobs: invoice issued on Done, pay link in the email
@@ -62,6 +68,22 @@ export const SettingsSchema = z.object({
   autoPayGraceDays: z.coerce.number().int().min(0).max(14).default(2), // days between the invoice email and the charge (0 = same day)
   // Branding (Settings › Messages): null = etc. blue and the "etc." wordmark, on emails, client pages and PDFs.
   brandColor: z.string().superRefine((c, ctx) => { const e = brandColorError(c); if (e) ctx.addIssue({ code: "custom", message: e }); }).nullable().default(null),
+  // Calls (Settings › Calls, ops/call-settings.ts). On/off as words, so they don't join the automation switches.
+  callBrowsers: z.enum(["on", "off"]).default("on"),             // ring the phones people have on in the CRM
+  callUserIds: z.array(z.string().max(40)).max(20).default([]),   // team members whose own phones ring
+  callNumbers: z.array(z.object({ name: z.string().trim().min(1, "Every number needs a name").max(40), number: z.string().regex(/^\+1[2-9]\d{2}[2-9]\d{6}$/, "Enter a 10-digit Canadian or US number") })).max(5).default([]), // and other phones
+  callRingSeconds: z.coerce.number().int().min(10, "Ring for at least 10 seconds").max(45, "Ring for 45 seconds at most").default(20),
+  callFromHour: z.coerce.number().int().min(0).max(23).default(0), // people's own phones ring from this hour...
+  callToHour: z.coerce.number().int().min(1).max(24).default(24),  // ...until this one (Calgary time); later than `from` or past midnight
+  callNoAnswer: z.enum(["assistant", "message"]).default("assistant"), // nobody answers: the assistant, or callMessage and hang up
+  callMessage: z.string().trim().min(1, "Write what callers should hear").max(300).default("Sorry, we can't get to the phone right now. We'll call you back as soon as we can."),
+  callOffice: z.enum(["ring", "message"]).default("ring"),        // the assistant is asked for the office: ring the phones, or take a message
+  aiAnswers: z.enum(["on", "off"]).default("on"),
+  aiGreetKnown: z.string().trim().min(1, "Write a greeting").max(600).default(GREET_KNOWN),
+  aiGreetNew: z.string().trim().min(1, "Write a greeting").max(600).default(GREET_NEW),
+  aiSnow: z.enum(["on", "off"]).default("on"),                    // the greeting mentions snow on the way
+  aiExtra: z.string().trim().max(2000, "Keep the extra instructions under 2,000 characters").default(""),
+  aiOff: z.array(z.enum(AI_CAN)).default([]),                     // things the assistant may not do
   holdMusicId: z.string().max(40).nullable().default(null), // Attachment id (see saveHoldMusic)
   logoId: z.string().max(40).nullable().default(null), // Attachment id (see saveLogo)
   assistantFacts: z.array(z.object({ q: z.string().trim().min(1, "Every answer needs a question").max(MAX_Q), a: z.string().trim().min(1, "Every question needs an answer").max(MAX_A) })).max(MAX_FACTS, `Up to ${MAX_FACTS} answers`).default(STARTING_FACTS),
