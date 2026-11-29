@@ -84,6 +84,8 @@ describe("classifyInterac", () => {
 
 describe("an e-Transfer with a tip on top", () => {
   it("matches its invoice by reference, or by name", () => {
+    const two = [{ id: "x", etransferRef: "ETC-8", balanceCents: 3000, clientName: "Dana Fox", tips: [1100] }, { id: "y", etransferRef: "ETC-9", balanceCents: 4100, clientName: "Dana Fox" }];
+    expect(matchInvoice({ amountCents: 4100, sender: "DANA FOX", refs: [], message: null }, two)?.id).toBe("y"); // the exact balance beats a tip on another
     const open = [{ id: "a", etransferRef: "ETC-7", balanceCents: 4500, clientName: "Dana Fox", tips: [700] }];
     expect(matchInvoice({ amountCents: 5200, sender: "Someone Else", refs: ["ETC-7"], message: null }, open)?.id).toBe("a");
     expect(matchInvoice({ amountCents: 5200, sender: "Dana Fox", refs: [], message: null }, open)?.id).toBe("a");
