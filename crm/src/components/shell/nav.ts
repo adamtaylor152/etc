@@ -36,9 +36,11 @@ export const NAV: NavItem[][] = [
     { href: "/reports", label: "Reports", icon: LineChart },
     { href: "/timesheets", label: "Time sheets", icon: Clock },
     { href: "/expenses", label: "Expenses", icon: Wallet },
-    { href: "/settings", label: "Settings", icon: Settings },
   ],
 ];
+
+/** Pinned under the list: always in view, however long the list is. */
+export const NAV_END: NavItem[] = [{ href: "/settings", label: "Settings", icon: Settings }];
 
 export type CreateItem = { href: string; label: string; icon: LucideIcon; color: string };
 // Object colours (Jobber's convention): request orange, quote rose, job green, invoice blue, task navy.

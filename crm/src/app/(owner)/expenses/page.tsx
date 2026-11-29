@@ -1,7 +1,7 @@
 // All expenses, filterable by month and category, with a CSV for the accountant.
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
-import { Download, Paperclip, Trash2 } from "lucide-react";
+import { Download, Paperclip, Plus, Trash2 } from "lucide-react";
 import { Amount } from "@/components/billing/money";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Flash } from "@/components/flash";
@@ -40,21 +40,25 @@ export default async function Expenses({ searchParams }: PageProps<"/expenses">)
       <Flash error={sp.error} />
       {sp.spent && <Notice tone="good">Expense added.</Notice>}
 
-      <Card title="Add an expense" className="mb-5">
-        <form action={expenseAdd}>
-          <input type="hidden" name="back" value={`/expenses?month=${month}`} />
-          <div className={GRID}>
-            <div className="col-span-2 lg:col-span-1"><Field label="What it was"><input name="description" required placeholder="General, not for one job" className={inputCls} /></Field></div>
-            <Field label="Bought from"><input name="vendor" placeholder="Optional" className={inputCls} /></Field>
-            <Field label="Category"><select name="category" className={inputCls}>{EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></Field>
-            <Field label="Paid ($)"><input name="amount" required type="number" step="0.01" min="0.01" inputMode="decimal" placeholder="0.00" className={`${inputCls} text-right tabular-nums`} /></Field>
-            <div title="The GST part of what you paid, if any"><Field label="GST in it ($)"><input name="gst" type="number" step="0.01" min="0" inputMode="decimal" placeholder="0.00" className={`${inputCls} text-right tabular-nums`} /></Field></div>
-            <div className="col-span-2 lg:col-span-1"><Field label="Date"><input name="date" type="date" defaultValue={todayLocal()} className={inputCls} /></Field></div>
-          </div>
-          <div className="mt-3"><FilePicker name="receipt" accept="image/*,application/pdf" label="Attach receipt" hint="Optional. A photo or PDF." /></div>
-          <FormActions className="mt-4"><Button>Add expense</Button></FormActions>
-        </form>
-      </Card>
+      {/* Keyed on the count, so it closes once the expense is in the list. `add` marks a refused add, not a refused edit. */}
+      <details key={rows.length} open={(!!sp.error && !!sp.add) || (!rows.length && !cat)} className="group mb-5">
+        <summary className={btn("primary", "cursor-pointer list-none group-open:border-line group-open:bg-white group-open:text-navy group-open:hover:bg-tint")}><Plus className="-ml-1 size-4 group-open:hidden" aria-hidden /><span className="group-open:hidden">Add expense</span><span className="hidden group-open:inline">Close</span></summary>
+        <Card title="Add an expense" className="mt-3">
+          <form action={expenseAdd}>
+            <input type="hidden" name="back" value={`${back}&add=1`} />
+            <div className={GRID}>
+              <div className="col-span-2 lg:col-span-1"><Field label="What it was"><input name="description" required placeholder="General, not for one job" className={inputCls} /></Field></div>
+              <Field label="Bought from"><input name="vendor" placeholder="Optional" className={inputCls} /></Field>
+              <Field label="Category"><select name="category" className={inputCls}>{EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></Field>
+              <Field label="Paid ($)"><input name="amount" required type="number" step="0.01" min="0.01" inputMode="decimal" placeholder="0.00" className={`${inputCls} text-right tabular-nums`} /></Field>
+              <div title="The GST part of what you paid, if any"><Field label="GST in it ($)"><input name="gst" type="number" step="0.01" min="0" inputMode="decimal" placeholder="0.00" className={`${inputCls} text-right tabular-nums`} /></Field></div>
+              <div className="col-span-2 lg:col-span-1"><Field label="Date"><input name="date" type="date" defaultValue={todayLocal()} className={inputCls} /></Field></div>
+            </div>
+            <div className="mt-3"><FilePicker name="receipt" accept="image/*,application/pdf" label="Attach receipt" hint="Optional. A photo or PDF." /></div>
+            <FormActions className="mt-4"><Button>Add expense</Button></FormActions>
+          </form>
+        </Card>
+      </details>
 
       <Card className="overflow-hidden p-0!">
         <form className="flex flex-wrap items-end gap-2 border-b border-line p-3 sm:px-4">

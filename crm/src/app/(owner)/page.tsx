@@ -37,7 +37,7 @@ function WorkCard({ title, icon, color, href, lead, rows }: { title: string; ico
         <span className="block text-sm font-medium">{lead.label}{n(lead.count)}</span>
         <span className="mt-1 block font-display text-[1.7rem] font-semibold leading-none tabular-nums">{figure(lead.value)}</span>
       </Link>
-      <ul className="mt-auto divide-y divide-line-soft border-t border-line-soft text-sm xl:text-[13px] 2xl:text-sm">
+      <ul className="divide-y divide-line-soft border-t border-line-soft text-sm xl:text-[13px] 2xl:text-sm">
         {rows.map((r) => (
           <li key={r.label}>
             <Link href={r.href} className="flex min-h-10 items-center justify-between gap-2 px-4 py-1.5 xl:px-3 2xl:px-4 hover:bg-tint max-sm:min-h-11">
@@ -199,9 +199,9 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           <ul className="-mx-2 -mb-1 grid gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
             {todo.map((t) => (
               <li key={t.label}>
-                <Link href={t.href} className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5 text-sm hover:bg-tint">
-                  <span className={`w-13 shrink-0 text-right font-display text-lg font-semibold leading-none tabular-nums ${t.tone === "red" ? "text-red-700" : ""}`}>{figure(t.n)}</span>
-                  <t.icon className="size-4 shrink-0 text-ink-faint" strokeWidth={1.75} aria-hidden />
+                <Link href={t.href} className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5 text-sm hover:bg-tint max-sm:gap-2">
+                  <span className={`shrink-0 font-display sm:w-13 sm:text-right text-lg font-semibold leading-none tabular-nums ${t.tone === "red" ? "text-red-700" : ""}`}>{figure(t.n)}</span>
+                  <t.icon className="size-4 shrink-0 text-ink-faint max-sm:order-first" strokeWidth={1.75} aria-hidden />
                   <span className="min-w-0 flex-1 leading-snug">{t.label}</span>
                   <ChevronRight className="size-4 shrink-0 text-ink-faint" strokeWidth={1.75} aria-hidden />
                 </Link>

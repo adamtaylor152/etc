@@ -8,7 +8,7 @@ import { team } from "@/server/schedule";
 import { Amount } from "@/components/billing/money";
 import { Bars } from "@/components/reports/bars";
 import { RangeBar, rangeLabel } from "@/components/reports/range-bar";
-import { Card, PageHeader, Stat } from "@/components/ui";
+import { btn, Card, PageHeader, Stat } from "@/components/ui";
 import { instants, parseRange, PRESETS, REPORTS } from "@/server/reports";
 import { TZ, addDays, todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
@@ -102,7 +102,7 @@ export default async function Reports({ searchParams }: PageProps<"/reports">) {
 
   return (
     <>
-      <PageHeader title="Reports" sub={`${period}, unless a card says otherwise. Card fees aren’t subtracted.`} />
+      <PageHeader title="Reports" sub={`${period}, unless a card says otherwise. Card fees aren’t subtracted.`} actions={<a href="#detailed" className={btn("secondary", "no-print")}>Detailed reports</a>} />
       <RangeBar base="/reports" presets={PRESETS} range={r} />
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Money in" value={cad(total)} sub="payments received, after refunds" />
@@ -110,26 +110,6 @@ export default async function Reports({ searchParams }: PageProps<"/reports">) {
         <Stat label="Quotes approved" value={sent ? `${Math.round((100 * won) / sent)}%` : "–"} sub={sent ? `${won.toLocaleString("en-CA")} of ${sent.toLocaleString("en-CA")} sent` : "no quotes sent in the period"} />
         <Stat label="Storms this season" value={storms.length} sub={season?.name ?? "no season running"} />
       </div>
-
-      <Card title="Detailed reports" className="no-print mb-5" actions={<Link href="/reports/accountant" className="inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-blue hover:text-blue-deep max-sm:min-h-11">Accountant export<ChevronRight className="size-4" strokeWidth={1.75} aria-hidden /></Link>}>
-        <nav aria-label="Detailed reports" className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
-          {index.map(([name, keys]) => (
-            <div key={name}>
-              <h3 className="mb-1 border-b border-line pb-1.5 text-xs font-medium text-ink-soft">{name}</h3>
-              <ul>
-                {keys.map((k) => (
-                  <li key={k}>
-                    <Link href={`/reports/${k}${REPORTS[k].ranged ? `?from=${r.from}&to=${r.to}` : ""}`} className="group -mx-2 flex min-h-11 items-start gap-2 rounded-lg px-2 py-2 hover:bg-tint">
-                      <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-blue group-hover:text-blue-deep">{REPORTS[k].title}</span><span className="block text-xs text-ink-soft">{REPORTS[k].sub}</span></span>
-                      <ChevronRight className="mt-0.5 size-4 shrink-0 text-ink-faint" strokeWidth={1.75} aria-hidden />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </nav>
-      </Card>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card title="Money in by month"><Bars rows={months.slice(-CAP).map(([k, v]) => [monthLabel(k), v])} empty="No payments in this period." /><More note={cut(months.length, "months", "Latest")} href={`/reports/payments?${ranged}`} /></Card>
@@ -176,6 +156,26 @@ export default async function Reports({ searchParams }: PageProps<"/reports">) {
           {profits.length > 0 && <More note={cut(profits.length, "jobs")} href={`/reports/jobs?from=${addDays(today, -90)}&to=${today}`} />}
         </Card>
       </div>
+
+      <Card title="Detailed reports" id="detailed" className="no-print mt-5" actions={<Link href="/reports/accountant" className="inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-blue hover:text-blue-deep max-sm:min-h-11">Accountant export<ChevronRight className="size-4" strokeWidth={1.75} aria-hidden /></Link>}>
+        <nav aria-label="Detailed reports" className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
+          {index.map(([name, keys]) => (
+            <div key={name}>
+              <h3 className="mb-1 border-b border-line pb-1.5 text-xs font-medium text-ink-soft">{name}</h3>
+              <ul>
+                {keys.map((k) => (
+                  <li key={k}>
+                    <Link href={`/reports/${k}${REPORTS[k].ranged ? `?from=${r.from}&to=${r.to}` : ""}`} className="group -mx-2 flex min-h-11 items-start gap-2 rounded-lg px-2 py-2 hover:bg-tint">
+                      <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-blue group-hover:text-blue-deep">{REPORTS[k].title}</span><span className="block text-xs text-ink-soft">{REPORTS[k].sub}</span></span>
+                      <ChevronRight className="mt-0.5 size-4 shrink-0 text-ink-faint" strokeWidth={1.75} aria-hidden />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </nav>
+      </Card>
     </>
   );
 }

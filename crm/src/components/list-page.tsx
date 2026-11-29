@@ -2,7 +2,7 @@
 // All state is in the URL, so lists are server-rendered, shareable and work without JS.
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Inbox, Plus, Search, SearchX } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Inbox, Plus, Search, SearchX, SlidersHorizontal } from "lucide-react";
 import { AutoSubmit } from "./auto-submit";
 import { btn, figure } from "./ui";
 
@@ -63,6 +63,7 @@ export function ListPage({ title, base, params, newHref, newLabel, actions, over
 }) {
   const sort = params.sort, dir = params.dir === "asc" ? "asc" : "desc";
   const filtered = filters.some((f) => f.value) || !!params.q;
+  const active = filters.filter((f) => f.value).length + (sort ? 1 : 0);
   const noun = title.toLowerCase();
   const first = filters[0]?.options.find((o) => !o.value)?.label; // what the list shows before anything is picked, e.g. "Open"
   const narrowed = first && !first.startsWith("All") && !first.startsWith("Any") ? first : null;
@@ -129,7 +130,7 @@ export function ListPage({ title, base, params, newHref, newLabel, actions, over
       )}
 
       <section className={`group/list ${TILE}`}>
-        <form action={base} role="search" className="flex flex-col gap-3 border-b border-line p-3 sm:flex-row sm:flex-wrap sm:items-center sm:px-4">
+        <form action={base} role="search" className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-line p-3 sm:flex sm:flex-row sm:flex-wrap sm:items-center sm:px-4">
           <h2 className="font-display text-[0.95rem] font-semibold sm:mr-auto">
             {filtered ? "Filtered" : narrowed ?? "All"} {noun}
             <span className="ml-2 rounded-full bg-tint px-2 py-0.5 font-sans text-xs font-medium text-ink-soft tabular-nums">{num(total)}</span>
@@ -137,8 +138,14 @@ export function ListPage({ title, base, params, newHref, newLabel, actions, over
           </h2>
           {sort && <input type="hidden" name="sort" value={sort} />}
           {sort && <input type="hidden" name="dir" value={dir} />}
+          {/* Phones: what narrows and sorts the list shows while this is open (from `sm` up it always does). */}
+          {filters.length + sortable.length > 0 && (
+            <details className="peer justify-self-end sm:hidden">
+              <summary className={btn("secondary", "list-none px-3!")}><SlidersHorizontal className="size-4" aria-hidden />{[filters.length > 0 && "Filter", sortable.length > 0 && (filters.length ? "sort" : "Sort")].filter(Boolean).join(" & ")}{active > 0 && <span className="rounded-full bg-blue/8 px-1.5 text-xs tabular-nums text-blue-deep">{active}<span className="sr-only"> on</span></span>}</summary>
+            </details>
+          )}
           {filters.length > 0 && (
-            <div className={`grid gap-2 sm:flex sm:items-center sm:gap-3 ${filters.length > 1 ? "grid-cols-2" : ""}`}>
+            <div className={`col-span-full grid gap-2 max-sm:not-peer-open:hidden sm:flex sm:items-center sm:gap-3 ${filters.length > 1 ? "grid-cols-2" : ""}`}>
               {filters.map((f) => (
                 <label key={f.name} className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-soft sm:flex-row sm:items-center sm:gap-2 sm:text-sm sm:font-normal [&_select]:w-full [&_select]:min-w-0 [&_select]:text-navy [&_select]:hover:border-ink-faint/60 max-sm:[&_select]:h-11 max-sm:[&_select]:text-base sm:[&_select]:w-auto sm:[&_select]:max-w-48">
                   {f.label}
@@ -147,13 +154,13 @@ export function ListPage({ title, base, params, newHref, newLabel, actions, over
               ))}
             </div>
           )}
-          <label className="flex min-h-11 items-center gap-2 rounded-lg border border-line bg-white px-3 hover:border-ink-faint/60 focus-within:border-blue focus-within:ring-2 focus-within:ring-blue max-sm:order-first sm:min-h-9">
+          <label className="flex min-h-11 items-center gap-2 rounded-lg border border-line bg-white px-3 hover:border-ink-faint/60 focus-within:border-blue focus-within:ring-2 focus-within:ring-blue max-sm:order-first max-sm:col-span-full sm:min-h-9">
             <Search className="size-4 shrink-0 text-ink-soft" aria-hidden />
             <input type="search" name="q" defaultValue={params.q ?? ""} enterKeyHint="search" placeholder={searchPlaceholder ?? `Search ${noun}`} aria-label={searchPlaceholder ?? `Search ${noun}`}
               className="min-w-0 flex-1 bg-transparent text-base outline-none sm:w-60 sm:flex-none sm:text-sm lg:w-72" />
           </label>
           {sortable.length > 0 && rows.length > 0 && (
-            <div className="-mx-3 flex items-center gap-1.5 overflow-x-auto px-3 [scrollbar-width:none] sm:hidden">
+            <div className="col-span-full -mx-3 flex items-center gap-1.5 overflow-x-auto px-3 [scrollbar-width:none] not-peer-open:hidden sm:hidden">
               <span className="shrink-0 text-xs font-medium text-ink-soft">Sort</span>
               {sortable.map((c) => {
                 const on = sort === c.key;

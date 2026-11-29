@@ -3,7 +3,7 @@ import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { Flash } from "@/components/flash";
-import { Badge, ButtonLink, Card, Empty, PageHeader, Stat, btn, figure } from "@/components/ui";
+import { Badge, ButtonLink, Card, Empty, Notice, PageHeader, Stat, btn, figure } from "@/components/ui";
 import { addDays, localDayStart, prettyDate, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
@@ -33,12 +33,17 @@ export default async function Marketing({ searchParams }: PageProps<"/marketing"
     <>
       <PageHeader title="Marketing" sub="Reviews, referrals and where new clients come from. Last 90 days." actions={<ButtonLink href="/marketing/campaigns">Campaigns</ButtonLink>} />
       <Flash error={sp.error} />
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Review requests sent" value={reviews.length.toLocaleString("en-CA")} sub={`${rated.length.toLocaleString("en-CA")} rated · average ${avg}${rated.length ? " out of 5" : ""}`} />
-        <Stat label="Went to Google" value={reviews.filter((r) => r.googleClickedAt).length.toLocaleString("en-CA")} sub="clicked “Leave a Google review”" />
-        <Stat label="Referrals" value={referrals.length.toLocaleString("en-CA")} sub={`${referrals.filter((r) => r.status !== "PENDING").length.toLocaleString("en-CA")} qualified`} />
-        <Stat label="Credits issued" value={cad(credits._sum.amountCents ?? 0)} sub="all time" />
-      </div>
+      {/* Nothing yet: the way to start, not four zeros. */}
+      {!reviews.length && !referrals.length && !credits._sum.amountCents ? (
+        <Notice>No reviews or referrals yet. <Link href="/settings/reviews" className="underline underline-offset-2">Set up review requests and referral credits</Link>.</Notice>
+      ) : (
+        <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Stat label="Review requests sent" value={reviews.length.toLocaleString("en-CA")} sub={`${rated.length.toLocaleString("en-CA")} rated · average ${avg}${rated.length ? " out of 5" : ""}`} />
+          <Stat label="Went to Google" value={reviews.filter((r) => r.googleClickedAt).length.toLocaleString("en-CA")} sub="clicked “Leave a Google review”" />
+          <Stat label="Referrals" value={referrals.length.toLocaleString("en-CA")} sub={`${referrals.filter((r) => r.status !== "PENDING").length.toLocaleString("en-CA")} qualified`} />
+          <Stat label="Credits issued" value={cad(credits._sum.amountCents ?? 0)} sub="all time" />
+        </div>
+      )}
       <div className="grid gap-5 lg:grid-cols-2 [&>*]:min-w-0">
         <Card title="Recent ratings & feedback">
           {reviews.length > 0 ? (

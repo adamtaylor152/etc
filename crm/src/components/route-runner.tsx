@@ -156,6 +156,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
   const carsDone = cur && cars.stop === cur.visitId ? cars.n : String(cur?.cars ?? "");
   const done = stops.length - open.length;
   const n = (v: number) => v.toLocaleString("en-CA");
+  const first = [cur?.needs?.includes("checklist") && "checklist", cur?.needs?.includes("signature") && "signature"].filter(Boolean).join(" and "); // what Done waits for
 
   /** One more trip to a stop that's done (the plough buried the driveway end). It lands on today's route. */
   async function addReturn(s: RunStop, billable: boolean) {
@@ -217,6 +218,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
   const tile = `${tileBase} border-white/20 bg-white/[0.06] text-white`;
   const tileNext = `${tileBase} border-sky bg-sky/10 text-sky`; // the step that comes next in the sequence
   const field = "h-14 w-full rounded-xl border border-white/25 bg-white px-3 text-xl text-night tabular-nums focus-visible:outline-sky";
+  const tick = "accent-emerald-400 [color-scheme:dark]"; // the browser's own dark box, not a white one
   const stateWord = (s: string) => (s === "COMPLETED" ? "Done" : s === "SKIPPED" ? "Skipped" : s === "EN_ROUTE" ? "On the way" : s === "IN_PROGRESS" ? "On site" : "");
   return (
     // Phones: one column. From `lg` up the current stop sits on the left and the list of stops, always open, on the right.
@@ -320,7 +322,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
                   <input inputMode="numeric" value={depth} onChange={(e) => setDepth(e.target.value.replace(/\D/g, ""))} placeholder="cm" className={`${field} mt-1`} /></label>
                 <div>
                   <span className="block text-sm font-medium text-white/80" aria-hidden>Ice melt</span>
-                  <label className={`${tileBase} mt-1 justify-start text-white ${iceMelt ? "border-emerald-400 bg-emerald-400/15" : "border-white/20 bg-white/[0.06]"}`}><input type="checkbox" checked={iceMelt} onChange={(e) => setMelt({ stop: cur.visitId, on: e.target.checked })} className="size-6 accent-emerald-400" />Put down</label>
+                  <label className={`${tileBase} mt-1 justify-start text-white ${iceMelt ? "border-emerald-400 bg-emerald-400/15" : "border-white/20 bg-white/[0.06]"}`}><input type="checkbox" checked={iceMelt} onChange={(e) => setMelt({ stop: cur.visitId, on: e.target.checked })} className={`${tick} size-6`} />Put down</label>
                 </div>
                 {iceMelt && <label className="col-span-2 block text-sm font-medium text-white/80">Bags of ice melt used
                   <input inputMode="decimal" value={bags} onChange={(e) => setBags(e.target.value.replace(/[^\d.]/g, ""))} placeholder="0.5" className={`${field} mt-1`} /></label>}
@@ -332,7 +334,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
             )}
             {cur.needs && <p className="mb-3 rounded-xl bg-amber-300 p-3 text-base font-medium text-amber-950">Before Done: {cur.needs}. <a href={`/stop/${cur.visitId}`} className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2">Open it</a>{!online && " It needs signal, so you can go to another stop and come back."}</p>}
             <button type="button" disabled={settling || !!cur.needs} onClick={() => act(cur, "COMPLETED", { ...(cur.cars > 0 && carsDone !== "" ? { carsCleared: Math.min(cur.cars, Number(carsDone)) } : {}), depthCm: depth ? Number(depth) : null, iceMeltApplied: cur.snow ? iceMelt : null, iceMeltBags: cur.snow && iceMelt && Number(bags) > 0 ? Math.min(999, Number(bags)) : null })}
-              className="flex min-h-16 w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 text-xl font-semibold text-night hover:bg-emerald-300 active:bg-emerald-500 focus-visible:outline-white disabled:opacity-60"><Check className="size-6" aria-hidden />Done</button>
+              className={`flex min-h-16 w-full items-center justify-center gap-2 rounded-xl text-xl font-semibold focus-visible:outline-white ${cur.needs ? "bg-white/10 text-white/70" : "bg-emerald-400 text-night hover:bg-emerald-300 active:bg-emerald-500 disabled:opacity-60"}`}>{cur.needs ? `${first.charAt(0).toUpperCase()}${first.slice(1)} first` : <><Check className="size-6" aria-hidden />Done</>}</button>
           </div>
 
           {/* Its own per stop: left open, it must not be waiting under the thumb on the next one. */}
@@ -358,7 +360,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
      </div>
 
      <div className="mt-3 min-w-0 space-y-3 lg:mt-0">
-      <label className="flex min-h-14 items-center gap-3 rounded-xl border border-white/10 bg-navy px-4 py-3 text-sm text-white/90"><input type="checkbox" checked={autoText} onChange={(e) => { setAutoText(e.target.checked); localStorage.setItem(PKEY, e.target.checked ? "1" : "0"); }} className="size-6 shrink-0 accent-emerald-400" />When I finish a stop, text the next client “on my way”</label>
+      <label className="flex min-h-14 items-center gap-3 rounded-xl border border-white/10 bg-navy px-4 py-3 text-sm text-white/90"><input type="checkbox" checked={autoText} onChange={(e) => { setAutoText(e.target.checked); localStorage.setItem(PKEY, e.target.checked ? "1" : "0"); }} className={`${tick} size-6 shrink-0`} />When I finish a stop, text the next client “on my way”</label>
       <button type="button" onClick={() => setShowList(!showList)} aria-expanded={showList} className="flex min-h-14 w-full lg:hidden items-center justify-between rounded-xl border border-white/10 bg-navy px-4 text-base font-semibold text-white hover:bg-white/10 focus-visible:outline-sky">
         <span>All stops <span className="font-normal tabular-nums text-white/60">({n(stops.length)})</span></span><ChevronDown className={`size-5 transition ${showList ? "rotate-180" : ""}`} aria-hidden />
       </button>

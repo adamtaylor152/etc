@@ -7,7 +7,7 @@ import { Bell, BellOff, ChevronDown, LogOut, Menu, MessageSquare, Plus, Settings
 import { WarnUnsent, usePush } from "@/components/sw-register";
 import { Phone } from "@/components/phone-dock/phone";
 import { figure } from "@/components/ui";
-import { CREATE, NAV, isActive } from "./nav";
+import { CREATE, NAV, NAV_END, isActive, type NavItem } from "./nav";
 import { GlobalSearch } from "./global-search";
 
 /** Closes on outside click / Escape. */
@@ -50,40 +50,40 @@ function CreateMenu({ onPick, align = "left" }: { onPick?: () => void; align?: "
 function Sidebar({ counts, onNavigate }: { counts: { unread: number; toMatch: number }; onNavigate?: () => void }) {
   const path = usePathname();
   const badge = (b?: "unread" | "toMatch") => (b && counts[b] ? <span className="ml-auto rounded-full bg-sky px-1.5 text-[11px] font-bold leading-[18px] text-night tabular-nums">{figure(counts[b])}</span> : null);
+  const entry = (n: NavItem) => {
+    const active = isActive(path, n.href) && !n.children?.some((c) => isActive(path, c.href));
+    const open = isActive(path, n.href) || n.children?.some((c) => isActive(path, c.href));
+    return (
+      <li key={n.href}>
+        <Link href={n.href} onClick={onNavigate} aria-current={active ? "page" : undefined}
+          className={`relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium max-sm:min-h-11 [@media(min-width:64rem)_and_(max-height:60rem)]:py-1.5 ${active ? "bg-white/12 font-semibold text-white before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-sky" : "text-white/70 hover:bg-white/8 hover:text-white"}`}>
+          <n.icon className={`size-[18px] shrink-0 ${active ? "text-sky" : ""}`} strokeWidth={1.75} aria-hidden />{n.label}{badge(n.badge)}
+        </Link>
+        {open && n.children && (
+          <ul className="ml-7 mt-0.5 space-y-0.5 border-l border-white/15 pl-2">
+            {n.children.map((c) => (
+              <li key={c.href}>
+                <Link href={c.href} onClick={onNavigate} aria-current={isActive(path, c.href) ? "page" : undefined} className={`flex items-center rounded-md px-2 py-1.5 text-[13px] font-medium max-sm:min-h-11 ${isActive(path, c.href) ? "font-semibold text-white" : "text-white/60 hover:text-white"}`}>
+                  {c.label}{badge(c.badge)}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </li>
+    );
+  };
   return (
     <div className="flex h-full flex-col bg-night text-white">
       <div className="flex h-14 shrink-0 items-center px-4">
         <Link href="/" onClick={onNavigate} className="font-display text-[1.7rem] font-bold leading-none tracking-tight">etc<span className="text-sky">.</span></Link>
       </div>
       <div className="px-3 pb-3"><CreateMenu onPick={onNavigate} /></div>
-      <nav aria-label="Main" className="flex-1 overflow-y-auto px-2 pb-4">
-        {NAV.map((group, gi) => (
-          <ul key={gi} className="space-y-px border-t border-white/8 py-2.5 [@media(min-width:64rem)_and_(max-height:56rem)]:py-1 first:border-0 first:pt-1">
-            {group.map((n) => {
-              const active = isActive(path, n.href) && !n.children?.some((c) => isActive(path, c.href));
-              const open = isActive(path, n.href) || n.children?.some((c) => isActive(path, c.href));
-              return (
-                <li key={n.href}>
-                  <Link href={n.href} onClick={onNavigate} aria-current={active ? "page" : undefined}
-                    className={`relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium max-sm:min-h-11 [@media(min-width:64rem)_and_(max-height:56rem)]:py-1.5 ${active ? "bg-white/12 font-semibold text-white before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-sky" : "text-white/70 hover:bg-white/8 hover:text-white"}`}>
-                    <n.icon className={`size-[18px] shrink-0 ${active ? "text-sky" : ""}`} strokeWidth={1.75} aria-hidden />{n.label}{badge(n.badge)}
-                  </Link>
-                  {open && n.children && (
-                    <ul className="ml-7 mt-0.5 space-y-0.5 border-l border-white/15 pl-2">
-                      {n.children.map((c) => (
-                        <li key={c.href}>
-                          <Link href={c.href} onClick={onNavigate} aria-current={isActive(path, c.href) ? "page" : undefined} className={`flex items-center rounded-md px-2 py-1.5 text-[13px] font-medium max-sm:min-h-11 ${isActive(path, c.href) ? "font-semibold text-white" : "text-white/60 hover:text-white"}`}>
-                            {c.label}{badge(c.badge)}
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        ))}
+      <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col">
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          {NAV.map((group, gi) => <ul key={gi} className="space-y-px border-t border-white/8 py-2.5 [@media(min-width:64rem)_and_(max-height:60rem)]:py-1 first:border-0 first:pt-1">{group.map(entry)}</ul>)}
+        </div>
+        <ul className="shrink-0 border-t border-white/15 px-2 py-2 pb-[max(.5rem,env(safe-area-inset-bottom))]">{NAV_END.map(entry)}</ul>
       </nav>
     </div>
   );

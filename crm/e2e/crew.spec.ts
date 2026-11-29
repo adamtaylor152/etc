@@ -65,6 +65,7 @@ test("the stop someone is at stays current when another is above it; one picked 
     await expect(stop).toContainText(name);
     await stop.getByRole("button", { name: "Done" }).click();
   }
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("etc-run-queue")), { timeout: 12_000 }).toBe("[]"); // sent once it can't be undone
   await crew.close();
 });
 
