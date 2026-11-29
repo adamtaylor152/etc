@@ -1,7 +1,8 @@
-// The Dial's action callback: log the call, then hand it to the assistant (or say sorry) if nobody answered.
+// Where an incoming call goes when its ringing is over: keep ringing while someone's phone is being asked to press 1, hang up
+// if it was answered or they've gone, else the assistant (or a sorry).
 import { businessId, db } from "@/server/db";
 import { followUpMissed } from "@/server/ops/calls";
-import { finish, holdUrl, noAnswerDoc, roomDoc } from "@/server/ops/softphone";
+import { finish, holdUrl, noAnswerDoc, roomDoc, stillRinging, waitDoc } from "@/server/ops/softphone";
 import { afterDial, callStatus, recordCall, voiceEnabled } from "@/server/ops/voice";
 import { telnyxForm, texml } from "../../texml";
 
@@ -17,7 +18,10 @@ export async function POST(req: Request) {
     await db.liveCall.update({ where: { id: live.id }, data: { customerSent: true } });
     return texml(doc);
   }
-  const dial = form.get("DialCallStatus") ?? "";
+  const left = form.get("CallStatus") === "completed"; // they hung up: Telnyx calls that "no answer" too
+  if (live && !left && stillRinging(live)) return texml(waitDoc());
+  const said = form.get("DialCallStatus") ?? "";
+  const dial = live?.answeredAt ? "completed" : left && said !== "completed" && said !== "answered" ? "canceled" : said;
   const call = await recordCall(form, callStatus(dial, voiceEnabled()));
   if (live) await finish(live.id);
   // Hung up while it rang: the usual text-back + task. Run on every delivery (a retry finishes what a failed one didn't);

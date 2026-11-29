@@ -328,6 +328,8 @@ model LiveCall {
   elsewhere   Boolean       @default(false) // answered on the office phone: nothing to control here
   roomSid     String? // Telnyx conference, once the call is in one
   rung        String[]      @default([]) // Softphone ids this call rang
+  cellSid     String? // the office phone's own leg
+  cellState   String? // ringing | asking (picked up, hasn't pressed 1) | taken | gone
   moving      Boolean       @default(false) // the browser's side told to join the room
   customerSent Boolean      @default(false) // ...and the customer's
   started     Boolean       @default(false) // Telnyx says the room is running: holds sent before that are lost
@@ -340,6 +342,7 @@ model LiveCall {
   targetName  String?
   targetPhone String? // ...to one of our browsers: its Softphone id
   targetLabel String?
+  targetAsk   Boolean       @default(false) // one of our people's phones: they press 1 to take it
   targetSid   String?
   targetIn    Boolean       @default(false)
   tried       String[]      @default([]) // Softphone ids rung since a transfer nobody took
