@@ -7,6 +7,7 @@ import { addDays, localDayStart, todayLocal } from "../dates";
 import { db } from "../db";
 import { personName } from "../schedule";
 import { parsed } from "../refused";
+import { toE164 } from "../sms";
 import { TransitionError } from "../status/visit";
 
 type Owner = { id: string; businessId: string };
@@ -45,6 +46,7 @@ export async function saveTeamMember(user: Owner, id: string | null, input: {
   if (id === user.id && !p.active) throw new TransitionError("You can't turn off your own access", "active");
   if (id === user.id && p.role !== "OWNER") throw new TransitionError("You can't remove your own owner access", "role");
   const old = id ? await db.user.findFirst({ where: { id, businessId: user.businessId } }) : null;
+  if (p.phone && p.phone !== old?.phone && !toE164(p.phone)) throw new TransitionError("Enter a 10-digit phone number", "phone"); // one saved before this rule stays
   const start = place(input.start, old ? { address: old.startAddress, lat: old.startLat, lng: old.startLng } : undefined);
   const end = place(input.end, old ? { address: old.endAddress, lat: old.endLat, lng: old.endLng } : undefined);
   const data = {
@@ -66,12 +68,16 @@ export async function saveTeamMember(user: Owner, id: string | null, input: {
 
 const hm = /^\d{2}:\d{2}$/;
 
-/** Working hours, Sunday (0) to Saturday (6). A day that is off, or whose times are missing or the wrong way round, is dropped. */
+const DAY_NAME = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+/** Working hours, Sunday (0) to Saturday (6). A day that is off is dropped; times missing or the wrong way round are refused. */
 export async function saveWorkHours(user: Owner, userId: string, days: { on: boolean; start: string; end: string }[]) {
   const hours: Record<string, [string, string]> = {};
   for (let d = 0; d < 7; d++) {
     const x = days[d];
-    if (x?.on && hm.test(x.start) && hm.test(x.end) && x.start < x.end) hours[String(d)] = [x.start, x.end];
+    if (!x?.on) continue;
+    if (!hm.test(x.start) || !hm.test(x.end)) throw new TransitionError(`${DAY_NAME[d]} needs a start and an end`, `s${d}`);
+    if (x.start >= x.end) throw new TransitionError(`${DAY_NAME[d]} has to end after it starts`, `e${d}`);
+    hours[String(d)] = [x.start, x.end];
   }
   await db.user.updateMany({ where: { id: userId, businessId: user.businessId }, data: { workHours: hours as Prisma.InputJsonValue } });
   return hours;
@@ -81,7 +87,9 @@ export async function saveWorkHours(user: Owner, userId: string, days: { on: boo
 export async function updateTeamMember(user: Owner, id: string, part: Partial<Parameters<typeof saveTeamMember>[2]>) {
   const u = await db.user.findFirst({ where: { id, businessId: user.businessId } });
   if (!u) throw new TransitionError("That person is gone");
-  return saveTeamMember(user, id, { name: personName(u), email: u.email, phone: u.phone ?? "", color: u.color, cost: u.hourlyCostCents / 100, role: u.role, active: u.active, ...part });
+  const done = await saveTeamMember(user, id, { name: personName(u), email: u.email, phone: u.phone ?? "", color: u.color, cost: u.hourlyCostCents / 100, role: u.role, active: u.active, ...part });
+  if (part.name === undefined && !u.name) await db.user.update({ where: { id }, data: { name: null } }); // no name of their own yet: the email stands in
+  return done;
 }
 
 /** The Monday of a day's week. */

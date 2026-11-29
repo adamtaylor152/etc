@@ -3,7 +3,9 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { businessId, db } from "@/server/db";
 import { setPersonRings } from "@/server/ops/call-settings";
 import { saveAssistantFacts } from "@/server/ops/settings";
-import { updateTeamMember } from "@/server/ops/team";
+import { saveWorkHours, updateTeamMember } from "@/server/ops/team";
+import { loadAvailability } from "@/server/schedule-data";
+import { todayLocal, toDbDate } from "@/server/dates";
 import { getSettings } from "@/server/settings";
 
 const owner = { current: null as unknown as { id: string; businessId: string } };
@@ -43,6 +45,36 @@ describe("a person's page", () => {
     await updateTeamMember(owner.current, id, { phone: "" });
     await expect(setPersonRings(owner.current, id, true)).rejects.toThrow("phone number first");
   });
+  it("two people switched on at once both stay on", async () => {
+    await setup();
+    const more = await Promise.all([1, 2].map((n) => db.user.create({ data: { businessId: bid, email: `r${n}-${t}@example.test`, role: "CREW", phone: `403555018${n}` } })));
+    await Promise.all(more.map((u) => setPersonRings(owner.current, u.id, true)));
+    expect((await getSettings(db, bid)).callUserIds).toEqual(expect.arrayContaining(more.map((u) => u.id)));
+    for (const u of more) await setPersonRings(owner.current, u.id, false);
+    expect((await updateTeamMember(owner.current, more[0].id, { role: "CREW" })) && (await db.user.findUniqueOrThrow({ where: { id: more[0].id } })).name).toBeNull(); // no name made up for them
+    await db.user.deleteMany({ where: { id: { in: more.map((u) => u.id) } } });
+  });
+  it("hours the wrong way round are refused by day, and nothing changes", async () => {
+    await setup();
+    const day = (start: string, end: string) => Array.from({ length: 7 }, (_, d) => ({ on: d === 1, start, end }));
+    await saveWorkHours(owner.current, id, day("08:00", "16:00"));
+    await expect(saveWorkHours(owner.current, id, day("17:00", "09:00"))).rejects.toThrow("Monday has to end after it starts");
+    expect((await db.user.findUniqueOrThrow({ where: { id } })).workHours).toEqual({ "1": ["08:00", "16:00"] });
+  });
+  it("turning off someone with work booked asks first; their work then shows as nobody's", async () => {
+    await setup();
+    const { personAccess } = await import("@/app/(owner)/settings/team/actions");
+    const job = await db.job.findFirstOrThrow({ where: { businessId: bid } });
+    const v = await db.visit.create({ data: { businessId: bid, jobId: job.id, propertyId: job.propertyId, scheduledDate: toDbDate(todayLocal()), assignees: { create: { userId: id } } } });
+    const f = new FormData(); f.set("id", id); f.set("role", "CREW");
+    expect(await personAccess(f)).toMatchObject({ confirm: expect.stringContaining("1 visit still to do") });
+    expect((await db.user.findUniqueOrThrow({ where: { id } })).active).toBe(true);
+    f.set("confirmed", "1");
+    await expect(personAccess(f)).rejects.toThrow("tab=access");
+    expect((await loadAvailability(bid, todayLocal(), todayLocal())).busy.find((b) => b.id === v.id)?.userIds).toEqual([]);
+    await db.visit.delete({ where: { id: v.id } });
+    await updateTeamMember(owner.current, id, { active: true });
+  });
   it("signing someone out everywhere never signs out the owner doing it", async () => {
     await setup();
     const { signOutEverywhere } = await import("@/app/(owner)/settings/team/actions");
@@ -51,7 +83,7 @@ describe("a person's page", () => {
     const f = (v: string) => { const x = new FormData(); x.set("id", v); return x; };
     await expect(signOutEverywhere(f(id))).rejects.toThrow("tab=access");
     await expect(signOutEverywhere(f(owner.current.id))).rejects.toThrow("tab=access");
-    expect(await db.session.count({ where: { userId: id } })).toBe(0);
+    expect(await db.session.count({ where: { userId: id } }) + await db.appPushToken.count({ where: { userId: id } })).toBe(0);
     expect(await db.session.count({ where: { id: mine.id } })).toBe(1);
     await db.session.delete({ where: { id: mine.id } });
   });

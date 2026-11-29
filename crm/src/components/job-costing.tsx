@@ -26,7 +26,7 @@ export async function JobCosting({ businessId, jobId, people, back }: { business
         <div><dt className="font-medium text-ink-soft">{legend("bg-red-500", "Expenses")}</dt><dd className="mt-0.5 text-sm font-semibold tabular-nums">{cad(p.expenseCents)}</dd></div>
         <div><dt className="font-medium text-ink-soft">{legend("bg-emerald-600", "Profit")}</dt><dd className="mt-0.5 text-sm font-semibold tabular-nums">{cad(p.profitCents)}</dd></div>
       </dl>
-      {p.uncosted.length > 0 && <p className="-mt-2 mb-4 text-sm text-ink-soft">No hourly cost is set for {p.uncosted.join(" or ")}, so their time counts as $0. <Link href="/settings/team" className="font-semibold text-blue hover:text-blue-deep">Set it in Team</Link></p>}
+      {p.uncosted.length > 0 && <p className="-mt-2 mb-4 text-sm text-ink-soft">No hourly cost is set for {p.uncosted.map((u, i) => <span key={u.id}>{i > 0 && " or "}<Link href={`/settings/team/${u.id}?tab=profile`} className="font-semibold text-blue hover:text-blue-deep">{u.name}</Link></span>)}, so their time counts as $0.</p>}
       <div className="grid gap-x-8 gap-y-6 border-t border-line-soft pt-4 md:grid-cols-2">
         <div>
           <h3 className="mb-1 text-sm font-semibold">Time</h3>

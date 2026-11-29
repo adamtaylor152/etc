@@ -39,14 +39,16 @@ export default async function Timesheets({ searchParams }: PageProps<"/timesheet
     db.timeEntry.findMany({ where: { businessId: bid, ...(who ? { userId: who } : {}), startedAt: { gte: new Date(`${addDays(monday, -1)}T00:00:00Z`), lt: new Date(`${addDays(monday, 8)}T00:00:00Z`) } }, include: { user: true }, orderBy: { startedAt: "asc" } }),
     team(bid),
   ]);
-  const people = who ? everyone.filter((p) => p.id === who) : everyone, only = who ? `&person=${who}` : "";
+  // Someone who has left still has a last time sheet.
+  const one = who ? await db.user.findFirst({ where: { id: who, businessId: bid } }) : null;
+  const people = who ? (one ? [{ id: one.id, name: personName(one), color: one.color }] : []) : everyone, only = who ? `&person=${who}` : "";
   const tips = await tipsByPerson(bid, monday, days[6]);
   const inWeek = entries.filter((e) => days.includes(local(e.startedAt)));
   const jobIds = [...new Set(inWeek.map((e) => e.jobId).filter((x): x is string => !!x))];
   const jobs = new Map((jobIds.length ? await db.job.findMany({ where: { id: { in: jobIds } }, include: { client: true } }) : []).map((j) => [j.id, `#${j.number} ${j.client.firstName} ${j.client.lastName}`.trim()]));
   const now = new Date(); // request time, for running timers
   const mins = (e: (typeof inWeek)[number]) => e.minutes ?? Math.round((now.getTime() - e.startedAt.getTime()) / 60_000);
-  const back = `/timesheets?week=${monday}${only}`, csv = `/api/export/report/timesheets?from=${monday}&to=${days[6]}`;
+  const back = `/timesheets?week=${monday}${only}`, csv = `/api/export/report/timesheets?from=${monday}&to=${days[6]}${only}`;
   const small = "min-h-9 px-3 text-xs";
   const lbl = "mb-1 block text-xs font-medium text-ink-soft";
   const sum = (list: typeof inWeek) => list.reduce((n, e) => n + mins(e), 0);
@@ -95,7 +97,7 @@ export default async function Timesheets({ searchParams }: PageProps<"/timesheet
                 const cellB = "border-b border-line-soft";
                 return (
                   <tr key={p.id}>
-                    <th scope="row" className={`sticky left-0 z-10 whitespace-nowrap bg-white px-4 py-3 text-left font-semibold ${cellB}`}><span className="mr-2 inline-block size-2.5 rounded-full align-baseline" style={{ background: p.color }} aria-hidden />{p.name}</th>
+                    <th scope="row" className={`sticky left-0 z-10 whitespace-nowrap bg-white px-4 py-3 text-left font-semibold ${cellB}`}><span className="mr-2 inline-block size-2.5 rounded-full align-baseline" style={{ background: p.color }} aria-hidden /><Link href={`/settings/team/${p.id}`} className="hover:text-blue-deep">{p.name}</Link></th>
                     {days.map((d) => { const m = mine.filter((e) => local(e.startedAt) === d).reduce((n, e) => n + mins(e), 0); return <td key={d} className={`whitespace-nowrap px-1.5 py-3 text-right tabular-nums ${cellB} ${d === today ? "bg-tint" : ""}`}>{m ? hm(m) : <span className="text-ink-faint" aria-label="none">–</span>}</td>; })}
                     <td className={`whitespace-nowrap border-l border-line px-3 py-3 text-right font-semibold tabular-nums ${cellB}`}>{hm(ok + open)}</td>
                     <td className={`whitespace-nowrap px-3 py-3 text-right tabular-nums ${cellB} ${ok ? "font-medium text-emerald-700" : "text-ink-faint"}`}>{ok ? hm(ok) : "–"}</td>
@@ -105,7 +107,7 @@ export default async function Timesheets({ searchParams }: PageProps<"/timesheet
                       <span className="flex justify-end gap-1.5 whitespace-nowrap sm:flex-wrap">
                         {mine.some((e) => e.endedAt && !e.approvedAt) && <form action={timeApprove}>{hid}<Button variant="secondary" className={small}><Check className="size-4 text-emerald-700" strokeWidth={2} aria-hidden />Approve week</Button></form>}
                         {ok > 0 && <form action={timeUnapprove}>{hid}<Button variant="secondary" className={small}>Un-approve</Button></form>}
-                        {mine.length > 0 && <a href={`${csv}&person=${p.id}`} className={btn("secondary", "size-10 px-0! max-sm:size-11")} aria-label={`Download CSV for ${p.name}`} title="Download CSV"><Download className="size-4" strokeWidth={1.75} aria-hidden /></a>}
+                        {mine.length > 0 && <a href={who ? csv : `${csv}&person=${p.id}`} className={btn("secondary", "size-10 px-0! max-sm:size-11")} aria-label={`Download CSV for ${p.name}`} title="Download CSV"><Download className="size-4" strokeWidth={1.75} aria-hidden /></a>}
                       </span>
                     </td>
                   </tr>
