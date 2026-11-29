@@ -43,7 +43,7 @@ def rows():
 
 good = {"name": "Test Neighbour", "email": "test@example.com", "address": "800 Macleod Trl SE, Calgary",
         "services": ["Snow shovelling", "Window cleaning"], "plan": "Every snowfall", "icemelt": True,
-        "payment": "e-Transfer", "notes": "line one\nline two"}
+        "payment": "e-Transfer", "acceptTerms": True, "notes": "line one\nline two"}
 
 assert urllib.request.urlopen(BASE + "/healthz").status == 200
 assert b'"test-key"' in urllib.request.urlopen(BASE + "/config.js").read()
@@ -55,6 +55,8 @@ assert rows() == [("Test Neighbour", '["Snow shovelling", "Window cleaning"]', "
 
 assert post({**good, "email": "nope"})[0] == 400
 assert post({**good, "payment": "Bitcoin"})[0] == 400
+assert post({**good, "acceptTerms": "yes"})[0] == 400  # only a real tick
+assert post({k: v for k, v in good.items() if k != "acceptTerms"})[0] == 400
 assert post({**good, "services": ["Hacking"]})[0] == 400
 assert post({**good, "services": []})[0] == 400
 assert post({**good, "date": "2001-01-01"})[0] == 400
