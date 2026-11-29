@@ -11,7 +11,7 @@ export async function POST(req: Request) {
   const bid = await businessId(), { rings, xml } = await incoming(bid, form);
   if (!rings) { // nothing to ring: no Dial, so /after never runs to log it and follow up
     const call = await recordCall(form, voiceEnabled() ? "assistant" : "missed");
-    if (call?.status === "missed") await followUpMissed(bid, [call]);
+    if (call?.status === "missed") await followUpMissed(bid, [call]).catch((e) => console.error("missed call follow-up", e)); // the caller still hears the apology
   }
   return texml(xml);
 }

@@ -6,7 +6,7 @@ import { POST as event } from "@/app/api/telnyx/voice/event/route";
 import { POST as voice } from "@/app/api/telnyx/voice/route";
 import { db } from "@/server/db";
 import { TransitionError } from "@/server/status/visit";
-import { callOut, cancelTransfer, completeTransfer, finish, hangUp, holdCall, phoneState, softphoneToken, sweepSoftphones, timing, transferCall } from "@/server/ops/softphone";
+import { callOut, cancelTransfer, completeTransfer, eventUrl, finish, hangUp, holdCall, phoneState, softphoneToken, sweepSoftphones, timing, transferCall } from "@/server/ops/softphone";
 
 // Its own business, so the settings it changes don't reach other tests; the phone line answers as that one.
 const ref = vi.hoisted(() => ({ bid: "" }));
@@ -58,7 +58,10 @@ function req(path: string, form: Record<string, string>, ok = true) {
   const raw = new URLSearchParams(form).toString(), ts = String(Math.floor(Date.now() / 1000));
   return new Request(`https://app.example.com/api/telnyx/voice${path}`, { method: "POST", body: raw, headers: { "telnyx-timestamp": ts, "telnyx-signature-ed25519": ok ? sign(null, Buffer.from(`${ts}|${raw}`), privateKey).toString("base64") : "bm8=" } });
 }
-const ev = (call: string, k: string, form: Record<string, string>, phone = "") => event(req(`/event?call=${call}&k=${k}&phone=${phone}`, form)).then((r) => r.text());
+const ev = async (call: string, k: string, form: Record<string, string>, x = "") => {
+  if (k === "target" && !x) x = (await db.liveCall.findUnique({ where: { id: call } }))?.targetLabel ?? "gone"; // the link we'd have given Telnyx for the transfer under way
+  return (await event(req(new URL(eventUrl(call, k, x)).pathname.replace("/api/telnyx/voice", "") + new URL(eventUrl(call, k, x)).search, form))).text();
+};
 const join = (call: string, who: string, what = "join") => ev(call, "room", { StatusCallbackEvent: `participant-${what}`, ParticipantLabel: who, ConferenceSid: "CF1" });
 const start = (call: string) => ev(call, "room", { StatusCallbackEvent: "conference-start", ConferenceSid: "CF1" });
 const get = (id: string) => db.liveCall.findUniqueOrThrow({ where: { id } });
@@ -208,7 +211,7 @@ describe("browser phone", () => {
     await cancelTransfer(owner, c.id);
     expect(posts(/^\/Calls\//)[0]).toMatchObject({ path: `/Calls/${t}`, body: { Status: "completed" } });
     expect(await get(c.id)).toMatchObject({ targetTo: null, held: false });
-    await ev(c.id, "target", { CallSid: t, CallStatus: "completed" }); // the old one's last word changes nothing
+    await ev(c.id, "target", { CallSid: t, CallStatus: "completed" }, "party-old"); // the old one's last word changes nothing
     expect((await get(c.id)).state).toBe("ACTIVE");
   });
 
@@ -324,8 +327,10 @@ describe("browser phone", () => {
     await transferCall(owner, c.id, "5875550123");
     const now = await get(c.id);
     const read = vi.spyOn(db.liveCall, "findUnique").mockResolvedValue({ ...old, customerSid: c.sid } as never); // read before, written after
-    await ev(c.id, "target", { CallSid: old.targetSid!, CallStatus: "completed" });
+    await ev(c.id, "target", { CallSid: old.targetSid!, CallStatus: "completed" }, old.targetLabel!);
     read.mockRestore();
+    await db.liveCall.update({ where: { id: c.id }, data: { targetSid: "asking" } }); // even while the new one has no id yet
+    await ev(c.id, "target", { CallSid: old.targetSid!, CallStatus: "completed" }, old.targetLabel!);
     expect(await get(c.id)).toMatchObject({ targetLabel: now.targetLabel, targetTo: "+15875550123" });
   });
 
@@ -414,6 +419,44 @@ describe("browser phone", () => {
     expect(await db.callLog.findUnique({ where: { providerId: sid } })).toMatchObject({ status: "missed" });
     expect(await db.task.count({ where: { businessId: bid, title: { startsWith: "Call back" } } })).toBe(1);
     await db.business.update({ where: { id: bid }, data: { settings: {} } });
+  });
+
+  it("an event link that isn't the one we gave Telnyx is refused, even with Telnyx's signature", async () => {
+    const c = await answered(), d = await answered(), good = new URL(eventUrl(c.id, "end"));
+    for (const path of [`/event?call=${c.id}&k=end`, `/event?call=${d.id}&k=end&s=${good.searchParams.get("s")}`, `/event?call=${c.id}&k=cell&s=${good.searchParams.get("s")}`]) expect((await event(req(path, { CallSid: c.sid, CallStatus: "in-progress" }))).status).toBe(401);
+    expect((await get(c.id)).state).toBe("ACTIVE");
+    expect((await get(d.id)).state).toBe("ACTIVE");
+  });
+
+  it("a hang up Telnyx refuses says so and can be pressed again; one already gone is fine", async () => {
+    const c = await answered();
+    fail = `/Calls/${c.sid}`;
+    await expect(hangUp(owner, c.id)).rejects.toThrow("phone service");
+    expect((await get(c.id)).state).toBe("ACTIVE");
+    fail = "";
+    await hangUp(owner, c.id);
+    expect((await get(c.id)).state).toBe("ENDED");
+  });
+
+  it("the customer comes off hold before a handover is recorded", async () => {
+    const c = await held();
+    await transferCall(owner, c.id, "5875550123");
+    await completeTransfer(owner, c.id);
+    await join(c.id, "agent", "leave");
+    const row = await get(c.id);
+    fail = "Participants/customer";
+    await expect(ev(c.id, "target", { CallSid: row.targetSid!, CallStatus: "in-progress" })).rejects.toThrow();
+    expect(await get(c.id)).toMatchObject({ state: "ACTIVE", held: true, targetLabel: row.targetLabel });
+    fail = "";
+    await ev(c.id, "target", { CallSid: row.targetSid!, CallStatus: "in-progress" });
+    expect(await get(c.id)).toMatchObject({ state: "TRANSFERRED", held: false });
+  });
+
+  it("a login that can't be saved isn't left in Telnyx", async () => {
+    const bad = vi.spyOn(db.softphone, "upsert").mockRejectedValueOnce(new Error("db down"));
+    await expect(softphoneToken(owner, "dev-owner-77")).rejects.toThrow("phone service");
+    bad.mockRestore();
+    expect(sent.filter((x) => x.method === "DELETE" && x.path.startsWith("/telephony_credentials/"))).toHaveLength(1);
   });
 
   it("a callback for one call can't touch another", async () => {

@@ -9,7 +9,7 @@ describe("browser phone TeXML", () => {
     expect(xml).toContain('<Dial timeout="15"');
     expect(xml).toContain(">+15873305279</Number>");
     expect(xml).toContain(">sip:gencredA@sip.telnyx.com?X-Etc-Call=c1</Sip>");
-    expect(xml).toContain("k=leg&amp;phone=p2");
+    expect(xml).toMatch(/k=leg&amp;x=p2&amp;s=[\w-]{32}"/);
     expect(xml).toContain('fromDisplayName="Jane ONeil"'); // only what Telnyx allows
     expect(xml).toContain("/api/telnyx/voice/after?call=c1");
     expect(ringAll({ callId: "c1", cell: null, phones: [{ id: "p1", sipUsername: "g" }], seconds: 15 })).not.toContain("<Number");

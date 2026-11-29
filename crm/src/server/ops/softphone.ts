@@ -5,7 +5,7 @@
 //  - Holding or transferring moves both sides into a Telnyx conference, where the customer's side can be put on hold with
 //    our audio while the rest talk. `want*` columns say what was asked; advance() does whatever is still outstanding, when
 //    it's asked and again on each Telnyx event, so it doesn't matter which comes first.
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { LiveCall, Prisma, User } from "@/generated/prisma/client";
 import { dateOnly, dayWord, todayLocal, toDbDate } from "../dates";
 import { db } from "../db";
@@ -17,6 +17,7 @@ import { money } from "../money";
 import { pushNotice } from "../push";
 import { prettyPhone } from "@/components/phone";
 import { clientName } from "../queries";
+import { signingSecret } from "../secret";
 import { getSettings } from "../settings";
 import { smsFrom, toE164 } from "../sms";
 import { TransitionError } from "../status/visit";
@@ -61,11 +62,20 @@ async function step<T>(f: () => Promise<T>): Promise<T> {
   }
 }
 const updateCall = (sid: string, body: Form) => texmlApi(`/Calls/${encodeURIComponent(sid)}`, body);
-const endLeg = (sid: string | null) => sid ? updateCall(sid, { Status: "completed" }).catch((e) => console.error("end leg", e)) : undefined;
-/** Changing someone in the room. Every one of these is fine to repeat, so a slip is tried once more: Telnyx may not send its event again. */
+/** Something that's fine to repeat, tried up to three times: Telnyx slips now and then, and may not send its event again. */
+async function again<T>(f: () => Promise<T>, tries = 3): Promise<T> {
+  try { return await f(); } catch (e) {
+    if (tries <= 1 || notFound(e)) throw e;
+    await new Promise((r) => setTimeout(r, timing.retryMs));
+    return again(f, tries - 1);
+  }
+}
+/** Hang up one side; one that's already gone (or never got an id) is done. */
+const mustEnd = async (sid: string | null) => { if (sid && sid !== "asking" && sid !== "unknown") await again(() => updateCall(sid, { Status: "completed" })).catch((e) => { if (!notFound(e) && !/ 422:/.test(String(e))) throw e; }); };
+const endLeg = (sid: string | null) => mustEnd(sid).catch((e) => console.error("end leg", e));
+/** Changing someone in the room. */
 async function participant(c: LiveCall, label: string, body?: Form, method = "POST") {
-  const go = () => texmlApi(`/Conferences/${encodeURIComponent(c.roomSid!)}/Participants/${label}`, body, method);
-  return go().catch((e) => { if (notFound(e)) throw e; return go(); });
+  return again(() => texmlApi(`/Conferences/${encodeURIComponent(c.roomSid!)}/Participants/${label}`, body, method));
 }
 
 /** Someone who just answered takes a moment to be in the room. */
@@ -79,8 +89,13 @@ async function settled(f: () => Promise<unknown>, tries = 5): Promise<unknown> {
 
 const room = (c: Pick<LiveCall, "id">) => `call-${c.id}`;
 const sipOf = (p: { sipUsername: string }) => `sip:${p.sipUsername}@sip.telnyx.com`;
-/** Where Telnyx tells us what happened (signed, so the query can be trusted). */
-export const eventUrl = (callId: string, k: string, phone = "") => `${env.appUrl}/api/telnyx/voice/event?call=${callId}&k=${k}${phone ? `&phone=${phone}` : ""}`;
+/** Where Telnyx tells us what happened. Signed by us: Telnyx's own signature covers the body, not which call this is about. */
+const eventSig = (q: { call: string; k: string; x: string }) => createHmac("sha256", signingSecret()).update(`phone.${q.call}.${q.k}.${q.x}`).digest("base64url").slice(0, 32);
+export const eventUrl = (call: string, k: string, x = "") => `${env.appUrl}/api/telnyx/voice/event?${new URLSearchParams({ call, k, ...(x ? { x } : {}), s: eventSig({ call, k, x }) })}`;
+export function eventSigned(q: { call: string; k: string; x: string }, sig: string | null) {
+  const want = Buffer.from(eventSig(q)), got = Buffer.from(sig ?? "");
+  return want.length === got.length && timingSafeEqual(want, got);
+}
 const RINGBACK = () => `${env.appUrl}/ringback.mp3`;
 
 /** Our hold music (Settings › Phone), as a link Telnyx can fetch; null = Telnyx's own. The same all month, so Telnyx caches it. */
@@ -118,7 +133,10 @@ export async function softphoneToken(user: Pick<User, "id" | "businessId">, devi
     let p = await db.softphone.findUnique({ where: { userId_device: { userId: user.id, device } } }), fresh = false;
     if (!p) {
       const made = (await telnyx("/telephony_credentials", "POST", { connection_id: process.env.TELNYX_SOFTPHONE_CONNECTION_ID, name: `etc ${user.id}` })).data as { id: string; sip_username: string };
-      p = await db.softphone.upsert({ where: { userId_device: { userId: user.id, device } }, create: { businessId: user.businessId, userId: user.id, device, credentialId: made.id, sipUsername: made.sip_username }, update: {} });
+      try { p = await db.softphone.upsert({ where: { userId_device: { userId: user.id, device } }, create: { businessId: user.businessId, userId: user.id, device, credentialId: made.id, sipUsername: made.sip_username }, update: {} }); } catch (e) {
+        await again(() => telnyx(`/telephony_credentials/${made.id}`, "DELETE")).catch((x) => console.error(`unused Telnyx login ${made.id}`, x)); // not saved: don't leave it behind
+        throw e;
+      }
       if (p.credentialId !== made.id) await telnyx(`/telephony_credentials/${made.id}`, "DELETE").catch(() => {}); // two tabs at once: the other one's login is used
       else fresh = true;
     }
@@ -279,10 +297,11 @@ export async function advance(id: string) {
     const label = c.targetLabel!;
     await settled(() => participant(c, label, { EndConferenceOnExit: "true" }));
     if (c.agentIn) await letGo(c, c.agentLabel);
+    if (c.held) await participant(c, "customer", { Hold: "false" });
     const to = c.targetPhone ? await db.softphone.findUnique({ where: { id: c.targetPhone } }) : null;
     await db.liveCall.updateMany({
       where: { id, state: "ACTIVE", leaving: true, targetLabel: label },
-      data: { ...NO_TARGET, wantHold: false, ...(to ? { userId: to.userId, softphoneId: to.id, agentSid: c.targetSid, agentLabel: label, agentIn: true } : { state: "TRANSFERRED", userId: null, softphoneId: null, agentIn: false }) },
+      data: { ...NO_TARGET, wantHold: false, held: false, ...(to ? { userId: to.userId, softphoneId: to.id, agentSid: c.targetSid, agentLabel: label, agentIn: true } : { state: "TRANSFERRED", userId: null, softphoneId: null, agentIn: false }) },
     });
   }
   c = await read();
@@ -294,7 +313,7 @@ export async function advance(id: string) {
   if (c.started && c.customerIn && c.targetTo && !c.targetSid && (await db.liveCall.updateMany({ where: { id, targetSid: null, targetLabel: c.targetLabel }, data: { targetSid: "asking" } })).count) try {
     const r = await texmlApi(`/Conferences/${encodeURIComponent(c.roomSid!)}/Participants`, {
       To: c.targetPhone ? `${c.targetTo}?X-Etc-Call=${id}` : c.targetTo!, From: c.targetPhone && c.direction === "IN" ? c.number : smsFrom(), ApplicationSid: process.env.TELNYX_TEXML_APP_ID!, Label: c.targetLabel!, Beep: "false", Timeout: 25,
-      StartConferenceOnEnter: true, EndConferenceOnExit: false, EarlyMedia: true, StatusCallback: eventUrl(id, "target"), StatusCallbackEvent: "answered completed",
+      StartConferenceOnEnter: true, EndConferenceOnExit: false, EarlyMedia: true, StatusCallback: eventUrl(id, "target", c.targetLabel!), StatusCallbackEvent: "answered completed",
     });
     const sid = String(r.call_sid ?? "");
     // Called off while we were asking: that leg isn't wanted any more.
@@ -321,7 +340,7 @@ const DONE = ["completed", "busy", "no-answer", "failed", "canceled"];
 const side = (c: LiveCall, who: string, there: boolean) => (who === "customer" ? { customerIn: there } : who === c.agentLabel ? { agentIn: there } : who && who === c.targetLabel ? { targetIn: there } : {});
 
 /** A Telnyx event for a call (the routes check the signature). Returns TeXML when the leg asking needs some. */
-export async function phoneEvent(q: { call: string; k: string; phone: string }, form: URLSearchParams): Promise<string | null> {
+export async function phoneEvent(q: { call: string; k: string; x: string }, form: URLSearchParams): Promise<string | null> {
   const c = await db.liveCall.findUnique({ where: { id: q.call } });
   if (!c) return q.k === "end" ? doc("<Hangup/>") : null;
   const status = form.get("CallStatus") ?? "", sid = form.get("CallSid") ?? "", now = new Date();
@@ -329,7 +348,7 @@ export async function phoneEvent(q: { call: string; k: string; phone: string }, 
   if (q.k === "cell" && status === "in-progress") {
     await db.liveCall.updateMany({ where: { id: c.id, state: "RINGING" }, data: { state: "ACTIVE", elsewhere: true, answeredAt: now } });
   } else if (q.k === "leg" && status === "in-progress") {
-    const p = await db.softphone.findUnique({ where: { id: q.phone } });
+    const p = await db.softphone.findUnique({ where: { id: q.x } });
     await db.liveCall.updateMany({ where: { id: c.id, state: "RINGING" }, data: { state: "ACTIVE", answeredAt: now, agentSid: sid, userId: p?.userId, softphoneId: p?.id } });
   } else if (q.k === "room") {
     const event = form.get("StatusCallbackEvent") ?? "", who = form.get("ParticipantLabel") ?? "", roomSid = form.get("ConferenceSid");
@@ -350,8 +369,8 @@ export async function phoneEvent(q: { call: string; k: string; phone: string }, 
     if (DONE.includes(status)) await customerGone(c.id);
   } else if (q.k === "target") {
     // Their own "answered", not just the room's "joined": Telnyx stops sending room events once the browser that opened it has left.
-    if (status === "in-progress" && (await db.liveCall.updateMany({ where: { id: c.id, targetTo: { not: null }, targetSid: { in: ["asking", sid] } }, data: { targetSid: sid, targetIn: true } })).count) await advance(c.id);
-    if (DONE.includes(status)) await targetGone(c.id, sid);
+    if (status === "in-progress" && (await db.liveCall.updateMany({ where: { id: c.id, targetTo: { not: null }, targetLabel: q.x, targetSid: { in: ["asking", sid] } }, data: { targetSid: sid, targetIn: true } })).count) await advance(c.id);
+    if (DONE.includes(status)) await targetGone(c.id, q.x);
   } else if (q.k === "agent") { // a browser we rang
     if (status === "in-progress" && c.roomSid && (await db.liveCall.updateMany({ where: { id: c.id, agentSid: sid, agentIn: false, leaving: false }, data: { agentIn: true } })).count) {
       await agentJoined(c.id);
@@ -385,15 +404,14 @@ async function customerGone(id: string) {
   const c = await db.liveCall.findUnique({ where: { id } });
   if (!c || c.state === "ENDED") return;
   await finish(id);
-  await Promise.all([endLeg(c.agentSid), c.targetSid && c.targetSid !== "asking" ? endLeg(c.targetSid) : undefined]); // nobody left talking to an empty room
+  await Promise.all([endLeg(c.agentSid), endLeg(c.targetSid)]); // nobody left talking to an empty room
 }
 
 /** The transfer didn't take (no answer, or they hung up before it was handed over). */
-async function targetGone(id: string, sid: string) {
+async function targetGone(id: string, label: string) {
   const c = await db.liveCall.findUnique({ where: { id } });
-  if (!c || c.state !== "ACTIVE" || (c.targetSid && c.targetSid !== "asking" && c.targetSid !== sid)) return;
-  if (!c.targetLabel) return;
-  if (!(await db.liveCall.updateMany({ where: { id, state: "ACTIVE", targetLabel: c.targetLabel, targetTo: { not: null } }, data: NO_TARGET })).count) return; // this transfer, not one started since
+  if (!c || c.state !== "ACTIVE" || c.targetLabel !== label) return;
+  if (!(await db.liveCall.updateMany({ where: { id, state: "ACTIVE", targetLabel: label, targetTo: { not: null } }, data: NO_TARGET })).count) return; // this transfer, not one started since
   if (!c.leaving) return; // still with us, customer on hold: we decide what's next
   // We'd already left. The customer keeps hearing the music.
   await ringBack(id);
@@ -421,7 +439,8 @@ async function agentGone(id: string, sid: string) {
 async function giveUp(id: string) {
   const c = await db.liveCall.findUniqueOrThrow({ where: { id } });
   if (!c.customerSid) return finish(id);
-  await updateCall(c.customerSid, { Texml: noAnswerDoc() }).catch((e) => console.error("softphone give up", e));
+  // Never left on hold: if Telnyx won't move them after a few tries, the call is ended (and followed up below).
+  await again(() => updateCall(c.customerSid!, { Texml: noAnswerDoc() })).catch((e) => { console.error("softphone give up", e); return endLeg(c.customerSid); });
   await finish(id);
   // They got through once, so it's logged as answered; the call-back task still has to be made.
   if (!voiceEnabled()) await followUpMissed(c.businessId, [{ direction: "IN", status: "missed", from: c.number, startedAt: new Date(), clientId: c.clientId }]);
@@ -504,7 +523,7 @@ export async function cancelTransfer(user: Who, id: unknown) {
   const c = await mine(user, id);
   if (c.leaving) throw new TransitionError("It’s already been handed over.");
   await db.liveCall.update({ where: { id: c.id }, data: { ...NO_TARGET, wantHold: false } });
-  if (c.targetSid && c.targetSid !== "asking") await endLeg(c.targetSid);
+  await endLeg(c.targetSid);
   await step(() => advance(c.id));
 }
 
@@ -512,6 +531,6 @@ export async function cancelTransfer(user: Who, id: unknown) {
 export async function hangUp(user: Who, id: unknown) {
   const c = typeof id === "string" ? await going(id) : null;
   if (!c || c.businessId !== user.businessId || c.userId !== user.id) return;
-  await Promise.all([endLeg(c.customerSid), endLeg(c.agentSid), c.targetSid && c.targetSid !== "asking" ? endLeg(c.targetSid) : undefined]);
+  await step(() => Promise.all([mustEnd(c.customerSid), mustEnd(c.agentSid), mustEnd(c.targetSid)])); // a side that won't hang up is an error, and can be pressed again
   await finish(c.id);
 }

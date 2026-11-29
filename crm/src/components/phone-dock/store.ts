@@ -182,7 +182,7 @@ export async function callOut(to: string) {
   try {
     const { call } = await post<{ call: string }>("act", { action: "call", to, device: device() });
     expecting.add(call);
-    if (invite && callId(invite) === call) pickUp(); // it rang before the answer came back
+    if (invite && callId(invite) === call) { expecting.delete(call); pickUp(); } // it rang before the answer came back
   } catch (e) { set({ error: (e as Error).message }); }
   set({ busy: null });
   await poll();

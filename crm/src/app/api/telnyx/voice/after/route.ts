@@ -13,8 +13,9 @@ export async function POST(req: Request) {
   const live = sids.length ? await db.liveCall.findFirst({ where: { customerSid: { in: sids } } }) : null;
   // The browser was just moved to its room for a hold or transfer, which ends this Dial: the customer follows it in.
   if (live?.moving && !live.customerIn && live.state === "ACTIVE") {
+    const doc = roomDoc(live, "customer", await holdUrl(live.businessId)); // first: only a customer we really send counts as sent
     await db.liveCall.update({ where: { id: live.id }, data: { customerSent: true } });
-    return texml(roomDoc(live, "customer", await holdUrl(live.businessId)));
+    return texml(doc);
   }
   const dial = form.get("DialCallStatus") ?? "";
   const call = await recordCall(form, callStatus(dial, voiceEnabled()));
