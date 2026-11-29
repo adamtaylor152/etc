@@ -8,6 +8,8 @@ import Hub from "@/app/(public)/hub/[token]/page";
 import Invoice from "@/app/(public)/i/[token]/page";
 import PriceChange from "@/app/(public)/p/[token]/page";
 import Quote from "@/app/(public)/q/[token]/page";
+import Review from "@/app/(public)/r/[token]/page";
+import Upload from "@/app/(public)/u/[token]/page";
 import Visit from "@/app/(public)/v/[token]/page";
 
 const t = Math.random().toString(36).slice(2, 10);
@@ -27,6 +29,17 @@ describe("a link that no longer works", () => {
     for (const [Page, token] of [[Hub, old], [Hub, "nope"], [Invoice, "nope"], [Quote, "nope"], [Visit, "nope"], [PriceChange, "nope"], [Invoice, old]] as const) {
       const html = await show(Page, token);
       expect(html).toContain("This link has expired");
+      expect(html).toMatch(/<a [^>]*href="\/hub"[^>]*>Get a new link by email<\/a>/);
+    }
+  });
+  it("a review or photo link too, without promising the same link back: their page can't send one", async () => {
+    const old = await mintToken(db, bid, "CLIENT_HUB", { clientId }, new Date(Date.now() - 400 * 864e5));
+    for (const [Page, token, says] of [[Review, "nope", "We can’t send this review link again"], [Review, old, "We can’t send this review link again"], [Upload, "nope", "reply to our email or call us and we’ll send a fresh photo link"], [Upload, old, "fresh photo link"]] as const) {
+      const html = await show(Page, token);
+      expect(html).toContain("This link has expired");
+      expect(html).toContain(says);
+      expect(html).toContain("we’ll send a link to your page");
+      expect(html).not.toContain("quotes, invoices and visits"); // the usual promise is of a page that lists the thing they came for
       expect(html).toMatch(/<a [^>]*href="\/hub"[^>]*>Get a new link by email<\/a>/);
     }
   });

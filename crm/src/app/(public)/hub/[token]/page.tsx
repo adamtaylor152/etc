@@ -6,7 +6,7 @@ import { redoRefusal } from "@/server/ops/redo";
 import { CalendarDays, ChevronRight } from "lucide-react";
 import { ConfirmButton } from "@/components/confirm-button";
 import { CopyField } from "@/components/public/copy-field";
-import { cta, ExpiredLink, Help, PageTitle, tap, Tap, textLink, TickRow } from "@/components/public/kit";
+import { Cta, cta, ExpiredLink, PageTitle, tap, Tap, textLink, TickRow } from "@/components/public/kit";
 import { Badge, Card, inputCls, Notice } from "@/components/ui";
 import { CARS_KEY, carsOn, extrasOffered, isCars, MAX_CARS } from "@/server/billing/charges";
 import { carsAddOn } from "@/server/booking/validate";
@@ -14,7 +14,6 @@ import { invoiceView } from "@/server/billing/invoice";
 import { visitStatus } from "@/server/status/job";
 import { dateOnly, prettyDate, todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
-import { env } from "@/server/env";
 import { signedMediaPath } from "@/server/media";
 import { cad } from "@/server/money";
 import { childToken, peekToken } from "@/server/tokens";
@@ -81,7 +80,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
   const owing = invoices.filter((i) => i.status === "AWAITING_PAYMENT").reduce((a, i) => a + i.totalCents - i.amountPaidCents, 0);
   const hidden = <input type="hidden" name="t" value={token} />;
   const unpaid = invoices.map((inv, i) => ({ inv, href: `/i/${invoiceLinks[i]}` })).filter(({ inv }) => inv.status === "AWAITING_PAYMENT");
-  const payHere = owing > 0; // then paying is the page's main action, and "Book a service" steps back
+  const payHere = owing > 0; // then paying is the page's main action, and "Book a service" steps back (as it does for a renewal on offer)
   const waiting = quotes.some((q) => q.status === "AWAITING_RESPONSE");
 
   const quotesCard = quotes.length > 0 && (
@@ -176,14 +175,14 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
         </Card>
         {toRenew.length > 0 && (
           <Card title={`Renew your snow plan for ${renewTo!.name}?`}>
-            <div className="space-y-5">{toRenew.map((lastPlan) => (
+            <div className="space-y-5">{toRenew.map((lastPlan, i) => (
               <div key={lastPlan.id}>
                 {whichAddress && <p className="font-semibold">{lastPlan.property.formatted.split(",")[0]}</p>}
                 <p>{lastPlan.snowBillingMode === "SEASONAL"
                   ? `Same address, same ${cad(lastPlan.seasonalPriceCents ?? 0)} season price. We’ll send the invoice when the season starts.`
                   : parseTiers(lastPlan.depthTiers).length ? `Same address, same prices: from ${cad(lastPlan.pricePerPushCents ?? 3000)} per clearing (${describeTiers(parseTiers(lastPlan.depthTiers), lastPlan.pricePerPushCents ?? 3000, cad)}). Nothing to pay now.`
                   : "Same address, same price per clearing. Nothing to pay now."}</p>
-                <form action={hubRenewPlan} className="mt-3">{hidden}<input type="hidden" name="propertyId" value={lastPlan.propertyId} /><Tap className="w-full sm:w-auto">Renew my plan</Tap></form>
+                <form action={hubRenewPlan} className="mt-3">{hidden}<input type="hidden" name="propertyId" value={lastPlan.propertyId} /><Cta variant={i ? "secondary" : "primary"}>Renew my plan</Cta></form>
               </div>
             ))}</div>
           </Card>
@@ -232,7 +231,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
         })}
         <Card title="Need something done?">
           <p>Pick a service, the address and a time that works. Same prices as our booking page; pay after the job.</p>
-          <a href={`/hub/${token}/order`} className={cta(payHere ? "secondary" : "primary", "mt-3")}>Book a service</a>
+          <a href={`/hub/${token}/order`} className={cta(payHere || toRenew.length ? "secondary" : "primary", "mt-3")}>Book a service</a>
           <details className="mt-2">
             <summary className="py-2.5 font-semibold text-blue">Not on the list? Just tell us</summary>
             <form action={hubRequestWork} className="space-y-3">{hidden}
@@ -322,7 +321,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
           {creditLeft > 0 && <p className="mt-3 font-semibold text-emerald-800">You have {cad(creditLeft)} in credit for your next invoice.</p>}
         </Card>
       </div>
-      <Help phone={env.phone} email={env.helpEmail} />
+      {/* No "Questions?" line here: the footer right under the last card has the phone and email. */}
     </>
   );
 }

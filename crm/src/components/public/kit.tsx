@@ -73,11 +73,12 @@ export function LinkProblem({ title, children }: { title: ReactNode; children?: 
   );
 }
 
-/** A link that has run out or was cut off. Their own page lists their quotes, invoices and visits with fresh links, so every one of these offers the way back to it. */
-export function ExpiredLink() {
+/** A link that has run out or was cut off. Their own page lists their quotes, invoices and visits with fresh links, so every one of these offers the way back to it.
+ *  `children`: what to say where that page can't give the same link again (a review, a photo upload). */
+export function ExpiredLink({ children }: { children?: ReactNode }) {
   return (
     <LinkProblem title="This link has expired">
-      <p>It may be old, or cut off when it was copied. Enter your email and we’ll send a new link to your page, with your quotes, invoices and visits.</p>
+      <p>It may be old, or cut off when it was copied. {children ?? "Enter your email and we’ll send a new link to your page, with your quotes, invoices and visits."}</p>
       <Link href="/hub" className={cta("primary", "mt-4")}>Get a new link by email</Link>
     </LinkProblem>
   );
