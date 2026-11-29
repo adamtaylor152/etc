@@ -7,7 +7,7 @@ import { toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
 import { kickOutbox } from "@/server/email/outbox";
 import { recordPaymentKeepingExtra } from "@/server/ops/credits";
-import { billingEmailFor, billingRun, deletePayment, invoiceFixedJob, invoiceUnbilled, markSent, sendInvoice, setBadDebt, settleRefund, updateDraftInvoice, voidInvoice } from "@/server/ops/invoices";
+import { billingEmailFor, billingRun, deletePayment, invoiceFixedJob, invoiceUnbilled, linkInvoiceToJob, markSent, sendInvoice, setBadDebt, settleRefund, updateDraftInvoice, voidInvoice } from "@/server/ops/invoices";
 import { TransitionError } from "@/server/status/visit";
 import { mintToken } from "@/server/tokens";
 import { lineRows } from "@/server/line-rows";
@@ -38,6 +38,14 @@ export async function invoiceCreate(f: FormData) {
   });
   revalidatePath("/", "layout");
   redirect(`/invoices/${inv.id}`);
+}
+
+/** Match a hand-made invoice with no job to one of the client's jobs (id, jobId). */
+export async function invoiceLinkJob(f: FormData) {
+  const user = await requireOwner();
+  await guard(f, () => linkInvoiceToJob(user, str(f, "id"), str(f, "jobId")));
+  revalidatePath("/", "layout");
+  redirect(back(f));
 }
 
 export async function invoiceSend(f: FormData) {

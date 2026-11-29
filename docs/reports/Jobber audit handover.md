@@ -27,7 +27,7 @@ Design review 26 (after `aj/design25`; every page at 390 and 1440): home and sch
 
 The crew's checklist (`/stop`) and `/time` pages are dark now too (`aj/crew-night`): one `@scope (.crew-night)` block in `globals.css` re-colours the shared components inside the crew's frame, stopping at the route and at the signature box. Not reviewed.
 
-Left from review 26: report tables cut off on a phone with no cue; quote options read as a flat list on the owner's page; the price book is one long page. Client-visible, so waiting on the owner: tip tiles before how to pay on the client invoice; expired-link pages with no "get a new link"; 18px footer links on client pages; the referral link breaking inside ".html".
+Left from review 26, done on `aj/w26-tidy` (not reviewed): a cue on report tables that scroll sideways; quote options as separate groups with their own totals; the price book narrowed by category. Client-visible, so waiting on the owner: tip tiles before how to pay on the client invoice; expired-link pages with no "get a new link"; 18px footer links on client pages; the referral link breaking inside ".html".
 
 ## Not live yet, and matters most
 
@@ -51,10 +51,10 @@ Left from review 26: report tables cut off on a phone with no cue; quote options
 - Checklists and signatures don't work with no signal.
 - The phone app (its own repo, etc-mobile) drops refused updates without a word, and shows the driveway size as a sentence instead of buttons.
 - An assessment and its task are two items in the phone app's agenda. The requests list shows the old time for an assessment moved to "any time".
-- Adding a push by hand adds a visit to a plan that has one open. The team week scrolls sideways on a phone. A custom invoice with no job can't be matched to one.
+- Fixed on `aj/w26-tidy` (not reviewed): a push by hand leaves out plans with a visit still to do; a custom invoice with no job can be linked to one from its page; the team week's sideways scroll stays inside the grid, with a cue.
 - "On my way" sent from an offline phone can reach the client late.
 - A job waiting on a new driveway price still looks normal on the client's page, with no link to approve it (client-visible, ask first).
-- A late Done keeps the old price only when the client agreed to the new one; an owner's own edit of a plan's price isn't recorded that way. An owner's size check removes an extra-sidewalk line added by hand when its box isn't ticked.
+- A late Done keeps the old price when the client agreed to the new one, or (`aj/w26-tidy`) when the owner changed the plan's per-push price or extra sidewalk themselves; a change to deep-snow tiers alone isn't kept that way. An owner's size check removes an extra-sidewalk line added by hand when its box isn't ticked.
 - Changing the Interac secret: the owner said "Not now".
 
 ## Design work: branch `aj/design24`, merged with this file

@@ -59,6 +59,7 @@ describe("another push", () => {
   it("adds exactly the visits they were shown, once", async () => {
     const s = await setup();
     const { ev } = await startNewStorm(s.user, { forecastCm: 8 }, 8);
+    await db.visit.updateMany({ where: { snowEventId: ev.id }, data: { state: "COMPLETED" } }); // a plan with a visit still to do gets no second one (tidy26.test.ts)
     expect(await pushSize(await s.load(ev.id))).toBe(2);
     for (const agreed of [{ push: 2, visits: 3 }, { push: 3, visits: 2 }, { push: NaN, visits: NaN }]) await expect(addPush(s.user, ev.id, agreed)).rejects.toThrow("changed since you looked");
     expect(await s.visits()).toBe(2);

@@ -16,7 +16,7 @@ import { RecordPanel } from "@/components/record-panel";
 import { Badge, Button, ButtonLink, Card, Dl, Field, Input, Notice, btn, inputCls, type Tone } from "@/components/ui";
 import { refundableCents, refundRoute } from "@/server/billing/adjustments";
 import { REFUND_KEPT_LINE, TERMS_LABEL, invoiceView } from "@/server/billing/invoice";
-import { billingEmailFor, refundToSettle } from "@/server/ops/invoices";
+import { billingEmailFor, invoiceLinkable, refundToSettle } from "@/server/ops/invoices";
 import { invoiceSignable } from "@/server/ops/signatures";
 import { MAX_ATTEMPTS, autoPayPending, cardLabel } from "@/server/billing/autopay";
 import { declineWords } from "@/server/billing/decline-words";
@@ -25,7 +25,7 @@ import { business, businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
 import { clientName } from "@/server/queries";
 import { paymentRefund } from "../../billing-extras-actions";
-import { invoiceBadDebt, invoiceMarkSent, invoiceSend, invoiceSettleRefund, invoiceVoid, paymentDelete, paymentRecord, viewAsClient } from "../../billing-actions";
+import { invoiceBadDebt, invoiceLinkJob, invoiceMarkSent, invoiceSend, invoiceSettleRefund, invoiceVoid, paymentDelete, paymentRecord, viewAsClient } from "../../billing-actions";
 
 const METHOD: Record<string, string> = { CASH: "Cash", ETRANSFER: "e-Transfer", CARD: "Card", CHEQUE: "Cheque", OTHER: "Other" };
 /** Why a try failed, in words (the stored code stays as it is). A paid try keeps its own note: the invoice was voided mid-charge. */
@@ -78,6 +78,8 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
   const fields = { id: inv.id, back: here };
   const canPay = open && balance > 0;
   const due = dateOnly(inv.dueOn);
+  // Made by hand with no job: it can be matched to one of the client's jobs afterwards.
+  const jobs = invoiceLinkable(inv) ? await db.job.findMany({ where: { clientId: inv.clientId, businessId: bid }, orderBy: { number: "desc" }, select: { id: true, number: true, title: true }, take: 50 }) : [];
   const dated = inv.lineItems.some((l) => l.serviceDate); // no empty Date column on invoices without service dates
 
   // Everything that isn't the next step lives under More.
@@ -305,6 +307,17 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
               ["Reminders", inv.remindersSent ? `${inv.remindersSent} sent` : null],
               ["Void reason", inv.voidReason],
             ]} />
+            {jobs.length > 0 && (
+              <details className="mt-3 border-t border-line-soft pt-3 text-sm">
+                <summary className="inline-flex min-h-8 cursor-pointer items-center font-semibold text-blue hover:text-blue-deep max-sm:min-h-11">Link to a job</summary>
+                <form action={invoiceLinkJob} className="mt-2 grid items-end gap-3 sm:grid-cols-[1fr_auto]">
+                  {hidden}
+                  <Field label="Job"><select name="jobId" required className={inputCls}>{jobs.map((j) => <option key={j.id} value={j.id}>#{j.number} {j.title}</option>)}</select></Field>
+                  <Button variant="secondary">Link invoice</Button>
+                </form>
+                <p className="mt-2 max-w-[70ch] text-xs text-ink-soft">The invoice then shows on that job and counts as its billing. Nothing on the invoice changes, and it can’t be moved to another job afterwards.</p>
+              </details>
+            )}
           </Card>
         </div>
         <div className="space-y-5"><SignatureCard where={{ invoiceId: inv.id }} signHref={invoiceSignable(inv.status) ? `/sign/invoice/${inv.id}` : undefined} /><RecordPanel businessId={bid} target={{ invoiceId: inv.id }} clientId={inv.clientId} path={here} /></div>

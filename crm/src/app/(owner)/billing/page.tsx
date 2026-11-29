@@ -37,8 +37,9 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
   const draftCents = drafts.reduce((a, d) => a + d.totalCents, 0);
   const waiting = byClient.size > 0 || fixedDone.length > 0;
   const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-CA")} ${n === 1 ? one : many}`;
-  // The run goes in order: while work is still unbilled, making drafts is the next step; after that, sending is.
-  const step1 = waiting ? "now" : "done", step2 = drafts.length ? (waiting ? "later" : "now") : "later";
+  // The run goes in order, one current step at a time: while work is still unbilled, making drafts; after that, reviewing
+  // them. Sending is what comes next, never current alongside the review (its button is still the page's main one).
+  const step1 = waiting ? "now" : "done", step2 = drafts.length ? (waiting ? "later" : "now") : "later", step3 = "later" as const;
   // Long lists show the first rows; the rest sit in a closed <details>, still in the page, so "Create drafts for
   // everyone" and "Send ticked invoices" keep acting on every row, not only the visible ones.
   const CAP = 15;
@@ -114,7 +115,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
       <Steps steps={[
         { title: "Unbilled work", state: step1, href: "#unbilled", detail: waiting ? <>{byClient.size > 0 && <>{plural(byClient.size, "client")} · {cad(unbilled)}</>}{byClient.size > 0 && fixedDone.length > 0 && " · "}{fixedDone.length > 0 && plural(fixedDone.length, "fixed-price job")}</> : "Nothing waiting" },
         { title: "Review drafts", state: step2, href: "#drafts", detail: drafts.length ? <>{plural(drafts.length, "draft")} · {cad(draftCents)}</> : "No drafts yet" },
-        { title: "Send", state: step2, href: "#send", detail: drafts.length ? "Emails every ticked draft" : "Nothing to send yet" },
+        { title: "Send", state: step3, href: "#send", detail: drafts.length ? "Emails every ticked draft" : "Nothing to send yet" },
       ]} />
 
       {trouble.length > 0 && (
@@ -164,7 +165,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
               <ul className="divide-y divide-line-soft">{drafts.slice(0, CAP).map(draftRow)}</ul>
               {drafts.length > CAP && rest(drafts.length, "drafts", <ul className="divide-y divide-line-soft">{drafts.slice(CAP).map(draftRow)}</ul>)}
               <div id="send" className="sticky bottom-16 -mx-4 -mb-4 mt-1 flex flex-wrap items-center justify-between gap-3 rounded-b-xl border-t border-line bg-white px-4 py-3 sm:bottom-0 sm:-mx-5 sm:-mb-5 sm:px-5">
-                <span className="flex items-center gap-2 text-sm"><StepDot n={3} state={step2} /><span><span className="font-display text-[0.95rem] font-semibold">Send</span><span className="block text-xs text-ink-soft">Each ticked draft is emailed to its client.</span></span></span>
+                <span className="flex items-center gap-2 text-sm"><StepDot n={3} state={step3} /><span><span className="font-display text-[0.95rem] font-semibold">Send</span><span className="block text-xs text-ink-soft">Each ticked draft is emailed to its client.</span></span></span>
                 <Button variant={waiting ? "secondary" : "primary"}>Send ticked invoices</Button>
               </div>
             </form>

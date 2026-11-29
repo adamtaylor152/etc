@@ -56,7 +56,7 @@ it("a new storm depth doesn't hand that day's round to anyone else, and a push b
   expect(await s.second(deep.id)).toEqual([]);
   expect(await s.second(a.id)).toHaveLength(1);
   const size = await pushSize(await s.storm());
-  expect(size).toBe(2); // not the one-visit plan
+  expect(size).toBe(1); // not the one-visit plan, nor the one whose visit for that day is still to do
   await addPush(s.user, s.ev.id, { push: 3, visits: size });
   expect((await s.second(deep.id)).map((v) => v.pushNumber)).toEqual([3]);
   expect(await s.second(one.id)).toEqual([]);

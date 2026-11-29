@@ -103,9 +103,9 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
         <Card className="report-card overflow-hidden p-0!">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line px-4 py-3 print:hidden">
             <h2 className="font-display text-[0.95rem] font-semibold">{scope}</h2>
-            <span className="text-xs tabular-nums text-ink-soft">{t.rows.length.toLocaleString("en-CA")} row{t.rows.length === 1 ? "" : "s"}</span>
+            <span className="text-xs tabular-nums text-ink-soft">{t.rows.length.toLocaleString("en-CA")} row{t.rows.length === 1 ? "" : "s"}{t.columns.length > 3 && <span className="sm:hidden"> · {t.columns.length} columns, scroll sideways</span>}</span>
           </div>
-          <div className="report-scroll relative max-h-[70vh] overflow-auto">
+          <div className="report-scroll scroll-cue relative max-h-[70vh] overflow-auto">
             <table className={`report-table w-full border-separate border-spacing-0 ${t.columns.length >= 12 ? "text-xs [&_td]:px-1.5! [&_th]:px-1.5! [&_td]:min-w-0! [&_td]:whitespace-normal!" : "text-sm"}`}>
               <thead>
                 <tr>{t.columns.map(([l, k], j) => <th key={l} scope="col" className={`sticky top-0 z-10 ${t.columns.length >= 10 ? "align-bottom whitespace-normal!" : "whitespace-nowrap"} border-b border-line bg-white px-3 py-2.5 shadow-[0_1px_0_var(--color-line)] text-xs font-medium text-ink-soft first:pl-4 last:pr-4 ${cell(k)} ${j === 0 ? "left-0 z-20" : ""}`} aria-sort={by === j ? (desc ? "descending" : "ascending") : undefined}>

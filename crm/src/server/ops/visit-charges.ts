@@ -27,13 +27,14 @@ export const asJson = (p: PricedAs) => p as unknown as Prisma.InputJsonValue;
 const driveway = (p: PricedAs) => (p.pricePerPushCents ?? 0) + p.lineItems.filter((l) => l.name.startsWith(WALK_PREFIX) || l.name.startsWith("Snow shovelling")).reduce((n, l) => n + l.unitPriceCents, 0);
 
 /**
- * What a visit done now is priced with. A bigger driveway price agreed after `at` (a phone out of signal sends its Done
+ * What a visit done now is priced with. A bigger driveway price agreed or set after `at` (a phone out of signal sends its Done
  * later) isn't for it; nor, for one done before and reopened to correct it, is a price agreed since.
  */
 export async function priceForDone(tx: Tx, v: { pricedAs: unknown; job: Priced & { id: string } }, at: Date): Promise<PricedAs> {
   const now = await pricedNow(tx, v.job);
-  const agreed = await tx.activityEvent.findFirst({ where: { entityType: "Job", entityId: v.job.id, type: "job.price_accepted", at: { gt: at } }, orderBy: { at: "asc" }, select: { data: true } });
-  const was = ((agreed?.data as { was?: PricedAs } | null)?.was ?? v.pricedAs) as PricedAs | null;
+  // The first change since: the client's yes to a new price, or the owner's own edit of the plan (updatePlan keeps `was` too).
+  const since = await tx.activityEvent.findMany({ where: { entityType: "Job", entityId: v.job.id, type: { in: ["job.price_accepted", "plan.updated"] }, at: { gt: at } }, orderBy: { at: "asc" }, select: { data: true } });
+  const was = (since.map((e) => (e.data as { was?: PricedAs } | null)?.was).find(Boolean) ?? v.pricedAs) as PricedAs | null;
   if (!was || driveway(was) >= driveway(now)) return now;
   // The driveway's price and its sidewalk as they were; the rest (cars, ice melt, the owner's own lines) as it is now.
   const own = (l: { name: string }) => l.name.startsWith(WALK_PREFIX) || l.name.startsWith("Snow shovelling");

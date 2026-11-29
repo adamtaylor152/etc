@@ -102,6 +102,19 @@ table, .tabular-nums, [data-money], time { font-variant-numeric: tabular-nums; }
 :where(button, [role="button"]):disabled { cursor: not-allowed; }
 :where(button, summary, label[for], select) { cursor: pointer; }
 
+/*
+  A box that scrolls sideways says so: a soft shadow on the edge that has more beyond it, and none once you reach the
+  end. CSS only: the shadows stay with the box, and a white cover that travels with the content hides each at its end.
+  For boxes on white (a card); what is inside must not paint its own background over the edge.
+*/
+.scroll-cue {
+  background:
+    linear-gradient(to right, #fff 40%, rgb(255 255 255 / 0)) left / 2.5rem 100% no-repeat local,
+    linear-gradient(to left, #fff 40%, rgb(255 255 255 / 0)) right / 2.5rem 100% no-repeat local,
+    linear-gradient(to right, rgb(20 33 61 / .22), rgb(20 33 61 / 0)) left / 1.25rem 100% no-repeat scroll,
+    linear-gradient(to left, rgb(20 33 61 / .22), rgb(20 33 61 / 0)) right / 1.25rem 100% no-repeat scroll;
+}
+
 /* Native controls pick up the accent. */
 :where(input[type="checkbox"], input[type="radio"], progress) { accent-color: var(--color-blue); }
 :where(input, select, textarea)::placeholder { color: var(--color-ink-faint); }

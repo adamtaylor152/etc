@@ -28,6 +28,14 @@ async function plansHit(tx: Tx | typeof db, ev: Storm, cm: number, push: number)
 }
 const depthOf = (ev: SnowEvent) => ev.measuredCm ?? ev.forecastCm ?? 0;
 
+/** The plans a push added by hand goes to: the ones this depth triggers, less any that still has a visit of this storm to do
+ *  (that visit covers it, as it does when the depth changes or a day is added). `triggered`: before leaving those out. */
+async function plansForPush(tx: Tx | typeof db, ev: Storm) {
+  const hit = await plansHit(tx, ev, depthOf(ev), ev.pushCount + 1);
+  const toDo = new Set((await tx.visit.findMany({ where: { snowEventId: ev.id, isReturn: false, isRedo: false, state: { in: OPEN_VISIT } }, select: { jobId: true } })).map((v) => v.jobId));
+  return { triggered: hit.length, ids: new Set(hit.filter((p) => !toDo.has(p.id)).map((p) => p.id)) };
+}
+
 /** Create visits for push `push` of this storm. Returns how many new visits were created. */
 async function generate(tx: Tx, ev: Storm, cm: number, push: number, day: string, actorId: string, only: (p: { id: string; oneVisitPerStorm: boolean }) => boolean = () => true) {
   const hit = (await plansHit(tx, ev, cm, push)).filter(only);
@@ -151,20 +159,20 @@ export async function setStormDepth(user: Actor, id: string, cm: number) {
 }
 
 /** How many visits another push would add, for the confirm. */
-export const pushSize = async (ev: Storm) => (await plansHit(db, ev, depthOf(ev), ev.pushCount + 1)).length;
+export const pushSize = async (ev: Storm) => (await plansForPush(db, ev)).ids.size;
 
-/** Snow kept falling: another round for every plan this depth triggers. `push` and `visits` are what they were shown and agreed to. */
+/** Snow kept falling: another round for every plan this depth triggers that has no visit still to do. `push` and `visits` are what they were shown and agreed to. */
 export async function addPush(user: Actor, id: string, agreed: { push: number; visits: number }) {
   return db.$transaction(async (tx) => {
     const ev = await load(tx, user, id);
     if (ev.status !== "ACTIVE") throw new TransitionError("Start the storm first");
-    const push = ev.pushCount + 1, visits = (await plansHit(tx, ev, depthOf(ev), push)).length;
+    const push = ev.pushCount + 1, { triggered, ids } = await plansForPush(tx, ev), visits = ids.size;
     const changed = () => new TransitionError("The storm changed since you looked. Check the number of visits and add the push again");
     if (agreed.push !== push || agreed.visits !== visits) throw changed();
-    if (!visits) throw new TransitionError("No plan's trigger is met at this depth, so a push would add no visits");
+    if (!visits) throw new TransitionError(triggered ? "Every plan this depth triggers still has a visit to do, so a push would add no visits" : "No plan's trigger is met at this depth, so a push would add no visits");
     const { count } = await tx.snowEvent.updateMany({ where: { id, status: "ACTIVE", pushCount: ev.pushCount }, data: { pushCount: push } }); // a second tap finds it already added
     if (!count) throw changed();
-    const created = await generate(tx, ev, depthOf(ev), push, todayLocal(), user.id);
+    const created = await generate(tx, ev, depthOf(ev), push, todayLocal(), user.id, (p) => ids.has(p.id));
     if (created !== visits) throw changed(); // a plan was paused, added or re-triggered at this very moment: undone, and asked again
     await logActivity(tx, { businessId: user.businessId, type: "storm.push", entityType: "SnowEvent", entityId: id, actorType: "USER", actorUserId: user.id, snowEventId: id, data: { push, created } });
     return created;
