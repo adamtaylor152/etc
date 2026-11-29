@@ -25,7 +25,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/public/uploads/
   const form = await cappedFormData(req, ONE_FILE_BODY);
   if (!form) return json(413, { error: "That upload is too big. Send one photo at a time." });
   const files = form.getAll("file").filter((f): f is File => f instanceof File);
-  const already = await db.attachment.count({ where: { requestId: request.id, uploadedByType: "CLIENT", deletedAt: null } });
+  const already = await db.attachment.count({ where: { requestId: request.id, kind: "REQUEST_PHOTO", uploadedByType: "CLIENT", deletedAt: null } });
   if (!files.length || files.length > PER_BATCH) return json(400, { error: `Send 1 to ${PER_BATCH} photos at a time` });
   if (already + files.length > PER_TOKEN) return json(400, { error: `That's plenty, thanks! (${PER_TOKEN} photos max)` });
   const caption = String(form.get("caption") ?? "").slice(0, 120);

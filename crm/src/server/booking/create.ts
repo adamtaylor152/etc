@@ -181,7 +181,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
     await logActivity(tx, {
       businessId, type: meta.source === "IMPORT" ? "booking.imported" : "booking.received", entityType: "Request", entityId: request.id,
       clientId: client.id, jobId: jobId ?? undefined, data: { estimate: b.estimate, services: b.services },
-      ...(meta.clientId ? { actorType: "CLIENT" as const, actorClientId: client.id } : {}),
+      ...(meta.source === "IMPORT" ? {} : { actorType: "CLIENT" as const, actorClientId: client.id }),
     });
 
     // 5. Emails (not for imports).

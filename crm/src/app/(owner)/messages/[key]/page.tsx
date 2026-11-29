@@ -34,7 +34,7 @@ export default async function Thread({ params, searchParams }: PageProps<"/messa
   const phone = client ? toE164(client.phone) : number;
   const where = client ? { businessId: bid, clientId: client.id } : { businessId: bid, clientId: null, OR: [{ from: number! }, { to: number! }] };
   const [texts, jobs, quotes] = await Promise.all([
-    db.textMessage.findMany({ where, orderBy: { createdAt: "desc" }, take: 400, include: { media: { where: { deletedAt: null }, include: { job: true, quote: true }, orderBy: { createdAt: "asc" } } } }).then((t) => t.reverse()),
+    db.textMessage.findMany({ where, orderBy: { createdAt: "desc" }, take: 400, include: { request: { select: { id: true, number: true } }, quote: { select: { id: true, number: true } }, media: { where: { deletedAt: null }, include: { job: true, quote: true }, orderBy: { createdAt: "asc" } } } }).then((t) => t.reverse()),
     client ? db.job.findMany({ where: { businessId: bid, clientId: client.id }, orderBy: [{ closedAt: { sort: "asc", nulls: "first" } }, { number: "desc" }], take: 25 }) : [],
     client ? db.quote.findMany({ where: { businessId: bid, clientId: client.id }, orderBy: { number: "desc" }, take: 25 }) : [],
   ]);
@@ -91,7 +91,7 @@ export default async function Thread({ params, searchParams }: PageProps<"/messa
           {texts.map((t, i) => {
             const d = day(t.createdAt);
             const sep = i === 0 || day(texts[i - 1].createdAt) !== d ? d : null;
-            const out = t.direction === "OUT";
+            const out = t.direction === "OUT", about = aboutOf(t);
             const pending = Array.isArray(t.mediaPending) ? t.mediaPending.length : 0;
             const photos = t.media.filter((m) => m.mediaType === "IMAGE");
             const files = t.media.filter((m) => m.mediaType !== "IMAGE");
@@ -99,6 +99,9 @@ export default async function Thread({ params, searchParams }: PageProps<"/messa
             return (
               <li key={t.id}>
                 {sep && <p className="my-4 flex items-center gap-3 text-xs font-medium text-ink-soft before:h-px before:flex-1 before:bg-line-soft after:h-px after:flex-1 after:bg-line-soft">{sep}</p>}
+                {about && about.href !== (i > 0 ? aboutOf(texts[i - 1])?.href : undefined) && (
+                  <p className="my-2 text-center text-xs text-ink-soft">About <Link href={about.href} className="inline-flex items-center font-semibold text-blue hover:text-blue-deep max-sm:min-h-11">{about.label}</Link></p>
+                )}
                 <div className={`flex flex-col ${out ? "items-end" : "items-start"}`}>
                   <span className="sr-only">{out ? "You:" : `${name}:`}</span>
                   {photos.length > 0 && (
@@ -139,6 +142,10 @@ export default async function Thread({ params, searchParams }: PageProps<"/messa
     </section>
   );
 }
+
+/** The request or quote a text belongs to. A quote made from a request still reads as the quote. */
+const aboutOf = (t: { request: { id: string; number: number } | null; quote: { id: string; number: number } | null }) =>
+  t.quote ? { href: `/quotes/${t.quote.id}`, label: `quote #${t.quote.number}` } : t.request ? { href: `/requests/${t.request.id}`, label: `request #${t.request.number}` } : null;
 
 type Linked = Attachment & { job: { number: number; title: string } | null; quote: { number: number } | null };
 

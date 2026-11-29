@@ -22,7 +22,7 @@ export default async function UploadPage({ params }: PageProps<"/u/[token]">) {
     return <LinkProblem title="This link has expired">Reply to our email or call us and we’ll send a fresh one.</LinkProblem>;
   }
   const request = await db.request.findUniqueOrThrow({ where: { id: t.token.requestId }, include: { client: true } });
-  const photos = await db.attachment.findMany({ where: { requestId: request.id, uploadedByType: "CLIENT", deletedAt: null }, orderBy: { createdAt: "asc" } });
+  const photos = await db.attachment.findMany({ where: { requestId: request.id, kind: "REQUEST_PHOTO", uploadedByType: "CLIENT", deletedAt: null }, orderBy: { createdAt: "asc" } });
   const endpoint = `/api/public/uploads/${token}`;
   const what = request.services.filter((s) => s !== "Snow shovelling").join(", ");
   return (

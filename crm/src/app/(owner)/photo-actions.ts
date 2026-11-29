@@ -6,6 +6,7 @@ import { forgetVideos } from "@/server/before-after";
 import { db } from "@/server/db";
 import { enqueue, kickOutbox } from "@/server/email/outbox";
 import { env } from "@/server/env";
+import { logActivity } from "@/server/records";
 import { safePath } from "@/server/safe-path";
 
 const back = (f: FormData) => { const p = String(f.get("back") ?? "/"); return safePath(p, "/"); };
@@ -26,7 +27,12 @@ export async function photoShare(f: FormData) {
 /** Soft delete: the file stays on disk until a cleanup job; the record disappears from every page and email. */
 export async function photoDelete(f: FormData) {
   const user = await requireOwner();
-  await db.attachment.updateMany({ where: { id: String(f.get("id")), businessId: user.businessId }, data: { deletedAt: new Date() } });
+  const a = await db.attachment.findFirst({ where: { id: String(f.get("id")), businessId: user.businessId, deletedAt: null } });
+  if (a) await db.$transaction(async (tx) => {
+    await tx.attachment.update({ where: { id: a.id }, data: { deletedAt: new Date() } });
+    const on = a.quoteId ? ["Quote", a.quoteId] as const : a.requestId ? ["Request", a.requestId] as const : a.jobId ? ["Job", a.jobId] as const : null;
+    if (on) await logActivity(tx, { businessId: user.businessId, type: "photo.removed", entityType: on[0], entityId: on[1], actorType: "USER", actorUserId: user.id, clientId: a.clientId ?? undefined, jobId: a.jobId ?? undefined });
+  });
   await forgetVideo(user.businessId, String(f.get("id")));
   revalidatePath(back(f));
 }

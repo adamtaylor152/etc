@@ -4,6 +4,7 @@ import { BOUNCED, markBounced, permanentRejection } from "./bounce";
 import { render, toPlainText } from "@react-email/render";
 import nodemailer, { type Transporter } from "nodemailer";
 import type { EmailMessage, Prisma } from "@/generated/prisma/client";
+import type { RecordLink } from "../conversations";
 import { db, type Db } from "../db";
 import { env } from "../env";
 import { nextTextWindow, unsubscribeUrl } from "../ops/campaigns";
@@ -194,11 +195,14 @@ async function sendText(m: EmailMessage) {
       await db.emailMessage.update({ where: { id: m.id }, data: { status: "QUEUED", attempts: { decrement: 1 }, nextAttemptAt: when } }); // waiting is not a failed try
       return;
     }
+    // What it's about, so it shows on that request or quote (read before sending: a failure after would send it twice).
+    const about: RecordLink = !m.entityId ? {} : m.entityType === "Request" ? { requestId: m.entityId }
+      : m.entityType === "Quote" ? { quoteId: m.entityId, requestId: (await db.quote.findUnique({ where: { id: m.entityId }, select: { requestId: true } }))?.requestId } : {};
     const body = clip(await renderSms(m.template as SmsTemplateName, m.props, { businessId: m.businessId }));
     const sid = await sendSms(m.to, body);
     await db.emailMessage.update({ where: { id: m.id }, data: { status: "SENT", sentAt: new Date(), providerMessageId: sid, lastError: null } });
     // Texts to the team (assignment alerts) stay out of the client inbox.
-    if (m.entityType !== "User") await db.textMessage.create({ data: { businessId: m.businessId, clientId: m.clientId, direction: "OUT", from: smsFrom(), to: m.to, body, status: "sent", providerId: sid || null } });
+    if (m.entityType !== "User") await db.textMessage.create({ data: { ...about, businessId: m.businessId, clientId: m.clientId, direction: "OUT", from: smsFrom(), to: m.to, body, status: "sent", providerId: sid || null } });
   } catch (e) {
     const failed = m.attempts >= MAX_ATTEMPTS;
     await db.emailMessage.update({

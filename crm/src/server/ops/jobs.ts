@@ -5,6 +5,7 @@ import { defaultChecklistFor } from "./checklists";
 import { Prisma, type SnowBillingMode } from "@/generated/prisma/client";
 import { maxInstalments, planBillingLocked, seasonalTermsError } from "../billing/instalments";
 import { recurringBillingError, type RecurringBilling } from "../billing/periods";
+import { change, lineChanges, type Change } from "../changes";
 import { addDays, dateOnly, fromLocalInput, todayLocal, toDbDate } from "../dates";
 import { lastRecurrenceDate, outsidePause, recurrenceDates, toRRule, type Repeat } from "../recurrence";
 import { db, type Tx } from "../db";
@@ -14,7 +15,7 @@ import { currentCharge, setWalkLine, snowPrices } from "./drive-size";
 import { jobEditLocks } from "../status/job";
 import { TransitionError } from "../status/visit";
 import { getSettings } from "../settings";
-import { lineTotal } from "../money";
+import { cad, lineTotal } from "../money";
 import { parseTiers, type DepthTier } from "../snow/tiers";
 
 type Actor = { id: string; businessId: string };
@@ -98,6 +99,8 @@ export async function createSnowPlan(user: Actor, input: { clientId: string; pro
   });
 }
 
+const PLAN_BILLING: Record<SnowBillingMode, string> = { PER_PUSH: "per push", PER_EVENT: "per storm", SEASONAL: "season price" };
+
 /** Change a plan. The owner (a user) may change anything; a client (from their hub) only the add-ons of their own open plan
  *  that isn't waiting on a price OK. Nothing already charged moves: ice melt and extra sidewalk are read when a visit is completed.
  *  billing omitted = leave the billing mode alone. Changing mode, season price or instalment plan is refused once the plan is locked. */
@@ -121,6 +124,14 @@ export async function updatePlan(by: Actor | { businessId: string; clientId: str
     // A flat season price replaces any per-push price the client was still being asked to OK.
     cols = { ...cols, ...(!changed ? { addonsIncluded: next.addonsIncluded } : next.snowBillingMode === "SEASONAL" ? { ...next, sizeHoldAt: null, pendingPrice: Prisma.DbNull } : next) };
   }
+  const price = (c: number | null | undefined) => (c == null ? c : cad(c));
+  const changes = [
+    ...change("Trigger (cm)", job.triggerCm, rest.triggerCm), ...change("Per push", price(job.pricePerPushCents), price(rest.pricePerPushCents)), ...change("Ice melt", job.iceMelt, rest.iceMelt),
+    ...change("Extra sidewalk", currentCharge(job.lineItems).walk > 0, extraWalk),
+    ...change("Billing", PLAN_BILLING[job.snowBillingMode ?? "PER_PUSH"], cols.snowBillingMode && PLAN_BILLING[cols.snowBillingMode as SnowBillingMode]),
+    ...change("Season price", price(job.seasonalPriceCents), price(cols.seasonalPriceCents as number | null | undefined)),
+    ...(cols.depthTiers !== undefined && JSON.stringify(job.depthTiers ?? []) !== JSON.stringify(depthTiers ?? []) ? [{ field: "Deep-snow prices", from: "", to: "changed" }] : []),
+  ];
   const walkChanged = extraWalk != null && extraWalk !== currentCharge(job.lineItems).walk > 0;
   await db.$transaction(async (tx) => {
     await tx.job.update({ where: { id: job.id }, data: { ...rest, ...cols } });
@@ -133,7 +144,7 @@ export async function updatePlan(by: Actor | { businessId: string; clientId: str
       await tx.property.update({ where: { id: job.propertyId }, data: { extraWalk } }); // what the size check and the next booking start from
     }
     await logActivity(tx, {
-      businessId: by.businessId, type: "plan.updated", entityType: "Job", entityId: job.id, clientId: job.clientId, jobId: job.id, data: { ...rest, ...(extraWalk != null ? { extraWalk } : {}), ...(billing ?? {}), ...(depthTiers && !client ? { depthTiers } : {}) },
+      businessId: by.businessId, type: "plan.updated", entityType: "Job", entityId: job.id, clientId: job.clientId, jobId: job.id, data: { ...rest, ...(extraWalk != null ? { extraWalk } : {}), ...(billing ?? {}), ...(depthTiers && !client ? { depthTiers } : {}), changes },
       ...(client ? { actorType: "CLIENT" as const, actorClientId: client } : { actorType: "USER" as const, actorUserId: (by as Actor).id }),
     });
   });
@@ -169,18 +180,20 @@ export async function jobEditFacts(tx: Tx | typeof db, job: { id: string; busine
   return { invoiced: invoices > 0, hasCharges: charges > 0 };
 }
 
+const BILLING = { PER_VISIT: "per visit", FIXED_PRICE: "fixed price" } as const;
+
 /** Edit a job after creation. Title and instructions always; property, line items and billing type only where
  *  `jobEditLocks` allows. Existing charges and invoices are never touched: new prices apply to visits done from now on. */
 export async function updateJob(user: Actor, jobId: string, input: {
   title: string; instructions?: string; propertyId?: string; lines?: LineInput[]; billingType?: "PER_VISIT" | "FIXED_PRICE";
 }) {
   await db.$transaction(async (tx) => {
-    const job = await tx.job.findFirstOrThrow({ where: { id: jobId, businessId: user.businessId }, include: { lineItems: { orderBy: { sortOrder: "asc" } } } });
+    const job = await tx.job.findFirstOrThrow({ where: { id: jobId, businessId: user.businessId }, include: { property: true, lineItems: { orderBy: { sortOrder: "asc" } } } });
     const locks = jobEditLocks({ ...job, ...(await jobEditFacts(tx, job)) });
-    const changed: string[] = [];
+    const changes: Change[] = [];
     const data: Parameters<typeof tx.job.update>[0]["data"] = {};
-    if (input.title !== job.title) { data.title = input.title; changed.push("title"); }
-    if ((input.instructions || null) !== job.instructions) { data.instructions = input.instructions || null; changed.push("instructions"); }
+    if (input.title !== job.title) { data.title = input.title; changes.push(...change("Title", job.title, input.title)); }
+    if ((input.instructions || null) !== job.instructions) { data.instructions = input.instructions || null; changes.push(...change("Instructions", job.instructions, input.instructions || null)); }
 
     if (input.propertyId && input.propertyId !== job.propertyId) {
       if (locks.property) throw new TransitionError(locks.property);
@@ -189,14 +202,14 @@ export async function updateJob(user: Actor, jobId: string, input: {
       data.property = { connect: { id: prop.id } };
       // Visits still to do follow the job; done, skipped, cancelled or already-arrived ones stay where they happened.
       await tx.visit.updateMany({ where: { jobId, state: { in: ["SCHEDULED", "EN_ROUTE"] } }, data: { propertyId: prop.id, routeSort: null } }); // a today-only order belonged to the old address
-      changed.push("property");
+      changes.push(...change("Property", job.property.formatted, prop.formatted));
     }
 
     const billingType = input.billingType ?? job.billingType;
     if (billingType !== job.billingType) {
       if (locks.billing) throw new TransitionError(locks.billing);
       Object.assign(data, { billingType, invoiceSchedule: billingType === "PER_VISIT" ? "AFTER_EACH_VISIT" : "ON_COMPLETION" });
-      changed.push("billing");
+      changes.push(...change("Billing", BILLING[job.billingType], BILLING[billingType]));
     }
     const current: LineInput[] = job.lineItems.map((l) => ({ name: l.name, description: l.description ?? undefined, quantity: Number(l.quantity), unitPriceCents: l.unitPriceCents }));
     const key = (ls: LineInput[]) => JSON.stringify(ls.map((l) => [l.name, l.description || "", l.quantity, l.unitPriceCents]));
@@ -204,7 +217,7 @@ export async function updateJob(user: Actor, jobId: string, input: {
     if (linesChanged) {
       if (locks.lines) throw new TransitionError(locks.lines);
       if (!input.lines!.length) throw new TransitionError("Add at least one line item");
-      changed.push("lines");
+      changes.push(...lineChanges(current, input.lines!));
     }
     if (linesChanged || billingType !== job.billingType) {
       // Same shape as createOneOffJob: every line follows the billing type, and a fixed price is the sum of its lines.
@@ -216,9 +229,9 @@ export async function updateJob(user: Actor, jobId: string, input: {
       await tx.jobLineItem.createMany({ data: rows });
       data.totalCents = billingType === "FIXED_PRICE" ? rows.reduce((a, l) => a + l.totalCents, 0) : null;
     }
-    if (!changed.length) return;
+    if (!changes.length) return;
     await tx.job.update({ where: { id: jobId }, data });
-    await logActivity(tx, { businessId: user.businessId, type: "job.updated", entityType: "Job", entityId: jobId, actorType: "USER", actorUserId: user.id, clientId: job.clientId, jobId, data: { changed } });
+    await logActivity(tx, { businessId: user.businessId, type: "job.updated", entityType: "Job", entityId: jobId, actorType: "USER", actorUserId: user.id, clientId: job.clientId, jobId, data: { changes } });
   });
 }
 

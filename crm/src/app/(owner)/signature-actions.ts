@@ -3,6 +3,8 @@ import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireOwner } from "@/server/auth";
+import { change } from "@/server/changes";
+import { logActivity } from "@/server/records";
 import { db } from "@/server/db";
 import { clientIp } from "@/server/http";
 import { invoiceSignable, saveSignature } from "@/server/ops/signatures";
@@ -37,6 +39,11 @@ export async function signInPerson(f: FormData) {
 
 export async function jobRequireSignature(f: FormData) {
   const user = await requireOwner();
-  await db.job.updateMany({ where: { id: str(f, "jobId"), businessId: user.businessId }, data: { requireSignature: str(f, "on") === "1" } });
+  const job = await db.job.findFirstOrThrow({ where: { id: str(f, "jobId"), businessId: user.businessId } }), on = str(f, "on") === "1";
+  await db.$transaction(async (tx) => {
+    await tx.job.update({ where: { id: job.id }, data: { requireSignature: on } });
+    const changes = change("Signature needed", job.requireSignature, on);
+    if (changes.length) await logActivity(tx, { businessId: user.businessId, type: "job.updated", entityType: "Job", entityId: job.id, actorType: "USER", actorUserId: user.id, clientId: job.clientId, jobId: job.id, data: { changes } });
+  });
   revalidatePath(`/jobs/${str(f, "jobId")}`);
 }

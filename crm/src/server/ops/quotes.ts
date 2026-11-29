@@ -1,7 +1,9 @@
 // Quotes (estimates): build -> send -> client approves / asks for changes -> convert to a job.
 // Photos the client sent with the request stay linked (requestId) and show on the quote and the job.
 import { createDepositInvoice } from "./invoices";
-import { addDays, dateOnly, todayLocal, toDbDate } from "../dates";
+import { change, lineChanges } from "../changes";
+import { claimConversation } from "../conversations";
+import { addDays, dateOnly, prettyDate, todayLocal, toDbDate } from "../dates";
 import { db, type Tx } from "../db";
 import { z } from "zod";
 import { enqueue, enqueueSms, kickOutbox, queuedRecently } from "../email/outbox";
@@ -9,7 +11,7 @@ import { env } from "../env";
 import { clientName } from "../queries";
 import { logActivity, nextNumber } from "../records";
 import { smsEnabled } from "../sms";
-import { lineTotal } from "../money";
+import { cad, lineTotal } from "../money";
 import { depositSettingProblem } from "../billing/invoice";
 import type { Prisma, QuoteStatus } from "@/generated/prisma/client";
 import { assertApprovable, assertQuoteTransition, optionLines, quoteDiscountCents, quoteEditable, quoteOptions, quoteTotal, quoteTotals, valuedOption, type QuoteDiscount, type QuoteLine, type QuoteOption } from "../status/quote";
@@ -72,13 +74,14 @@ export async function createQuote(user: Actor, input: { clientId: string; proper
       },
     });
     await logActivity(tx, { businessId: user.businessId, type: "quote.created", entityType: "Quote", entityId: q.id, actorType: "USER", actorUserId: user.id, clientId: input.clientId });
+    await claimConversation(tx, { businessId: user.businessId, clientId: input.clientId }, input.requestId ? { requestId: input.requestId } : { quoteId: q.id });
     return q;
   });
 }
 
 export async function updateQuote(user: Actor, quoteId: string, input: { title: string; message?: string; validUntil: string | null; discount: DiscountInput; lines: QuoteLineInput[]; options?: QuoteOption[]; deposit?: { type: string; value: number; required: boolean } }) {
   await db.$transaction(async (tx) => {
-    const q = await tx.quote.findFirstOrThrow({ where: { id: quoteId, businessId: user.businessId } });
+    const q = await tx.quote.findFirstOrThrow({ where: { id: quoteId, businessId: user.businessId }, include: { lineItems: { orderBy: { sortOrder: "asc" } } } });
     if (!quoteEditable(q.status)) throw new TransitionError("Only draft quotes (or ones the client asked to change) can be edited");
     const depositProblem = input.deposit && depositSettingProblem(input.deposit.type, input.deposit.value);
     if (depositProblem) throw new TransitionError(depositProblem); // 12.5% would otherwise be saved, and charged, as 13%
@@ -91,7 +94,7 @@ export async function updateQuote(user: Actor, quoteId: string, input: { title: 
     const d = discountOf(input.discount);
     await tx.quoteLineItem.deleteMany({ where: { quoteId } });
     await tx.quoteLineItem.createMany({ data: rows.map((r) => ({ ...r, quoteId })) });
-    await tx.quote.update({
+    const next = await tx.quote.update({
       where: { id: quoteId },
       data: {
         title: input.title, message: input.message || null, validUntil: input.validUntil ? toDbDate(input.validUntil) : null,
@@ -100,6 +103,14 @@ export async function updateQuote(user: Actor, quoteId: string, input: { title: 
         ...(input.deposit ? { depositType: ["PERCENT", "FIXED"].includes(input.deposit.type) ? input.deposit.type : "NONE", depositValue: Math.max(0, Math.round(input.deposit.value)), depositRequired: input.deposit.required } : {}),
       },
     });
+    const deposit = (x: typeof next) => (x.depositType === "PERCENT" ? `${x.depositValue}%` : x.depositType === "FIXED" ? cad(x.depositValue) : "none") + (x.depositType !== "NONE" && x.depositRequired ? " (required)" : "");
+    const optionNames = (x: typeof next) => quoteOptions(x.options).map((o) => `${o.name}${o.recommended ? " (recommended)" : ""}`).join(", ");
+    const changes = [
+      ...change("Title", q.title, next.title), ...change("Message", q.message, next.message), ...change("Good until", prettyDate(dateOnly(q.validUntil)), prettyDate(dateOnly(next.validUntil))),
+      ...lineChanges(q.lineItems, rows), ...change("Options", optionNames(q), optionNames(next)),
+      ...change("Discount", cad(q.discountCents), cad(next.discountCents)), ...change("Deposit", deposit(q), deposit(next)), ...change("Total", cad(q.totalCents), cad(next.totalCents)),
+    ];
+    if (changes.length) await logActivity(tx, { businessId: user.businessId, type: "quote.edited", entityType: "Quote", entityId: quoteId, actorType: "USER", actorUserId: user.id, clientId: q.clientId, data: { changes } });
   });
 }
 
@@ -250,7 +261,10 @@ export async function convertQuote(user: Actor, quoteId: string, input: { date: 
 export async function archiveQuote(user: Actor, quoteId: string) {
   const q = await db.quote.findFirstOrThrow({ where: { id: quoteId, businessId: user.businessId } });
   assertQuoteTransition(q.status, "ARCHIVED");
-  await db.quote.update({ where: { id: quoteId }, data: { status: "ARCHIVED", archivedAt: new Date() } });
+  await db.$transaction(async (tx) => {
+    await tx.quote.update({ where: { id: quoteId }, data: { status: "ARCHIVED", archivedAt: new Date() } });
+    await logActivity(tx, { businessId: user.businessId, type: "quote.archived", entityType: "Quote", entityId: quoteId, actorType: "USER", actorUserId: user.id, clientId: q.clientId });
+  });
 }
 
 // ---------- templates ----------
