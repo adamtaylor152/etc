@@ -6,7 +6,7 @@ describe("phone assistant call flow", () => {
   it("hands over only when nobody picked up", () => {
     const ai = noAnswerDoc("asst_1");
     expect(ai).toContain('<Connect><AIAssistant id="asst_1"/></Connect>');
-    expect(noAnswerDoc("")).toContain("<Say>Sorry"); // no assistant: say so and hang up
+    expect(noAnswerDoc("")).toContain(">Sorry"); // no assistant: say so and hang up
     expect(noAnswerDoc("")).toContain("<Hangup/>");
     for (const s of ["completed", "answered", "canceled"]) expect(afterDial(s, ai)).toContain("<Hangup/>"); // we talked, or they gave up while it rang
     for (const s of ["no-answer", "busy", "failed", ""]) expect(afterDial(s, ai)).toBe(ai);

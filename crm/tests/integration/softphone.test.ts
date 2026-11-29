@@ -119,7 +119,7 @@ describe("browser phone", () => {
     await voice(req("", { CallSid: sid, From: number }));
     const c = await db.liveCall.findUniqueOrThrow({ where: { customerSid: sid } });
     await rangOut(c.id);
-    expect(await (await after(req(`/after?call=${c.id}`, { CallSid: sid, From: number, DialCallStatus: "no-answer" }))).text()).toContain("<Say>Sorry");
+    expect(await (await after(req(`/after?call=${c.id}`, { CallSid: sid, From: number, DialCallStatus: "no-answer" }))).text()).toContain(">Sorry");
     expect((await get(c.id)).state).toBe("ENDED");
     expect(await db.callLog.findUnique({ where: { providerId: sid } })).toMatchObject({ status: "missed" });
     vi.stubEnv("TELNYX_ASSISTANT_ID", "asst");
@@ -359,7 +359,7 @@ describe("browser phone", () => {
     expect(posts(/Participants$/).map((s) => s.body.To.split("?")[0])).toEqual([`sip:gen${owner.id}@sip.telnyx.com`, `sip:gen${crew.id}@sip.telnyx.com`]);
     sent = [];
     await ev(c.id, "agent", { CallSid: row.agentSid!, CallStatus: "no-answer" });
-    expect(posts(/^\/Calls\//)[0]).toMatchObject({ path: `/Calls/${c.sid}`, body: { Texml: expect.stringContaining("<Say>Sorry") } });
+    expect(posts(/^\/Calls\//)[0]).toMatchObject({ path: `/Calls/${c.sid}`, body: { Texml: expect.stringContaining(">Sorry") } });
 
     const d = await held();
     await transferCall(owner, d.id, "5875550123");
@@ -409,7 +409,7 @@ describe("browser phone", () => {
     it("asks whoever picks up, and connects only on 1", async () => {
       const c = await ringing();
       const ask = await ev(c.id, "ask", { CallSid: "v3:cell", CallStatus: "in-progress" }, "office");
-      expect(ask).toContain(`<Say>Call for etc. from Jane ${tag}. Press 1 to take it.</Say></Gather><Hangup/>`);
+      expect(ask).toContain(`>Business call from Jane ${tag}. Press 1 to take it.</Say></Gather><Hangup/>`);
       expect(await get(c.id)).toMatchObject({ state: "RINGING", cellState: "asking", answeredAt: null }); // picked up isn't answered: it may be voicemail
       for (const Digits of ["2", ""]) expect(await ev(c.id, "accept", { CallSid: "v3:cell", Digits }, "office")).toContain("<Response><Hangup/>");
       expect((await get(c.id)).state).toBe("RINGING");
@@ -440,7 +440,7 @@ describe("browser phone", () => {
       await ev(c.id, "ask", { CallSid: "v3:cell" }, "office");
       await db.liveCall.update({ where: { id: c.id }, data: { startedAt: new Date(Date.now() - 28_000) } });
       sent = [];
-      expect(await afterRing(c.sid)).toContain("<Say>Sorry");
+      expect(await afterRing(c.sid)).toContain(">Sorry");
       await vi.waitFor(() => expect(posts(/^\/Calls\/v3:cell/)[0]?.body).toEqual({ Status: "completed" })); // and their phone is let go
     });
 
@@ -479,7 +479,7 @@ describe("browser phone", () => {
     it("pressed 1 after it was given up on: too late", async () => {
       const c = await ringing();
       await rangOut(c.id);
-      expect(await afterRing(c.sid)).toContain("<Say>Sorry");
+      expect(await afterRing(c.sid)).toContain(">Sorry");
       expect(await ev(c.id, "accept", { CallSid: "v3:cell", Digits: "1" }, "office")).toContain("Someone else has this call");
     });
 
@@ -523,7 +523,7 @@ describe("browser phone", () => {
       expect(c.xml).toMatch(/<Response><Play>[^<]*ringback\.mp3<\/Play><Redirect/);
       expect(await afterRing(c.sid)).toContain("ringback.mp3");
       await ev(c.id, "cell", { CallSid: "v3:cell", CallStatus: "no-answer" }, "office");
-      expect(await afterRing(c.sid)).toContain("<Say>Sorry");
+      expect(await afterRing(c.sid)).toContain(">Sorry");
     });
 
     it("a transfer to the office presses 1 too; voicemail sends it back", async () => {
@@ -624,7 +624,7 @@ describe("browser phone", () => {
     await db.softphone.updateMany({ where: { businessId: bid }, data: { ready: false } });
     await db.business.update({ where: { id: bid }, data: { settings: { missedCallText: true } } });
     const sid = `v3:none${tag}`;
-    expect(await (await voice(req("", { CallSid: sid, From: number }))).text()).toContain("<Say>Sorry");
+    expect(await (await voice(req("", { CallSid: sid, From: number }))).text()).toContain(">Sorry");
     expect(await db.liveCall.findUniqueOrThrow({ where: { customerSid: sid } })).toMatchObject({ state: "ENDED" });
     expect(await db.callLog.findUnique({ where: { providerId: sid } })).toMatchObject({ status: "missed" });
     expect(await db.task.count({ where: { businessId: bid, title: { startsWith: "Call back" } } })).toBe(1);

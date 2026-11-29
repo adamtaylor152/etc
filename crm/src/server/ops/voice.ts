@@ -35,6 +35,9 @@ export const ringSeconds = () => Math.min(60, Math.max(5, Number(process.env.VOI
 
 // ---------- TeXML (pure, unit-tested) ----------
 export const esc = (s: string) => s.replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]!);
+// The AI assistant's own voice (its Telnyx voice settings), for the few things said without it: the default one is robotic.
+const VOICE = "Telnyx.Ultra.f786b574-daa5-4673-aa0c-cbe3e8534c02";
+export const say = (text: string) => `<Say voice="${VOICE}">${esc(text)}</Say>`;
 export const doc = (body: string) => `<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`;
 export const assistant = (id: string) => doc(`<Connect><AIAssistant id="${esc(id)}"/></Connect>`);
 
