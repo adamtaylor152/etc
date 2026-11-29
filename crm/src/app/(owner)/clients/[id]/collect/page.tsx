@@ -33,7 +33,7 @@ export default async function Collect({ params, searchParams }: PageProps<"/clie
         <input type="hidden" name="clientId" value={id} />
         <Card className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Method"><select name="method" className={inputCls} defaultValue={c.preferredPayment ?? "ETRANSFER"}><option value="ETRANSFER">e-Transfer</option><option value="CASH">Cash</option><option value="CHEQUE">Cheque</option><option value="CARD">Card (taken elsewhere)</option><option value="OTHER">Other</option></select></Field>
+            <Field label="Method"><select name="method" className={inputCls} defaultValue={c.preferredPayment ?? "ETRANSFER"}><option value="ETRANSFER">e-Transfer</option><option value="CASH">Cash</option><option value="CHEQUE">Cheque</option><option value="OTHER">Other (a card taken elsewhere, for example)</option></select></Field>
             <Field label="Date received"><Input name="date" type="date" defaultValue={todayLocal()} /></Field>
             <Field label="Reference"><Input name="reference" placeholder="e-Transfer ref, cheque #" /></Field>
           </div>

@@ -63,7 +63,7 @@ export async function assignPeople(f: FormData) {
 }
 
 function taskInput(f: FormData): TaskInput {
-  const allDay = f.get("allDay") === "on" || !str(f, "startTime");
+  const allDay = !str(f, "startTime") || (f.get("allDay") === "on" && !!str(f, "id")); // on a new task the box starts ticked: a time typed beside it wins
   const date = str(f, "date") ? parsedField(f, "date", z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Check the date")) : null;
   const at = (t: string) => (date && t ? fromLocalInput(`${date}T${t}`) : null);
   const repeat = (Object.keys(REPEATS) as Repeat[]).find((r) => r === str(f, "repeat")) ?? null;
