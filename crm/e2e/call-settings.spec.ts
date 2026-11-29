@@ -30,7 +30,8 @@ test("who rings, what callers hear, and what the assistant may do", async ({ pag
   await page.goto("/settings/assistant");
   const extra = page.getByLabel("Anything else it should know or do");
   await expect(async () => { await extra.fill("Closed on Boxing Day."); await expect(extra).toHaveValue("Closed on Boxing Day.", { timeout: 500 }); }).toPass();
-  await page.getByRole("switch", { name: "Book free redos" }).uncheck({ force: true });
+  const redos = page.getByRole("switch", { name: "Book free redos" });
+  await expect(async () => { if (await redos.isChecked()) await page.getByText("Book free redos", { exact: true }).click(); await expect(redos).not.toBeChecked({ timeout: 500 }); }).toPass(); // a click while the page is still starting up is undone
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.waitForURL(/saved=1/);
   const [a] = await sql<{ s: Record<string, unknown> }>(`select settings s from "Business" where slug = 'etc'`);
