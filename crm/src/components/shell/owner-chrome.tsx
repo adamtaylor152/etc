@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { signOutAction } from "@/app/auth/go/actions";
 import { ServiceWorker } from "@/components/sw-register";
 import { db } from "@/server/db";
+import { softphoneEnabled } from "@/server/ops/softphone";
 import { pushPublicKey } from "@/server/push";
 import { AppShell } from "./app-shell";
 import { PhoneNav } from "./phone-nav";
@@ -14,7 +15,7 @@ export async function OwnerChrome({ user, children }: { user: { businessId: stri
   ]);
   return (
     <>
-      <AppShell counts={{ unread, toMatch }} email={user.email} signOut={signOutAction} pushKey={pushPublicKey()}>{children}</AppShell>
+      <AppShell counts={{ unread, toMatch }} email={user.email} signOut={signOutAction} pushKey={pushPublicKey()} phone={softphoneEnabled()}>{children}</AppShell>
       <ServiceWorker />
       <PhoneNav unread={unread} />
     </>

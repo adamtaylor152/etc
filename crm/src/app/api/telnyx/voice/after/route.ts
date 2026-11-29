@@ -1,16 +1,22 @@
-// The Dial's action callback: log the call, then hand it to the assistant if nobody answered.
-import { businessId } from "@/server/db";
+// The Dial's action callback: log the call, then hand it to the assistant (or say sorry) if nobody answered.
+import { businessId, db } from "@/server/db";
 import { followUpMissed } from "@/server/ops/calls";
-import { afterDial, callStatus, recordCall } from "@/server/ops/voice";
+import { finish, holdUrl, noAnswerDoc, roomDoc } from "@/server/ops/softphone";
+import { afterDial, callStatus, recordCall, voiceEnabled } from "@/server/ops/voice";
 import { telnyxForm, texml } from "../../texml";
 
 export async function POST(req: Request) {
   const form = await telnyxForm(req);
   if (form instanceof Response) return form;
+  const id = new URL(req.url).searchParams.get("call");
+  const live = id ? await db.liveCall.findUnique({ where: { id } }) : null;
+  // The browser was just moved to its room for a hold or transfer, which ends this Dial: the customer follows it in.
+  if (live?.moving && !live.customerIn && live.state === "ACTIVE") return texml(roomDoc(live, "customer", await holdUrl(live.businessId)));
   const dial = form.get("DialCallStatus") ?? "";
-  const call = await recordCall(form, callStatus(dial));
+  const call = await recordCall(form, callStatus(dial, voiceEnabled()));
+  if (live) await finish(live.id);
   // Hung up while it rang: the usual text-back + task. Run on every delivery (a retry finishes what a failed one didn't);
   // followUpMissed itself sends one text per number per day and keeps one open call-back task.
   if (call?.status === "missed") await followUpMissed(await businessId(), [call]);
-  return texml(afterDial(dial, process.env.TELNYX_ASSISTANT_ID!));
+  return texml(afterDial(dial, noAnswerDoc()));
 }

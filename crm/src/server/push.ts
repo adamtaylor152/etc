@@ -80,6 +80,12 @@ export async function pushAssignment(tx: Db, m: { businessId: string; user: { id
   return queue(tx, { businessId: m.businessId, user: m.user, template: "push.crew_assignment", subject: "push.crew_assignment", props: { userId: m.user.id, date: m.date }, priority: 3, dedupeKey: m.dedupeKey, sendAfter: m.sendAfter });
 }
 
+/** A push on its own, no email with it (an incoming call). Nothing if they have no device to get it. */
+export async function pushNotice(tx: Db, m: { businessId: string; user: { id: string; email: string }; title: string; body: string; path: string; dedupeKey: string }) {
+  if (!(await tx.user.count({ where: { id: m.user.id, ...reachable() } }))) return null;
+  return queue(tx, { businessId: m.businessId, user: m.user, template: "push.notice", subject: m.title, props: { title: m.title, body: clip(m.body), path: m.path }, priority: 1, dedupeKey: m.dedupeKey });
+}
+
 /** What the service worker shows (public/sw.js "push"): title, body, the in-app path a tap opens, and a tag that replaces an older notice for the same day. */
 export async function pushPayload(m: Pick<EmailMessage, "template" | "props" | "businessId">) {
   if (m.template === "push.crew_assignment") {

@@ -151,6 +151,7 @@ describe("owner guard coverage", () => {
       "src/app/[...missing]/not-found.tsx", // the 404 only: picks the frame to show it in, reads nothing
       "src/app/api/app/clock/route.ts", "src/app/api/app/location/route.ts", "src/app/api/app/me/route.ts", // the phone app: only ever the caller's own
       "src/app/api/app/push/route.ts", "src/app/api/app/signout/route.ts", "src/app/api/app/stop/[id]/route.ts", "src/app/api/app/time/route.ts",
+      "src/app/api/phone/act/route.ts", "src/app/api/phone/state/route.ts", "src/app/api/phone/token/route.ts", // the browser phone: the caller's own calls; crew cards never carry money
       "src/app/api/push/route.ts", // notifications on/off for the caller's own device
       "src/app/api/run/route.ts", "src/app/api/uploads/route.ts",
       "src/app/auth/go/page.tsx", "src/app/login/page.tsx", // "already signed in? skip the form"
@@ -163,13 +164,14 @@ const ROUTES: Record<string, "owner" | "crew" | "public" | "owner-or-signed"> = 
   "export/accountant/[file]": "owner", "export/clients": "owner", "export/expenses": "owner", "export/payments": "owner", "export/pdf/[kind]/[id]": "owner",
   "export/report/[report]": "owner", "export/storm/[id]": "owner", "messages/send": "owner", search: "owner",
   run: "crew", uploads: "crew", // signed in, crew included: limited inside by visitScope / an owner check
+  "phone/act": "crew", "phone/state": "crew", "phone/token": "crew", // the browser phone (ops/softphone.ts limits crew to their own calls)
   push: "crew", // signed in, crew included: only ever the caller's own device
   healthz: "public", // uptime monitor: counts only
   "cal/[key]": "public", "m/c/[t]": "public", "m/o/[t]": "public", // the link carries a signature
   "media/[id]/[variant]": "owner-or-signed", // a signed link (emails, client pages), else an owner session
   "interac": "public", "interac/email": "public", // the Email Worker's shared secret (inboundAuthorized)
   "stripe/webhook": "public", "telnyx/webhook": "public", // the provider's signature
-  "telnyx/voice": "public", "telnyx/voice/after": "public", "telnyx/assistant/[tool]": "public", "telnyx/assistant/start": "public", "telnyx/assistant/insights": "public", // Telnyx's signature (phone assistant)
+  "telnyx/voice": "public", "telnyx/voice/after": "public", "telnyx/voice/event": "public", "telnyx/assistant/[tool]": "public", "telnyx/assistant/start": "public", "telnyx/assistant/insights": "public", // Telnyx's signature (phone assistant)
   "public/bookings": "public", "public/site": "public", "public/slots": "public", "public/uploads/[token]": "public", // the public site, by design
   "tap/intent": "owner", "tap/invoices": "owner", "tap/settle": "owner", "tap/token": "owner", // the Tap to Pay app's bearer session
   "tap/pair": "public", // trades a one-time owner link for the app's session
@@ -193,7 +195,7 @@ const PUBLIC_CHECK: Record<string, RegExp> = {
   "cal/[key]": /\bfeedUser\(/, "m/c/[t]": /\bverifySigned\(/, "m/o/[t]": /\bverifySigned\(/,
   interac: /\binboundAuthorized\(req\)/, "interac/email": /\binboundAuthorized\(req\)/,
   "stripe/webhook": /constructEvent|webhooks\./, "telnyx/webhook": /\bverify\w*\(/, "public/uploads/[token]": /\bpeekToken\(/,
-  "telnyx/voice": /\btelnyxForm\(req\)/, "telnyx/voice/after": /\btelnyxForm\(req\)/, "telnyx/assistant/[tool]": /\bverifyTelnyx\(/, "telnyx/assistant/start": /\bverifyTelnyx\(/, "telnyx/assistant/insights": /\bverifyTelnyx\(/,
+  "telnyx/voice": /\btelnyxForm\(req\)/, "telnyx/voice/after": /\btelnyxForm\(req\)/, "telnyx/voice/event": /\btelnyxForm\(req\)/, "telnyx/assistant/[tool]": /\bverifyTelnyx\(/, "telnyx/assistant/start": /\bverifyTelnyx\(/, "telnyx/assistant/insights": /\bverifyTelnyx\(/,
   "tap/pair": /\bconsumeToken\(/, "app/verify": /\bconsumeToken\(/,
 };
 

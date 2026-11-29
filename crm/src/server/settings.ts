@@ -30,6 +30,7 @@ export const SettingsSchema = z.object({
   quoteFollowUp2: z.boolean().default(false),       // second nudge
   quoteFollowUp2Days: z.coerce.number().int().min(1).max(60).default(7),
   visitReminders: z.boolean().default(true),        // day-before reminder for scheduled (non-snow) visits
+  callAlerts: z.boolean().default(true),            // push the owners' devices when the business number rings
   assignmentAlerts: z.boolean().default(true),      // tell the assigned person when an owner assigns or moves their work
   reminderDaysBefore: z.coerce.number().int().min(1).max(7).default(1), // first visit reminder: this many days ahead...
   reminderHour: z.coerce.number().int().min(6).max(21).default(17),     // ...at this hour (Calgary time)
@@ -61,6 +62,7 @@ export const SettingsSchema = z.object({
   autoPayGraceDays: z.coerce.number().int().min(0).max(14).default(2), // days between the invoice email and the charge (0 = same day)
   // Branding (Settings › Messages): null = etc. blue and the "etc." wordmark, on emails, client pages and PDFs.
   brandColor: z.string().superRefine((c, ctx) => { const e = brandColorError(c); if (e) ctx.addIssue({ code: "custom", message: e }); }).nullable().default(null),
+  holdMusicId: z.string().max(40).nullable().default(null), // Attachment id (see saveHoldMusic)
   logoId: z.string().max(40).nullable().default(null), // Attachment id (see saveLogo)
   assistantFacts: z.array(z.object({ q: z.string().trim().min(1, "Every answer needs a question").max(MAX_Q), a: z.string().trim().min(1, "Every question needs an answer").max(MAX_A) })).max(MAX_FACTS, `Up to ${MAX_FACTS} answers`).default(STARTING_FACTS),
   quickReplies: z.array(z.string().trim().min(1).max(300)).max(8).default(QUICK_REPLIES),
@@ -94,6 +96,7 @@ export const SETTING_LABELS: Record<ToggleKey, [string, string]> = {
   clientReschedule: ["Clients can reschedule themselves", "The “confirm or change” link in reminders lets a client pick another open day and arrival window (when the people on the visit are free). You get a notice. Off: they can only ask."],
   clientRedo: ["Clients can book a free redo", "Someone who isn’t happy can pick a time for us to come back, from their visit page or with the assistant, up to 24 hours after the visit. Never charged. You get a notice. Staff can book one any time."],
   reminderMorningOf: ["Morning-of reminder", "A second reminder at 7 a.m. on the day of the visit."],
+  callAlerts: ["Call notices", "Owners’ devices with notifications on get one when the business number rings, with who it is. Works once the number runs through the CRM."],
   assignmentAlerts: ["Assignment alerts to the team", "Emails the person you assign or move work for (and texts them, if their team record has a phone): what, where, when and a link to their route. Never prices."],
   reviewFollowUp: ["Review request reminder", "One reminder a few days later if they haven’t rated (days and who gets asked: Marketing)."],
   missedCallText: ["Missed-call text-back", "Texts a caller nobody answered (“Sorry we missed you”), once per number per day, and adds a call-back task. Hours: Marketing. Needs Telnyx keys."],
