@@ -83,7 +83,7 @@ export default async function PersonPage({ params, searchParams }: PageProps<"/s
   const hidden = <input type="hidden" name="id" value={id} />;
   const go = (t: string, label: string): ReactNode => <Link href={here(t)} className={link}>{label}</Link>;
   return (
-    <>
+    <div className="max-w-3xl">
       <DetailHeader back={{ href: "/settings/team", label: "People" }}
         kind={<><span className="size-3 rounded-full" style={{ background: u.color }} aria-hidden />{u.role === "OWNER" ? "Owner" : "Crew"}</>}
         status={!u.active ? <Badge tone="amber">Not active</Badge> : running ? <Badge tone="green">On the clock</Badge> : awayNow ? <Badge tone="amber">{awayNow.userId ? "Away" : "Closed"} today</Badge> : undefined}
@@ -95,7 +95,7 @@ export default async function PersonPage({ params, searchParams }: PageProps<"/s
           {phone && id !== me.id && <a href={`sms:${phone}`} className={btn("secondary")}><MessageSquare className="size-4" strokeWidth={1.75} aria-hidden /><span className="max-sm:sr-only">Text</span></a>}
         </>} />
       <Tabs active={LABEL[tab]} items={TABS.map((t) => ({ href: here(t), label: LABEL[t] }))} />
-      <div className="max-w-3xl">
+      <div>
         <Flash error={sp.error} />
         <Saved when={!!sp.saved} />
 
@@ -232,6 +232,6 @@ export default async function PersonPage({ params, searchParams }: PageProps<"/s
           </div>
         )}
       </div>
-    </>
+    </div>
   );
 }

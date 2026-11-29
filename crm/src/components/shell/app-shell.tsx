@@ -58,7 +58,7 @@ function Sidebar({ counts, onNavigate }: { counts: { unread: number; toMatch: nu
       <div className="px-3 pb-3"><CreateMenu onPick={onNavigate} /></div>
       <nav aria-label="Main" className="flex-1 overflow-y-auto px-2 pb-4">
         {NAV.map((group, gi) => (
-          <ul key={gi} className="space-y-px border-t border-white/8 py-2.5 first:border-0 first:pt-1">
+          <ul key={gi} className="space-y-px border-t border-white/8 py-2.5 [@media(min-width:64rem)_and_(max-height:56rem)]:py-1 first:border-0 first:pt-1">
             {group.map((n) => {
               const active = isActive(path, n.href) && !n.children?.some((c) => isActive(path, c.href));
               const open = isActive(path, n.href) || n.children?.some((c) => isActive(path, c.href));
@@ -89,14 +89,14 @@ function Sidebar({ counts, onNavigate }: { counts: { unread: number; toMatch: nu
   );
 }
 
-function AccountMenu({ email, signOut, pushKey }: { email: string; signOut: (f: FormData) => Promise<void>; pushKey: string | null }) {
+function AccountMenu({ email, name, signOut, pushKey }: { email: string; name: string | null; signOut: (f: FormData) => Promise<void>; pushKey: string | null }) {
   const { open, setOpen, ref } = usePopover();
   const push = usePush(pushKey);
   return (
     <div ref={ref} className="relative">
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Account"
         className="flex items-center justify-center gap-1 rounded-full p-1 hover:bg-tint max-sm:size-11">
-        <span className="grid size-8 place-items-center rounded-full bg-navy text-xs font-bold text-white">{email.slice(0, 1).toUpperCase()}</span>
+        <span className="grid size-8 place-items-center rounded-full bg-navy text-xs font-bold text-white">{(name || email).slice(0, 1).toUpperCase()}</span>
         <ChevronDown className="hidden size-4 text-ink-soft sm:block" aria-hidden />
       </button>
       {open && (
@@ -117,7 +117,7 @@ function AccountMenu({ email, signOut, pushKey }: { email: string; signOut: (f: 
   );
 }
 
-export function AppShell({ children, counts, email, signOut, pushKey, phone }: { children: ReactNode; counts: { unread: number; toMatch: number }; email: string; signOut: (f: FormData) => Promise<void>; pushKey: string | null; phone: boolean }) {
+export function AppShell({ children, counts, email, name, signOut, pushKey, phone }: { children: ReactNode; counts: { unread: number; toMatch: number }; email: string; name: string | null; signOut: (f: FormData) => Promise<void>; pushKey: string | null; phone: boolean }) {
   const [drawer, setDrawer] = useState<string | null>(null); // the path the drawer was opened on: navigating closes it
   const path = usePathname();
   // Ask the service worker to keep a copy of each page opened here, to show with no signal (public/sw.js "message").
@@ -164,7 +164,7 @@ export function AppShell({ children, counts, email, signOut, pushKey, phone }: {
           {counts.toMatch > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-amber-400 px-1 text-center text-[10px] font-bold leading-4 text-night">{figure(counts.toMatch)}</span>}
         </Link>
         <div className="max-sm:ml-1 lg:hidden"><CreateMenu align="right" /></div>
-        <AccountMenu email={email} signOut={signOut} pushKey={pushKey} />
+        <AccountMenu email={email} name={name} signOut={signOut} pushKey={pushKey} />
       </header>
       <main id="main" className="mx-auto max-w-[84rem] px-4 pb-24 pt-5 sm:px-6 sm:pt-7 lg:px-8 lg:pb-10">{children}</main>
     </div>

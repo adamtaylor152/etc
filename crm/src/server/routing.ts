@@ -13,7 +13,7 @@ const include = {
   property: { include: { community: true } },
   job: { include: { client: { select: { id: true, firstName: true, lastName: true, companyName: true, phone: true } } } },
   snowEvent: { select: { id: true, name: true } },
-  assignees: { select: { userId: true } },
+  assignees: { where: { user: { active: true } }, select: { userId: true } }, // work given to someone who has left is nobody's
 } satisfies Prisma.VisitInclude;
 export type RouteVisit = Prisma.VisitGetPayload<{ include: typeof include }>;
 

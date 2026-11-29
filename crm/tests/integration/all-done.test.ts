@@ -154,6 +154,18 @@ describe("the all done email", () => {
     expect((await s.mail("owner.notice")).map((m) => m.subject)).toEqual([expect.stringContaining("reopened after it was invoiced")]);
   }, 30_000);
 
+  it("undoing On my way, or un-skipping, on an invoiced job says nothing", async () => {
+    vi.stubEnv("OWNER_EMAILS", "owner@example.com");
+    const s = await setup({ fixed: true, visits: 2 });
+    await createCustomInvoice(s.owner, { clientId: s.client.id, jobId: s.job.id, subject: "x", lines: [{ name: "All of it", quantity: 1, unitPriceCents: 4500 }] }).then((i) => sendInvoice(s.owner, i.id));
+    await transitionVisit(s.owner, s.visits[0].id, "EN_ROUTE");
+    await transitionVisit(s.owner, s.visits[0].id, "SCHEDULED");
+    await transitionVisit(s.owner, s.visits[1].id, "SKIPPED");
+    await transitionVisit(s.owner, s.visits[1].id, "SCHEDULED");
+    vi.unstubAllEnvs();
+    expect((await s.mail("owner.notice")).filter((m) => m.subject?.includes("reopened"))).toEqual([]);
+  }, 30_000);
+
   it("reopened for good before the email went: nobody owes for work not done", async () => {
     const s = await setup({ fixed: true });
     await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");

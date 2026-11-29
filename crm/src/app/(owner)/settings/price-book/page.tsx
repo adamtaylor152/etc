@@ -14,7 +14,7 @@ import { serviceArchive, serviceMove, serviceSave } from "./actions";
 export const metadata = { title: "Price book" };
 
 // One set of columns for the header and every row, so the figures line up down the page.
-const COLS = "sm:grid sm:grid-cols-[minmax(0,1fr)_3.5rem] lg:grid-cols-[minmax(0,1fr)_5.5rem_5rem_5rem_5.5rem_5.5rem_3.5rem] sm:items-center sm:gap-3";
+const COLS = "sm:grid sm:grid-cols-[minmax(0,1fr)_3.5rem] 2xl:grid-cols-[minmax(0,1fr)_5.5rem_5rem_5rem_5.5rem_5.5rem_3.5rem] sm:items-center sm:gap-3";
 // The buttons laid over a closed row sit at its middle, however many lines the row takes; over an open one, at its top.
 const centred = "sm:group-has-[details:not([open])]/row:inset-y-0 sm:group-has-[details:not([open])]/row:items-center";
 const moveBtn = "grid size-8 max-sm:size-11 place-items-center rounded-md border border-line bg-white text-ink-soft hover:border-ink-faint/60 hover:bg-tint hover:text-navy disabled:border-line-soft disabled:bg-transparent disabled:text-ink-faint/50";
@@ -68,7 +68,7 @@ export default async function PriceBook({ searchParams }: PageProps<"/settings/p
         {services.length === 0 ? <Empty action={<a href="#new" className={btn("secondary")}>Add your first service</a>}>No services yet. Add what you sell and it shows up in quote, job and invoice line pickers.</Empty> : (
           <section className="overflow-hidden rounded-xl border border-line bg-white shadow-card" aria-label="Services">
             <div className={`hidden border-b border-line py-2 pl-[5.75rem] pr-[6.25rem] text-xs font-medium text-ink-soft ${COLS}`}>
-              <span>Service</span><span className="hidden lg:block">Category</span><span className="hidden text-right lg:block">Usual time</span><span className="hidden text-right lg:block">Our cost</span><span className="hidden text-right lg:block">Price</span><span className="hidden lg:block">Unit</span><span />
+              <span>Service</span><span className="hidden 2xl:block">Category</span><span className="hidden text-right 2xl:block">Usual time</span><span className="hidden text-right 2xl:block">Our cost</span><span className="hidden text-right 2xl:block">Price</span><span className="hidden 2xl:block">Unit</span><span />
             </div>
             <ul>
               {services.map((sv, i) => {
@@ -94,14 +94,14 @@ export default async function PriceBook({ searchParams }: PageProps<"/settings/p
                             {sv.taxExempt && <Badge>Tax exempt</Badge>}
                             {!sv.active && <Badge>Archived</Badge>}
                           </span>
-                          <span className="mt-0.5 block text-ink-soft tabular-nums lg:hidden">
+                          <span className="mt-0.5 block text-ink-soft tabular-nums 2xl:hidden">
                             {category(sv)} · {price ? `${price} ${UNITS[sv.unit]}` : "Quote"}{sv.defaultDurationMin != null && ` · ${sv.defaultDurationMin} min`}{sv.unitCostCents != null && ` · cost ${cad(sv.unitCostCents)}`}
                           </span></span>
-                          <span className="hidden text-ink-soft lg:block">{category(sv)}</span>
-                          <span className="hidden text-right tabular-nums text-ink-soft lg:block">{sv.defaultDurationMin != null ? `${sv.defaultDurationMin} min` : "—"}</span>
-                          <span className="hidden text-right tabular-nums text-ink-soft lg:block">{sv.unitCostCents != null ? cad(sv.unitCostCents) : "—"}</span>
-                          <span className={`hidden text-right tabular-nums lg:block ${price ? "font-semibold" : "text-ink-soft"}`}>{price ?? "Quote"}</span>
-                          <span className="hidden text-ink-soft lg:block">{price ? UNITS[sv.unit] : ""}</span>
+                          <span className="hidden text-ink-soft 2xl:block">{category(sv)}</span>
+                          <span className="hidden text-right tabular-nums text-ink-soft 2xl:block">{sv.defaultDurationMin != null ? `${sv.defaultDurationMin} min` : "—"}</span>
+                          <span className="hidden text-right tabular-nums text-ink-soft 2xl:block">{sv.unitCostCents != null ? cad(sv.unitCostCents) : "—"}</span>
+                          <span className={`hidden text-right tabular-nums 2xl:block ${price ? "font-semibold" : "text-ink-soft"}`}>{price ?? "Quote"}</span>
+                          <span className="hidden text-ink-soft 2xl:block">{price ? UNITS[sv.unit] : ""}</span>
                           <span className={`mt-1 sm:mt-0 sm:justify-end ${rowToggle}`}><span className="group-open:hidden">Edit</span><span className="hidden group-open:inline">Close</span><ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden /></span>
                         </summary>
                         <div className="border-t border-line-soft bg-tint p-4 sm:p-5"><ServiceForm sv={sv} checklists={checklists} /></div>

@@ -48,7 +48,8 @@ export async function saveAutomations(f: FormData): Promise<Result> {
   const grace = s(f, "autoPayGraceDays"), fee = s(f, "lateFeeDollars"), pct = s(f, "lateFeePercent");
   const lateFee = { ...(fee ? { lateFeeCents: Math.round(Number(fee) * 100) } : {}), ...(pct ? { lateFeeBps: Math.round(Number(pct) * 100) } : {}) }; // blank = keep it
   return save(safePath(s(f, "back"), "/settings"), () => {
-    if (grace && !/^([0-9]|1[0-4])$/.test(grace)) throw new TransitionError("The auto-pay wait is a whole number of days from 0 to 14", "autoPayGraceDays");
+    if (f.has("lateFeeDollars") && (!fee || !pct)) throw new TransitionError("Enter the late fee in dollars and percent (0 for none)", fee ? "lateFeePercent" : "lateFeeDollars");
+    if (f.has("autoPayGraceDays") && !/^([0-9]|1[0-4])$/.test(grace)) throw new TransitionError("The auto-pay wait is a whole number of days from 0 to 14", "autoPayGraceDays");
     return settingsOps.saveAutomations(user, { toggles, days, lateFee, autoPayGraceDays: grace ? Number(grace) : undefined });
   });
 }

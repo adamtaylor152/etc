@@ -26,7 +26,8 @@ export async function timeOffAdd(f: FormData): Promise<Refusal | void> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || end < start) return { error: "Pick the first and last day off, in that order", field: "end" };
   if (end < todayLocal()) return { error: "Those days have already passed", field: "start" };
   if (who) await db.user.findFirstOrThrow({ where: { id: who, businessId: user.businessId } });
-  await db.timeOff.create({ data: { businessId: user.businessId, userId: who, startDate: toDbDate(start), endDate: toDbDate(end), reason: str(f, "reason").slice(0, 80) || null } });
+  // The same days already there (a save whose answer was lost, sent again): one is enough.
+  if (!(await db.timeOff.count({ where: { businessId: user.businessId, userId: who, startDate: toDbDate(start), endDate: toDbDate(end) } }))) await db.timeOff.create({ data: { businessId: user.businessId, userId: who, startDate: toDbDate(start), endDate: toDbDate(end), reason: str(f, "reason").slice(0, 80) || null } });
   revalidatePath("/", "layout");
   redirect(back(f));
 }

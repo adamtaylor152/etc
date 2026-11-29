@@ -19,6 +19,7 @@ export function KeepForm({ action, children, ...p }: Omit<ComponentProps<"form">
   const bad = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!no || !form.current) return;
+    window.dispatchEvent(new Event("etc:refused")); // a "Saved." still on screen goes
     const [name, nth] = (no.field ?? "").split(":");
     const el = name ? form.current.querySelectorAll<HTMLElement>(`[name="${CSS.escape(name)}"]`)[Number(nth ?? 0)] : undefined;
     if (!el) { form.current.scrollIntoView({ block: "start" }); return; } // (Chrome returns a promise from it, which is no cleanup)
@@ -33,7 +34,9 @@ export function KeepForm({ action, children, ...p }: Omit<ComponentProps<"form">
     if (note) {
       note.className = "col-span-full mt-1 block text-sm font-medium text-red-700";
       note.textContent = curly(no.error);
-      el.insertAdjacentElement("afterend", note);
+      // A switch, or a number inside a sentence: under the whole line, not in the middle of it.
+      const line = el.closest("label");
+      (line && (el.getAttribute("role") === "switch" || line.hasAttribute("data-sentence")) ? line : el).insertAdjacentElement("afterend", note);
     }
     return () => { el.removeAttribute("aria-invalid"); bad.current = null; note?.remove(); };
   }, [no]);
@@ -59,7 +62,7 @@ export function KeepForm({ action, children, ...p }: Omit<ComponentProps<"form">
             setNo(r?.error ? r : null);
           } catch (e) {
             if (navigator.onLine && !(e instanceof TypeError)) throw e; // a redirect, or a real error
-            setNo({ error: "Couldn't reach the server, so nothing was saved. Check the connection and try again." });
+            setNo({ error: "The connection dropped, so this may not have saved. What you typed is still here: check whether it saved before trying again." });
           }
         });
       }}

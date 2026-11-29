@@ -104,6 +104,13 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
 
   const open = useMemo(() => stops.filter((s) => !["COMPLETED", "SKIPPED"].includes(s.state)), [stops]);
   const cur = open[0];
+  // The next stop starts at the top: after Done the page was left scrolled to where the last one ended.
+  const stopCard = useRef<HTMLElement>(null), lastStop = useRef(cur?.visitId);
+  useEffect(() => {
+    if (lastStop.current === cur?.visitId) return;
+    lastStop.current = cur?.visitId;
+    stopCard.current?.scrollIntoView({ block: "start" });
+  }, [cur?.visitId]);
   const done = stops.length - open.length;
   const n = (v: number) => v.toLocaleString("en-CA");
 
@@ -173,7 +180,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
       {msg && <p className="rounded-xl border border-white/20 bg-white/10 px-3 py-2.5 text-sm font-medium" aria-live="polite">{msg}</p>}
 
       {cur ? (
-        <section className="rounded-2xl border border-white/10 bg-navy p-4" aria-label="Current stop">
+        <section ref={stopCard} className="scroll-mt-20 rounded-2xl border border-white/10 bg-navy p-4" aria-label="Current stop">
           <div className="flex items-start justify-between gap-2 text-sm font-medium text-sky">
             <p>{[cur.time, cur.communityName].filter(Boolean).join(" · ") || "Next stop"}</p>
             {stateWord(cur.state) && <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-sky/20 px-2.5 py-0.5 text-xs font-semibold"><span className="size-1.5 rounded-full bg-sky" aria-hidden />{stateWord(cur.state)}</span>}

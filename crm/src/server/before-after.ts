@@ -138,6 +138,9 @@ async function make(v: Visit, ps: Pair[], key: string) {
   const video = await mp4(ps);
   if (video) await put(`${base}.mp4`, video);
   await put(`${base}.gif`, await gif(ps[0])); // last: its being there means the set is finished
+  // A photo hidden or deleted while this was being made: what it shows isn't to be seen any more.
+  const now = pairs(await db.attachment.findMany({ where: { visitId: v.id, ...PHOTOS.where }, orderBy: PHOTOS.orderBy }));
+  if (!now.length || videoKey(now) !== key) await forgetVideos(v.businessId, v.id);
 }
 
 /**
@@ -153,7 +156,8 @@ export async function beforeAfter(v: Visit, photos: Photo[], opts: { make: boole
     if (!opts.make) return null;
     const job = making.get(base) ?? make(v, ps, key).finally(() => making.delete(base));
     making.set(base, job);
-    try { await job; } catch (e) { console.error(`before/after video for visit ${v.id} failed`, e); if (!(await has("gif"))) return null; }
+    try { await job; } catch (e) { console.error(`before/after video for visit ${v.id} failed`, e); }
+    if (!(await has("gif"))) return null; // it failed, or a photo in it was hidden meanwhile
   }
   const url = (ext: string) => `/api/before-after/${v.id}/${key}.${ext}?sig=${sign(v.id, `${key}.${ext}`)}`;
   return { gif: url("gif"), poster: url("jpg"), mp4: (await has("mp4")) ? url("mp4") : null, upright: upright(ps[0]) };

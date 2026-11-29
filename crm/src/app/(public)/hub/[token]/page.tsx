@@ -156,7 +156,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
                 </li>
               );
             })}</ul>
-          ) : <p className="text-ink-soft">Nothing booked{plans.length ? "; we&apos;ll come when it snows" : " right now. When you need us, book a service below"}.</p>}
+          ) : <p className="text-ink-soft">Nothing booked{plans.length ? "; we’ll come when it snows" : " right now. When you need us, book a service below"}.</p>}
         </Card>
         {canRenew && (
           <Card title={`Renew your snow plan for ${renewTo!.name}?`}>
