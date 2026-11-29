@@ -195,7 +195,7 @@ export async function invoicedByJob(businessId: string, jobIds: string[]) {
 /** A job's numbers: invoiced (invoicedByJob) + work done but not billed yet, or the fixed price if nothing's billed. */
 export async function jobProfit(businessId: string, jobId: string) {
   const [job, invoiced, unbilled, time, expenses] = await Promise.all([
-    db.job.findFirstOrThrow({ where: { id: jobId, businessId }, include: { lineItems: true, visits: { where: { state: { notIn: ["CANCELLED", "SKIPPED"] } }, select: { id: true } } } }),
+    db.job.findFirstOrThrow({ where: { id: jobId, businessId }, include: { lineItems: true, visits: { where: { isRedo: false, state: { notIn: ["CANCELLED", "SKIPPED"] } }, select: { id: true, state: true } } } }),
     invoicedByJob(businessId, [jobId]).then((m) => m.get(jobId) ?? 0),
     db.visitCharge.aggregate({ where: { businessId, invoiceLineItemId: null, visit: { jobId } }, _sum: { totalCents: true } }),
     db.timeEntry.findMany({ where: { businessId, jobId, endedAt: { not: null } }, include: { user: true }, orderBy: { startedAt: "desc" } }),
@@ -205,7 +205,9 @@ export async function jobProfit(businessId: string, jobId: string) {
   // Nothing billed yet: estimate from the job's line items (per visit × visits, or the fixed price), like Jobber does.
   const perVisit = job.lineItems.reduce((n, l) => n + l.totalCents, 0);
   const revenue = billed || (job.billingType === "FIXED_PRICE" ? job.totalCents ?? perVisit : perVisit * Math.max(1, job.visits.length));
-  return { ...profitOf(revenue, time.map((t) => ({ minutes: t.minutes, hourlyCostCents: t.user.hourlyCostCents })), expenses), time, expenses };
+  return { ...profitOf(revenue, time.map((t) => ({ minutes: t.minutes, hourlyCostCents: t.user.hourlyCostCents })), expenses), time, expenses,
+    expected: !billed && !job.visits.some((v) => v.state === "COMPLETED"), // nothing done or billed yet: a forecast
+    uncosted: [...new Set(time.filter((t) => t.minutes && !t.user.hourlyCostCents).map((t) => t.user.name || t.user.email.split("@")[0]))] };
 }
 
 export const hm = (min: number) => `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, "0")}m`;

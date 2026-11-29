@@ -8,6 +8,8 @@ import { TransitionError } from "../status/visit";
 
 type Owner = { id: string; businessId: string };
 
+export const TEAM_COLORS = ["#1d6fd8", "#0f766e", "#b45309", "#7c3aed", "#be123c", "#15803d", "#0e7490", "#4b5563"];
+
 const Person = z.object({
   name: z.string().trim().min(1, "Add a name").max(80), email: z.email("That email doesn't look right").trim().toLowerCase(),
   phone: z.string().trim().max(30).optional(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#1d6fd8"),
@@ -49,6 +51,10 @@ export async function saveTeamMember(user: Owner, id: string | null, input: {
   };
   const clash = await db.user.findFirst({ where: { businessId: user.businessId, email: p.email, NOT: id ? { id } : undefined } });
   if (clash) throw new TransitionError("Someone on the team already uses that email");
+  if (!id && !input.color) { // a new person with no colour picked gets one nobody has, so the calendar tells people apart
+    const used = new Set((await db.user.findMany({ where: { businessId: user.businessId }, select: { color: true } })).map((u) => u.color));
+    data.color = TEAM_COLORS.find((c) => !used.has(c)) ?? data.color;
+  }
   if (id) {
     await db.user.updateMany({ where: { id, businessId: user.businessId }, data });
     return id;

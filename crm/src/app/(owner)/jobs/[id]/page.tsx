@@ -10,7 +10,7 @@ import { Gallery } from "@/components/gallery";
 import { PhotoUploader } from "@/components/photo-uploader";
 import { INVOICE_LABEL, JobBadge, VisitBadge } from "@/components/status";
 import { RecordPanel } from "@/components/record-panel";
-import { Badge, Button, ButtonLink, Card, Dl, Empty, Field, Input, btn, figure, inputCls, PeopleChips } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, Dl, Empty, Field, Input, btn, figure, inputCls, PeopleChips, Notice } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Copy, Lock, Pencil, Trash2 } from "lucide-react";
@@ -33,7 +33,7 @@ import { WindowChips } from "@/components/window-chips";
 import { getSettings } from "@/server/settings";
 import { DepthTierFields } from "@/components/depth-tier-fields";
 import { describeTiers, parseTiers } from "@/server/snow/tiers";
-import { SKIP_LABEL } from "@/server/status/visit";
+import { OPEN_VISIT, SKIP_LABEL } from "@/server/status/visit";
 
 const hm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 const SKIP = (["ALREADY_CLEARED", "BLOCKED_BY_CAR", "NO_ACCESS", "CLIENT_CANCELLED", "WEATHER", "OTHER"] as const).map((k) => [k, SKIP_LABEL[k]] as const);
@@ -92,7 +92,11 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   const canInvoice = unbilled.length > 0 || (job.billingType === "FIXED_PRICE" && !fixedMonthly && !job.invoices.some((i) => i.status !== "VOID"));
   // One primary action per view: invoice what is owed; otherwise open the next visit; otherwise book one.
   const nextVisit = job.visits.filter((v) => v.scheduledDate && ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(v.state)).sort((a, b) => +a.scheduledDate! - +b.scheduledDate!)[0];
-  const primary = canInvoice ? "invoice" : nextVisit ? "visit" : !closed && !plan ? "add" : null;
+  const started = unbilled.length > 0 || job.visits.some((v) => v.state === "COMPLETED");
+  const openVisits = job.visits.some((v) => OPEN_VISIT.includes(v.state));
+  const undated = plan ? undefined : job.visits.find((v) => !v.scheduledDate && v.state === "SCHEDULED" && !v.snowEventId && !v.isRedo); // book this one before adding another
+  const redoOpen = job.visits.some((v) => v.isRedo && OPEN_VISIT.includes(v.state)); // an unhappy client first, then the bill
+  const primary = canInvoice && !redoOpen && (started || !openVisits && job.visits.length > 0) ? "invoice" : nextVisit ? "visit" : !closed && !plan ? "add" : null;
   const small = "sm:min-h-9! px-3!"; // compact on a desktop row, the full 44px on a phone
   const check = "flex min-h-10 items-center gap-2 text-sm font-semibold max-sm:min-h-11";
 
@@ -109,7 +113,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             <form action={invoiceCreate}>
               <input type="hidden" name="clientId" value={job.clientId} /><input type="hidden" name="jobId" value={job.id} /><input type="hidden" name="back" value={here} />
               {job.billingType === "FIXED_PRICE" && !fixedMonthly && <input type="hidden" name="fixed" value="1" />}
-              <Button>Create invoice</Button>
+              <Button variant={primary === "invoice" ? "primary" : "secondary"}>Create invoice</Button>
             </form>
           )}
           {primary === "visit" && <ButtonLink href={`/visits/${nextVisit.id}`} variant="primary">Open next visit</ButtonLink>}
@@ -123,18 +127,19 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
         </>}
       />
       <Flash error={sp.error} />
+      {sp.spent && <Notice tone="good">Expense added.</Notice>}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         {/* Left: the work, and what it has earned. */}
         <div className="min-w-0 space-y-5">
           <Card title="Visits" actions={job.visits.length > 0 && <span className="text-xs font-medium tabular-nums text-ink-soft">{figure(job.visits.length)} visit{job.visits.length === 1 ? "" : "s"}</span>}>
             {!closed && (
-              <form action={visitAdd} className="mb-3 rounded-lg bg-tint p-3">
-                <input type="hidden" name="jobId" value={job.id} /><input type="hidden" name="back" value={here} />
+              <form key={undated?.id ?? "add"} action={undated ? visitSchedule : visitAdd} className="mb-3 rounded-lg bg-tint p-3">
+                {undated ? <input type="hidden" name="id" value={undated.id} /> : <input type="hidden" name="jobId" value={job.id} />}<input type="hidden" name="back" value={here} />
                 <div className="flex items-end gap-2">
-                  <div className="min-w-0 flex-1 sm:max-w-56"><Field label="Add a visit on"><Input type="date" name="date" /></Field></div>
-                  <Button variant={primary === "add" ? "primary" : "secondary"}>Add visit</Button>
+                  <div className="min-w-0 flex-1 sm:max-w-56"><Field label={undated ? "Book the visit on" : "Add a visit on"}><Input type="date" name="date" required={!!undated} /></Field></div>
+                  <Button variant={primary === "add" ? "primary" : "secondary"}>{undated ? "Book visit" : "Add visit"}</Button>
                 </div>
-                <p className="mt-1.5 text-xs text-ink-soft">Leave the date blank to add it without a day yet.</p>
+                <p className="mt-1.5 text-xs text-ink-soft">{undated ? "This job’s visit has no day yet. Pick one here; more visits can be added after." : "Leave the date blank to add it without a day yet."}</p>
               </form>
             )}
             {job.visits.length ? (
@@ -168,7 +173,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                       </div>
                       {open && (!v.snowEventId || !plan) && (
                         <div className="relative mt-2 flex flex-wrap items-center gap-2">
-                          {!v.snowEventId && (
+                          {!v.snowEventId && v.id !== undated?.id && (
                             <form action={visitSchedule} className="flex items-center gap-2">
                               <input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={here} />
                               <label className="flex items-center gap-2 text-xs font-medium text-ink-soft">Move to
@@ -207,7 +212,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             )}>
               <p className="mb-4 max-w-[70ch] text-sm text-ink-soft">{job.season?.name}. A visit is added automatically when a storm reaches the trigger. {mode === "SEASONAL"
                 ? <>Billed a flat <span className="font-semibold tabular-nums text-navy">{cad(job.seasonalPriceCents ?? 0)}</span> for the season{job.addonsIncluded ? ", ice melt included" : "; ice melt is charged per visit"}.</>
-                : mode === "PER_EVENT" ? "Billed once per storm, however many pushes; invoiced when the storm is finished." : "Billed per push, once per storm."}
+                : mode === "PER_EVENT" ? "Billed once per storm, however many pushes; invoiced when the storm is finished." : "Billed per push, with one invoice per storm."}
                 {mode !== "SEASONAL" && tiers.length > 0 && <> By depth: <span className="font-semibold text-navy">{describeTiers(tiers, job.pricePerPushCents ?? 3000, cad)}</span>.</>}</p>
               <form action={planUpdate} className="space-y-4">
                 <input type="hidden" name="id" value={job.id} /><input type="hidden" name="back" value={here} />

@@ -1,4 +1,5 @@
 // Team: everyone who can sign in (by email link), with their schedule colour, cost rate, working hours and time off.
+import { TEAM_COLORS } from "@/server/ops/team";
 import { env } from "@/server/env";
 import { feedPath } from "@/server/ical";
 import { requireOwner } from "@/server/auth";
@@ -18,7 +19,6 @@ import { dateOnly, prettyDate, todayLocal, toDbDate } from "@/server/dates";
 export const metadata = { title: "Team" };
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const COLORS = ["#1d6fd8", "#0f766e", "#b45309", "#7c3aed", "#be123c", "#15803d", "#0e7490", "#4b5563"];
 const COLOR_NAMES: Record<string, string> = { "#1d6fd8": "Blue", "#0f766e": "Teal", "#b45309": "Amber", "#7c3aed": "Violet", "#be123c": "Rose", "#15803d": "Green", "#0e7490": "Cyan", "#4b5563": "Grey" };
 
 export default async function Team({ searchParams }: PageProps<"/settings/team">) {
@@ -41,7 +41,7 @@ export default async function Team({ searchParams }: PageProps<"/settings/team">
     <fieldset>
       <legend className="mb-1 block text-sm font-semibold">Colour on the schedule</legend>
       <div className="flex min-h-10 flex-wrap items-center gap-1.5">
-        {[...new Set([...COLORS, current])].map((c) => (
+        {[...new Set([...TEAM_COLORS, current])].map((c) => (
           <label key={c} title={COLOR_NAMES[c] ?? c} className="relative grid size-9 cursor-pointer place-items-center rounded-full max-sm:size-11">
             <input type="radio" name="color" value={c} defaultChecked={c === current} className="peer sr-only" />
             <span aria-hidden className="size-6 rounded-full ring-offset-2 ring-offset-white peer-checked:ring-2 peer-checked:ring-navy peer-focus-visible:ring-2 peer-focus-visible:ring-blue" style={{ background: c }} />
@@ -63,7 +63,7 @@ export default async function Team({ searchParams }: PageProps<"/settings/team">
           <select name="role" defaultValue={u?.role ?? "CREW"} className={inputCls}><option value="CREW">Crew</option><option value="OWNER">Owner</option></select>
         </Field>
       </div>
-      <div className="sm:col-span-2 lg:col-span-3">{swatches(u?.color ?? COLORS[users.length % COLORS.length])}</div>
+      <div className="sm:col-span-2 lg:col-span-3">{swatches(u?.color ?? TEAM_COLORS.find((c) => !users.some((x) => x.color === c)) ?? TEAM_COLORS[users.length % TEAM_COLORS.length])}</div>
       <div className="sm:col-span-2 lg:col-span-3">{point("Route starts at", "start", u?.startAddress, u?.startLat)}</div>
       <div className="sm:col-span-2 lg:col-span-3">{point("Route ends at", "end", u?.endAddress, u?.endLat)}</div>
       {u && <div className="sm:col-span-2 lg:col-span-6"><SwitchRow name="active" defaultChecked={u.active} label="Active" description="Can sign in and be assigned work." /></div>}

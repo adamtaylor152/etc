@@ -15,6 +15,9 @@ describe("send test", () => {
     try {
       await expect(sendCampaign(owner, c.id, { testTo: [] })).rejects.toThrow(/nobody to send the test to/i);
       expect((await db.campaign.findUniqueOrThrow({ where: { id: c.id } })).status).toBe("DRAFT");
+      await db.campaign.update({ where: { id: c.id }, data: { blocks: [{ type: "heading", text: "Hi" }, { type: "text", text: " " }] } });
+      await expect(sendCampaign(owner, c.id)).rejects.toThrow(/blocks in this email is empty/); // the starter text left blank
+      expect((await db.campaign.findUniqueOrThrow({ where: { id: c.id } })).status).toBe("DRAFT");
       expect(await db.campaignRecipient.count({ where: { campaignId: c.id } })).toBe(0);
     } finally {
       await db.business.update({ where: { id: bid }, data: { mailingAddress: before } });

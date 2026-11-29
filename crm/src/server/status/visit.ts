@@ -18,7 +18,7 @@ const NEXT: Record<VisitState, VisitState[]> = {
  * runner, activity feed, settings). The client-facing sentences are in skipNotice below.
  */
 export const SKIP_LABEL = {
-  ALREADY_CLEARED: "Already cleared", BLOCKED_BY_CAR: "Car in the way", NO_ACCESS: "Couldn't get in", BELOW_TRIGGER: "Below the trigger depth",
+  ALREADY_CLEARED: "Already cleared", BLOCKED_BY_CAR: "Car in the way", NO_ACCESS: "Couldn’t get in", BELOW_TRIGGER: "Below the trigger depth",
   CLIENT_CANCELLED: "Client cancelled", WEATHER: "Weather", OTHER: "Other",
 } as const;
 export type SkipReason = keyof typeof SKIP_LABEL;

@@ -152,6 +152,7 @@ export async function sendCampaign(user: Actor, campaignId: string, opts: { test
     kickOutbox();
     return { queued: opts.testTo.length, days: 0 };
   }
+  if (c.channel === "EMAIL" && (c.blocks as Block[]).some((x) => x.type !== "divider" && !x.text.trim())) throw new TransitionError("One of the blocks in this email is empty. Write something in it or remove it");
   if (c.automation) throw new TransitionError("Automations send themselves: switch it on instead"); // only the test above is by hand
   if (c.status !== "DRAFT" && c.status !== "SCHEDULED") throw new TransitionError("This campaign was already sent");
   const clients = await audienceClients(user.businessId, Audience.parse(c.audience), c.channel);

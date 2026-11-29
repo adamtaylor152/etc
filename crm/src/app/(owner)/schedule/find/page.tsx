@@ -5,7 +5,7 @@ import { Flash } from "@/components/flash";
 import { ScheduleTabs } from "@/components/schedule-tabs";
 import { Button, Card, Empty, Field, inputCls } from "@/components/ui";
 import { localParts, suggestSlots } from "@/server/availability";
-import { addDays, dateOnly, prettyMinutes, todayLocal } from "@/server/dates";
+import { addDays, dateOnly, prettyMinutes, todayLocal, prettyDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { clientName } from "@/server/queries";
 import { loadAvailability } from "@/server/schedule-data";
@@ -41,7 +41,7 @@ export default async function FindTime({ searchParams }: PageProps<"/schedule/fi
             <Field label="Visit to book">
               <select name="visit" defaultValue={visit?.id ?? ""} className={inputCls}>
                 <option value="">Choose a visit…</option>
-                {candidates.map((v) => <option key={v.id} value={v.id}>{clientName(v.job.client)} · {v.job.title} · {v.scheduledDate ? `now ${dateOnly(v.scheduledDate)}` : "unscheduled"}</option>)}
+                {candidates.map((v) => <option key={v.id} value={v.id}>{clientName(v.job.client)} · {v.job.title} · {v.scheduledDate ? `now ${prettyDate(dateOnly(v.scheduledDate))}` : "unscheduled"}</option>)}
               </select>
             </Field>
           </div>

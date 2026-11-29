@@ -124,14 +124,14 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
               <div className="-mx-1 overflow-x-auto px-1">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="text-xs font-medium text-ink-soft"><th scope="col" className="pb-2 text-left font-medium">Person</th><th scope="col" className="pb-2 pl-3 text-right font-medium">Stops</th><th scope="col" className="pb-2 pl-3 text-right font-medium">Driving</th><th scope="col" className="pb-2 pl-3 text-right font-medium">In all</th><th scope="col" className="pb-2 pl-3 text-right font-medium">Back around</th></tr>
+                    <tr className="text-xs font-medium text-ink-soft"><th scope="col" className="pb-2 text-left font-medium">Person</th><th scope="col" className="pb-2 pl-3 text-right font-medium">Stops</th><th scope="col" className="pb-2 pl-3 text-right font-medium max-sm:hidden">Driving</th><th scope="col" className="pb-2 pl-3 text-right font-medium">In all</th><th scope="col" className="pb-2 pl-3 text-right font-medium">Back around</th></tr>
                   </thead>
                   <tbody className="divide-y divide-line-soft border-t border-line-soft">
                     {times.people.map((p) => (
                       <tr key={p.id}>
                         <th scope="row" className="py-2.5 text-left font-semibold"><span className="inline-flex items-center gap-2"><span className="size-2.5 shrink-0 rounded-full" style={{ background: p.color }} aria-hidden />{p.name}</span></th>
                         <td className="py-2.5 pl-3 text-right">{p.stops}</td>
-                        <td className="whitespace-nowrap py-2.5 pl-3 text-right">{duration(p.driveMin)}</td>
+                        <td className="whitespace-nowrap py-2.5 pl-3 text-right max-sm:hidden">{duration(p.driveMin)}</td>
                         <td className="whitespace-nowrap py-2.5 pl-3 text-right font-semibold">{duration(p.totalMin)}</td>
                         <td className="whitespace-nowrap py-2.5 pl-3 text-right">{prettyTime(p.finish)}</td>
                       </tr>
@@ -167,6 +167,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
                             <span className="mt-0.5 block text-sm text-ink-soft">
                               {clientName(v.job.client)} · {v.isRedo ? <span className="font-semibold text-red-700">Redo</span> : v.isReturn ? <span className="font-semibold text-navy">Return visit</span> : v.job.kind === "SNOW_PLAN" ? "Every snowfall" : v.job.title}
                               {v.iceMeltApplied || v.job.iceMelt ? " · ice melt" : ""}{v.pushNumber && v.pushNumber > 1 ? ` · push ${v.pushNumber}` : ""}
+                              {v.assignees.length > 0 && ` · ${team.filter((u) => v.assignees.some((a) => a.userId === u.id)).map(who).join(", ")}`}
                               {times.usual.has(v.id) && ` · usually ${times.usual.get(v.id)} min`}
                             </span>
                             {v.property.accessNotes && <span className="mt-1 flex gap-1.5 text-sm font-medium text-amber-900"><TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />{v.property.accessNotes}</span>}

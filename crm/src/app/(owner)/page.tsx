@@ -1,4 +1,5 @@
 // Home: what is happening right now (storm, today's route), what needs the owner (to do), then money and pipeline.
+import { UNQUOTED } from "@/server/status/pipeline";
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -59,7 +60,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const weekEnd = addDays(today, 7);
   const progress = await dayProgress(bid, today);
   const [requests, quotes, jobs, invoices, unbilled, visitsToday, tasksToday, tasksOpen, toMatch, unread, paidThisMonth, weekVisits, people] = await Promise.all([
-    db.request.findMany({ where: { businessId: bid, status: { in: ["NEW", "ASSESSMENT_SCHEDULED"] } }, select: { status: true, createdAt: true, assessmentAt: true } }),
+    db.request.findMany({ where: { businessId: bid, status: { in: ["NEW", "ASSESSMENT_SCHEDULED"] }, ...UNQUOTED }, select: { status: true, createdAt: true, assessmentAt: true } }),
     db.quote.findMany({ where: { businessId: bid, status: { in: ["DRAFT", "AWAITING_RESPONSE", "CHANGES_REQUESTED", "APPROVED"] } }, select: { status: true, totalCents: true } }),
     jobsWithStatus({ businessId: bid, closedAt: null }, today),
     db.invoice.findMany({ where: { businessId: bid, status: { in: ["DRAFT", "AWAITING_PAYMENT"] } }, include: { client: true } }),
@@ -110,7 +111,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
   // The words carry the meaning; a red count marks the ones that are already wrong (late, past due, failed).
   const todoAll: { n: number; label: [string, string]; href: string; icon: typeof Inbox; tone?: "red" }[] = [
-    { n: cnt(requests, (r) => r.status === "NEW"), label: ["new request to review", "new requests to review"], href: "/requests", icon: Inbox },
+    { n: cnt(requests, (r) => r.status === "NEW"), label: ["new request to review", "new requests to review"], href: "/requests?status=NEW", icon: Inbox },
     { n: cnt(quotes, (q) => q.status === "APPROVED"), label: ["approved quote to turn into a job", "approved quotes to turn into jobs"], href: "/quotes?status=APPROVED", icon: FileText },
     { n: cnt(quotes, (q) => q.status === "CHANGES_REQUESTED"), label: ["quote with changes requested", "quotes with changes requested"], href: "/quotes?status=CHANGES_REQUESTED", icon: FileText },
     { n: jcount("LATE"), label: ["late visit", "late visits"], href: "/jobs?status=LATE", icon: Hammer, tone: "red" },
@@ -187,7 +188,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
         </div>
       </div>
 
-      <Card className="mb-5" title="Needs you" actions={todo.length > 0 ? <span className="text-xs font-medium tabular-nums text-ink-soft">{todo.length} thing{todo.length === 1 ? "" : "s"}</span> : undefined}>
+      <Card className="mb-5" title="Needs you">
         {todo.length ? (
           <ul className="-mx-2 -mb-1 grid gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
             {todo.map((t) => (
@@ -206,10 +207,10 @@ export default async function Home({ searchParams }: PageProps<"/">) {
 
       <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <WorkCard title="Requests" href="/requests" color="bg-orange-100 text-orange-800" icon={<Inbox className="size-4" strokeWidth={1.75} />}
-          lead={{ label: "New", value: cnt(requests, (r) => r.status === "NEW"), href: "/requests" }}
+          lead={{ label: "New", value: cnt(requests, (r) => r.status === "NEW"), href: "/requests?status=NEW" }}
           rows={[
-            { label: "Assessment booked", value: cnt(requests, (r) => r.status === "ASSESSMENT_SCHEDULED"), href: "/requests" },
-            { label: "Waiting 3+ days", value: cnt(requests, (r) => r.status === "NEW" && r.createdAt < stale), href: "/requests" },
+            { label: "Assessment booked", value: cnt(requests, (r) => r.status === "ASSESSMENT_SCHEDULED"), href: "/requests?status=ASSESSMENT_SCHEDULED" },
+            { label: "Waiting 3+ days", value: cnt(requests, (r) => r.status === "NEW" && r.createdAt < stale), href: "/requests?status=NEW" },
           ]} />
         <WorkCard title="Quotes" href="/quotes" color="bg-rose-100 text-rose-800" icon={<FileText className="size-4" strokeWidth={1.75} />}
           lead={{ label: "Approved", count: cnt(quotes, (q) => q.status === "APPROVED"), value: cad(sum(quotes, (q) => q.status === "APPROVED", (q) => q.totalCents)), href: "/quotes?status=APPROVED" }}

@@ -13,13 +13,13 @@ import { shrink } from "./photo-uploader";
 import { cta } from "./public/kit";
 import { inputCls } from "./ui";
 import { prettyPhone } from "./phone";
-import { priceLabels, type EstimatePrices } from "@/server/booking/validate";
+import { estimate, priceLabels, type EstimatePrices } from "@/server/booking/validate";
 
 type Service = { label: string; description?: string | null; price: string | null };
 type Slots = { windows: { key: string; label: string; hint: string }[]; days: { date: string; windows: string[] }[] };
 export type HubOrderResult = { ok: false; error: string; slotTaken?: boolean } | { ok: true; id: number; estimate: string; uploadUrl?: string; lines: string[]; next: string };
 export type HubOrder = {
-  back: string; payment: string; properties: { id: string; address: string; size: string | null }[]; // size null = nobody has said yet, so ask
+  back: string; payment: string; properties: { id: string; address: string; size: string | null; extraWalk: boolean }[]; // size null = nobody has said yet, so ask
   prefill?: { services: string[]; propertyId?: string; note?: string };
   order: (data: Record<string, unknown>) => Promise<HubOrderResult>;
 };
@@ -57,15 +57,20 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
   useEffect(() => { void loadSlots(); }, []);
   const [picked, setPicked] = useState<string[]>(hub?.prefill?.services ?? []);
   const [where, setWhere] = useState(hub?.prefill?.propertyId ?? hub?.properties[0]?.id ?? "new");
-  const known = hub?.properties.find((p) => p.id === where)?.size ?? null; // this address already has a driveway size
+  const place = hub?.properties.find((p) => p.id === where);
+  const known = place?.size ?? null; // this address already has a driveway size
   const [plan, setPlan] = useState("One-time visit");
   const [size, setSize] = useState("Standard");
   const words = priceLabels(prices, plan === "Every snowfall"); // the price book's prices, as the server's estimate uses them
+  const [extraWalk, setExtraWalk] = useState(false);
+  const [icemelt, setIcemelt] = useState(false);
   const [photos, setPhotos] = useState<File[]>([]);
   const [state, setState] = useState<{ status: "idle" | "sending" | "done" | "error"; msg?: string; at?: "services"; upload?: string; estimate?: string; id?: number; sent?: number; unsent?: number; lines?: string[]; next?: string }>({ status: "idle" });
   const shovel = picked.includes("Snow shovelling");
   const quoted = picked.some((s) => s !== "Snow shovelling") || (shovel && (known ?? size) === "Oversized"); // same rule as the server
   const assess = picked.some((s) => s !== "Snow shovelling"); // these get an on-site look first (same rule as the server)
+  // The same sum as the server's estimate, for what is picked right now. A size we already hold brings its own extra sidewalk.
+  const snow = estimate({ services: ["Snow shovelling"], plan, icemelt, size: known ?? size, extraWalk: known ? place!.extraWalk : extraWalk && size !== "Oversized" }, prices);
   const days = (slots?.days ?? []).filter((d) => d.windows.length);
   const pickTime = assess && days.length > 0;
   const day = days.find((d) => d.date === dayPick) ?? days[0];
@@ -203,8 +208,8 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
             <fieldset>
               <legend className="mb-2 font-semibold">Add-ons</legend>
               <div className="space-y-2">
-                {!known && <label className={choice}><input type="checkbox" name="extraWalk" className="size-5 shrink-0" /> <span className="flex-1">Corner lot or extra sidewalk</span><span className="shrink-0 font-semibold tabular-nums">{words.walk}</span></label>}
-                <label className={choice}><input type="checkbox" name="icemelt" className="size-5 shrink-0" /> <span className="flex-1">Add ice melt</span><span className="shrink-0 font-semibold tabular-nums">{words.iceMelt}</span></label>
+                {!known && <label className={choice}><input type="checkbox" name="extraWalk" checked={extraWalk} onChange={(e) => setExtraWalk(e.target.checked)} className="size-5 shrink-0" /> <span className="flex-1">Corner lot or extra sidewalk</span><span className="shrink-0 font-semibold tabular-nums">{words.walk}</span></label>}
+                <label className={choice}><input type="checkbox" name="icemelt" checked={icemelt} onChange={(e) => setIcemelt(e.target.checked)} className="size-5 shrink-0" /> <span className="flex-1">Add ice melt</span><span className="shrink-0 font-semibold tabular-nums">{words.iceMelt}</span></label>
               </div>
             </fieldset>
             {!known && <p className="text-sm text-ink-soft">Prices are for the size you pick. We check every driveway on the map before the first visit; if it’s bigger, we’ll send you the right price to OK first.</p>}
@@ -269,7 +274,7 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
             {picked.map((label) => (
               <li key={label} className="flex items-baseline justify-between gap-3 py-2.5">
                 <span className="min-w-0">{label}{label === "Snow shovelling" && <span className="block text-sm text-ink-soft">{plan}{!known && ` · ${size.toLowerCase()} driveway`}</span>}</span>
-                <span className="shrink-0 tabular-nums text-ink-soft">{services.find((s) => s.label === label)?.price ?? "Quote"}</span>
+                <span className="shrink-0 tabular-nums text-ink-soft">{label === "Snow shovelling" ? snow : services.find((s) => s.label === label)?.price ?? "Quote"}</span>
               </li>
             ))}
             {showTimes && slot && <li className="py-2.5">We’ll come take a look {dayName(slot.date)}<span className="block text-sm text-ink-soft">{slots!.windows.find((w) => w.key === slot.window)?.label} {slots!.windows.find((w) => w.key === slot.window)?.hint}</span></li>}

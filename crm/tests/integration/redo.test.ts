@@ -1,6 +1,7 @@
 // Free redos against the real database: who can book, one at a time, never charged, jobs reopened and closed again.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bookRedo, type RedoInput } from "@/server/ops/redo";
+import { jobProfit } from "@/server/ops/costing";
 import { createStorm } from "@/server/ops/storms";
 import { addVisitExtra, setVisitLines, transitionVisit } from "@/server/ops/visits";
 import { tools } from "@/server/ops/voice";
@@ -50,6 +51,7 @@ describe("booking a redo", () => {
     await bookRedo(s.mine);
     expect((await redos(s.visit.id))[0].scheduledDate).toBeNull();
     expect((await notices(s.bid))[0].props).toMatchObject({ title: expect.stringContaining("needs a time") });
+    expect(await jobProfit(s.bid, s.job.id)).toMatchObject({ revenueCents: 3500, expected: false }); // the free redo adds nothing
   });
   it("clients are refused after 24 hours; staff are warned, then can", async () => {
     const s = await setup({ hoursAgo: 25 });

@@ -69,7 +69,9 @@ describe("app catalog: team", () => {
     const id = await saveTeamMember(owner, null, { name: ` Sam ${t} `, email: `Sam.${t}@Example.com`, cost: 0, active: false });
     made.users.push(id);
     const u = await db.user.findUniqueOrThrow({ where: { id } });
-    expect(u).toMatchObject({ name: `Sam ${t}`, email: `sam.${t}@example.com`, role: "CREW", active: true, color: "#1d6fd8", hourlyCostCents: 0, phone: null });
+    expect(u).toMatchObject({ name: `Sam ${t}`, email: `sam.${t}@example.com`, role: "CREW", active: true, hourlyCostCents: 0, phone: null });
+    const taken = new Set((await db.user.findMany({ where: { businessId: owner.businessId, NOT: { id } }, select: { color: true } })).map((x) => x.color));
+    expect(taken.has(u.color) && taken.size < 8).toBe(false); // a colour of their own while there is one
 
     await db.user.update({ where: { id }, data: { startAddress: `${t} Start St`, startLat: 51, startLng: -114 } });
     await saveTeamMember(owner, id, { name: `Sam ${t}`, email: `sam.${t}@example.com`, phone: "403-555-0101", color: "#0f766e", cost: 27.5, role: "OWNER", active: false });

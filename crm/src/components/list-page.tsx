@@ -64,6 +64,8 @@ export function ListPage({ title, base, params, newHref, newLabel, actions, over
   const sort = params.sort, dir = params.dir === "asc" ? "asc" : "desc";
   const filtered = filters.some((f) => f.value) || !!params.q;
   const noun = title.toLowerCase();
+  const first = filters[0]?.options.find((o) => !o.value)?.label; // what the list shows before anything is picked, e.g. "Open"
+  const narrowed = first && !first.startsWith("All") && !first.startsWith("Any") ? first : null;
   const total = at?.total ?? rows.length;
   const sortable = columns.filter((c) => c.sortable);
   const sortHref = (c: Column) => listHref(base, params, { sort: c.key, dir: sort === c.key && dir === "desc" ? "asc" : "desc", page: undefined });
@@ -127,7 +129,7 @@ export function ListPage({ title, base, params, newHref, newLabel, actions, over
       <section className={`group/list ${TILE}`}>
         <form action={base} role="search" className="flex flex-col gap-3 border-b border-line p-3 sm:flex-row sm:flex-wrap sm:items-center sm:px-4">
           <h2 className="font-display text-[0.95rem] font-semibold sm:mr-auto">
-            {filtered ? "Filtered" : "All"} {noun}
+            {filtered ? "Filtered" : narrowed ?? "All"} {noun}
             <span className="ml-2 rounded-full bg-tint px-2 py-0.5 font-sans text-xs font-medium text-ink-soft tabular-nums">{num(total)}</span>
             {filtered && <Link href={base} className="ml-3 inline-flex items-center font-sans text-sm font-medium text-blue hover:text-blue-deep max-sm:min-h-11 max-sm:align-middle">Clear</Link>}
           </h2>

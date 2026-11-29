@@ -11,6 +11,7 @@ describe("pipeline stages", () => {
     expect(requestStage({ status: "ASSESSMENT_SCHEDULED", quotes: 0, jobs: 0 })).toBe("assessment");
     expect(requestStage({ status: "NEW", quotes: 1, jobs: 0 })).toBeNull(); // the quote card takes over
     expect(requestStage({ status: "CONVERTED", quotes: 0, jobs: 1 })).toBe("won"); // booked straight to a job
+    expect(requestStage({ status: "NEW", quotes: 0, jobs: 1 })).toBe("new"); // shovelling booked, the window quote still owed
     expect(requestStage({ status: "ARCHIVED", quotes: 1, jobs: 0 })).toBe("lost");
     expect(requestStage({ status: "ARCHIVED", quotes: 0, jobs: 1 })).toBeNull(); // tidied away after the work, not lost
   });

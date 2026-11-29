@@ -6,7 +6,7 @@ import { Amount } from "@/components/billing/money";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Flash } from "@/components/flash";
 import { FilePicker } from "@/components/file-picker";
-import { Button, Card, Field, PageHeader, btn, inputCls, FormActions } from "@/components/ui";
+import { Button, Card, Field, PageHeader, btn, inputCls, FormActions, Notice } from "@/components/ui";
 import { expenseAdd, expenseDelete, expenseUpdate } from "../costing-actions";
 import { dateOnly, prettyDate, todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
@@ -38,6 +38,7 @@ export default async function Expenses({ searchParams }: PageProps<"/expenses">)
       <PageHeader title="Expenses" sub="What the business spent that isn’t tied to one job. Job costs are added on the job."
         actions={<a href={`/api/export/expenses?month=${month}`} className={btn("secondary")}><Download className="size-4" strokeWidth={1.75} aria-hidden />Download {monthName} CSV</a>} />
       <Flash error={sp.error} />
+      {sp.spent && <Notice tone="good">Expense added.</Notice>}
 
       <Card title="Add an expense" className="mb-5">
         <form action={expenseAdd}>

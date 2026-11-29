@@ -158,6 +158,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
         </>}
       />
       <Flash error={sp.error} />
+      {sp.paid && <Notice tone="good">Payment recorded.</Notice>}
       {sp.refunded && <Notice tone="good">Refund recorded. A refund receipt is on its way to the client.</Notice>}
       {settle > 0 && (
         <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm font-medium text-amber-950">

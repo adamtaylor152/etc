@@ -35,6 +35,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
   ]);
   const tags = [...new Set(tagRows.flatMap((t) => t.tags))].sort();
   const r = c.recipients;
+  const sentN = r.filter((x) => x.status === "SENT").length, unsent = Math.max(0, r.length - sentN - queued); // failed, blocked or unsubscribed since
   const days = Math.ceil(audience.length / CAMPAIGN_EMAILS_PER_DAY);
   const email = c.channel === "EMAIL";
   const parts = segments(`${c.smsBody ?? ""} Reply STOP to opt out.`).parts;
@@ -57,7 +58,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         <>
           <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat label="Recipients" value={r.length} />
-            <Stat label="Sent" value={r.filter((x) => x.status === "SENT").length} sub={queued > 0 ? `${queued.toLocaleString("en-CA")} still to go` : undefined} />
+            <Stat label="Sent" value={sentN} sub={[queued > 0 && `${figure(queued)} still to go`, unsent > 0 && `${figure(unsent)} not sent`].filter(Boolean).join(" · ") || undefined} />
             <Stat label="Opened (approx.)" value={email ? r.filter((x) => x.openedAt).length : "—"} sub={email ? undefined : "Texts can’t report this"} />
             <Stat label="Clicked" value={email ? r.filter((x) => x.clickedAt).length : "—"} sub={email ? undefined : "Texts can’t report this"} />
           </div>

@@ -43,6 +43,7 @@ export async function expenseAdd(f: FormData) {
   const receipt = file instanceof File && file.size > 0 ? { bytes: Buffer.from(await file.arrayBuffer()), contentType: file.type, filename: file.name } : undefined;
   await run(f, () => addExpense(user, { jobId: str(f, "jobId") || undefined, date: str(f, "date"), category: str(f, "category"), description: str(f, "description"), amountCents: cents(f, "amount"), gstCents: cents(f, "gst"), vendor: str(f, "vendor"), receipt }));
   revalidatePath("/expenses");
+  redirect(`${back(f)}${back(f).includes("?") ? "&" : "?"}spent=1`);
 }
 export async function expenseUpdate(f: FormData) {
   const user = await requireOwner();

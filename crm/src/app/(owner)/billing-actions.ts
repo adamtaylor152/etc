@@ -104,7 +104,7 @@ export async function paymentRecord(f: FormData) {
     await recordPaymentKeepingExtra(user, { invoiceId: str(f, "invoiceId"), method, amountCents, reference: str(f, "reference").slice(0, 100), note: str(f, "note").slice(0, 300), keepExtra: str(f, "keepExtra") === "on" });
   });
   revalidatePath("/", "layout");
-  redirect(back(f));
+  redirect(`${back(f)}${back(f).includes("?") ? "&" : "?"}paid=1`);
 }
 
 export async function paymentDelete(f: FormData) {

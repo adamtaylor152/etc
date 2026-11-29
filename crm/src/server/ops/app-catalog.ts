@@ -1,5 +1,6 @@
 // The phone app's catalog screens (owners): Settings → Price book, Team and Checklists, shaped as the web's pages show
 // them. Read models only; writes go through ops/services.ts, ops/team.ts and ops/checklists.ts, as on the web.
+import { TEAM_COLORS } from "./team";
 import type { Service, User } from "@/generated/prisma/client";
 import { db } from "../db";
 import { personName } from "../schedule";
@@ -44,7 +45,7 @@ export async function serviceDetail(businessId: string, id: string) {
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** The web's eight schedule colours. */
-export const TEAM_COLORS = ["#1d6fd8", "#0f766e", "#b45309", "#7c3aed", "#be123c", "#15803d", "#0e7490", "#4b5563"];
+export { TEAM_COLORS };
 
 const person = (u: User, me: string) => {
   const h = (u.workHours ?? {}) as Record<string, [string, string]>;
