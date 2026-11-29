@@ -512,6 +512,9 @@ describe("browser phone", () => {
       fail = `/Calls/${c.sid}`;
       expect(await ev(c.id, "accept", { CallSid: "v3:cell", Digits: "1" }, "office")).toContain("didn't work");
       expect(await get(c.id)).toMatchObject({ state: "RINGING", answeredAt: null, moving: false, agentSid: null });
+      fail = "";
+      expect(await ev(c.id, "accept", { CallSid: "v3:cell", Digits: "1" }, "office")).toContain("Someone else has this call"); // Telnyx sending the same press again doesn't count: their side was hung up
+      expect((await get(c.id)).state).toBe("RINGING");
     });
 
     it("no browser on: the caller hears it ring while the office phone does, then the apology", async () => {

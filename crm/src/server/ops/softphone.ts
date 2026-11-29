@@ -448,7 +448,7 @@ export async function phoneEvent(q: { call: string; k: string; x: string }, form
 /** They pressed 1. What their side of the call does next, or null if it's no longer there to take. */
 async function accept(c: LiveCall, x: string, sid: string): Promise<string | null> {
   if (x === "office") {
-    const got = await db.liveCall.updateMany({ where: { id: c.id, state: "RINGING" }, data: { state: "ACTIVE", answeredAt: new Date(), elsewhere: true, agentSid: sid, cellSid: sid, cellState: "taken", moving: true } });
+    const got = await db.liveCall.updateMany({ where: { id: c.id, state: "RINGING", OR: [{ cellState: null }, { cellState: { not: "gone" } }] }, data: { state: "ACTIVE", answeredAt: new Date(), elsewhere: true, agentSid: sid, cellSid: sid, cellState: "taken", moving: true } });
     if (!got.count) return doc("<Say>Someone else has this call.</Say><Hangup/>");
     try {
       await again(() => updateCall(c.customerSid!, { Texml: roomDoc(c, "customer", RINGBACK()) })); // stops the browsers ringing, too

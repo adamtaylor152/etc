@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   const left = form.get("CallStatus") === "completed"; // they hung up: Telnyx calls that "no answer" too
   if (live && !left && stillRinging(live)) return texml(waitDoc());
   // Nobody took it: close it to anyone pressing 1 from here on. If someone just did, it's theirs.
-  if (live?.state === "RINGING") { await stopRinging(live.id); live = await read(); }
+  for (let i = 0; i < 2 && live?.state === "RINGING"; i++) { await stopRinging(live.id); live = await read(); } // twice: their taking it can fail, and put it back
   // The browser was just moved to its room for a hold or transfer, which ends this Dial: the customer follows it in.
   if (live?.moving && !live.customerIn && live.state === "ACTIVE") {
     const doc = roomDoc(live, "customer", await holdUrl(live.businessId)); // first: only a customer we really send counts as sent
