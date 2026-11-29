@@ -79,6 +79,8 @@ def text(d, key, limit, required=False, multiline=False):
 
 
 def validate(d):
+    if d.get("acceptTerms") is not True:
+        raise ValueError("please accept our terms to book (if you don't see the box, reload the page)")
     b = {
         "name": text(d, "name", 100, required=True),
         "email": text(d, "email", 200, required=True),

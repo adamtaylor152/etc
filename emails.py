@@ -144,7 +144,7 @@ def customer_email(b, bid, *, services, when, site, phone, help_email, etransfer
 </td></tr></table></td></tr>
 <tr><td style="background:{NAVY};padding:28px 40px;" class="px">
 <div style="font-family:{FONT};font-size:20px;font-weight:700;color:#ffffff;line-height:1.3;">Every job helps Silas get to electrician school.</div>
-<p style="margin:8px 0 18px;font-family:{BODY_FONT};font-size:14px;line-height:1.6;color:#b9c3d8;">He's saving every dollar from etc. toward his tuition. Thanks for being part of it. Seriously.</p>
+<p style="margin:8px 0 18px;font-family:{BODY_FONT};font-size:14px;line-height:1.6;color:#b9c3d8;">After gas and supplies, what etc. earns goes toward his tuition. Thanks for being part of it. Seriously.</p>
 {_button(site + "/#story", "See how close he is", bg=NAVY, fg="#ffffff", border="#ffffff")}
 </td></tr>
 <tr><td class="px" style="padding:24px 40px 30px;font-family:{BODY_FONT};font-size:13px;line-height:1.7;color:{INK_SOFT};" align="center">

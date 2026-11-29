@@ -188,11 +188,11 @@
         <div class="group-title">How big is the driveway?</div>
         <div class="choices">
           <label class="choice"><input type="radio" name="size" value="Standard" checked><div><b>Standard</b><span>1–2 car driveway, front walk and steps</span></div><span class="price" data-size="STANDARD"></span></label>
-          <label class="choice"><input type="radio" name="size" value="Large"><div><b>Large</b><span>3 car, extra long or wide</span></div><span class="price" data-size="LARGE"></span></label>
+          <label class="choice"><input type="radio" name="size" value="Large"><div><b>Large</b><span>3 or more cars, extra long or wide</span></div><span class="price" data-size="LARGE"></span></label>
           <label class="choice"><input type="radio" name="size" value="Oversized"><div><b>Oversized</b><span>Acreage, back lane, shared or commercial</span></div><span class="price">Quote</span></label>
         </div>
         <label class="choice" id="walk-opt"><input type="checkbox" name="extraWalk" value="yes"><div><b>Corner lot or extra sidewalk</b><span>Long public sidewalk, side walk or back walkway</span></div><span class="price" id="p-walk">+$10</span></label>
-        <label class="choice"><input type="checkbox" name="icemelt" value="yes"><div><b>Add ice melt</b><span>Pet-safe, works down to –31°C</span></div><span class="price" id="p-ice">+$5</span></label>
+        <label class="choice"><input type="checkbox" name="icemelt" value="yes"><div><b>Add ice melt</b><span>Helps with ice; can affect concrete, lawns and pets</span></div><span class="price" id="p-ice">+$5</span></label>
         <label class="choice" id="cars-opt" hidden><div><b>Clean the snow off cars</b><span>Each visit. How many?</span><select name="clearCars" aria-label="How many cars to clean off" style="width:auto;min-height:44px;padding:8px 12px;margin-top:8px;display:block"></select></div><span class="price" id="p-cars"></span></label>
         <p class="muted" style="font-size:.9rem;margin:-6px 0 14px">Prices are for the size you pick. We check every driveway on the map before the first visit; if it's bigger, we'll send you the right price to OK first.</p>
       </div>
@@ -228,7 +228,7 @@
     <!-- 4. Details & payment -->
     <fieldset data-title="Details" hidden>
       <h2>A few last details</h2>
-      <p class="every-note" id="every-note" hidden>❄️ <b>No date needed.</b> You're on the every-snowfall plan, so we'll come automatically after each snowfall all winter.</p>
+      <p class="every-note" id="every-note" hidden>❄️ <b>No date needed.</b> You're on the every-snowfall plan, so we'll come automatically after each snowfall all winter. A snowfall is snow in a 24-hour period: in a longer storm, each further 24 hours with enough new snow is another visit at the same price, unless you tell us otherwise.</p>
       <label class="field" id="date-field"><span id="date-label">When would you like us?</span> <small>(optional)</small>
         <input type="date" name="date" id="date">
       </label>
@@ -257,6 +257,7 @@
       <h2>Look good?</h2>
       <ul class="review" id="review"></ul>
       <div class="total"><span>Estimate (tax included)</span><b id="total"></b></div>
+      <label class="remember"><input type="checkbox" name="acceptTerms" required> <span>I accept etc.'s <a href="terms.html" target="_blank" rel="noopener">terms of service</a></span></label>
       <label class="remember"><input type="checkbox" id="remember" checked> Remember my details on this device for next time</label>
       <p class="muted" style="margin-top:14px;font-size:.92rem">Tap <b>Send booking</b> and we'll email you a confirmation. Silas will be in touch to lock in a time. 📸 Every job includes before &amp; after photos, emailed to you when we're done.</p>
     </fieldset>
@@ -480,7 +481,7 @@
     const payload = JSON.stringify({
       name: d.name, email: d.email, phone: d.phone, address: d.address, access: d.access,
       services: d.raw, plan: form.plan.value, icemelt: form.icemelt.checked, size: d.raw.includes("Snow shovelling") ? d.size : undefined, extraWalk: d.walk, clearCars: d.cars,
-      date: d.date, notes: d.notes, payment: d.payment, website: form.website.value, smsOptIn: !!d.phone && form.smsOptIn.checked, offers: form.offers.checked, ...(geo || {}),
+      date: d.date, notes: d.notes, payment: d.payment, website: form.website.value, smsOptIn: !!d.phone && form.smsOptIn.checked, offers: form.offers.checked, acceptTerms: form.acceptTerms.checked, ...(geo || {}),
       slot: pickedSlot && d.quoted.length ? (pickedSlot.window ? { date: pickedSlot.date, window: pickedSlot.window } : { date: pickedSlot.date, start: pickedSlot.start }) : undefined,
       utm: new URLSearchParams(location.search).get("utm_source") || undefined, // which ad or post sent them (becomes the client's lead source)
       ref: new URLSearchParams(location.search).get("ref") || localStorage.getItem("etcRef") || undefined, // referral code from a friend's link
