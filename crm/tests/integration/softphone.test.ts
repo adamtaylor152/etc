@@ -448,7 +448,7 @@ describe("browser phone", () => {
     await expect(ev(c.id, "target", { CallSid: row.targetSid!, CallStatus: "in-progress" })).rejects.toThrow();
     expect(await get(c.id)).toMatchObject({ state: "ACTIVE", held: true, targetLabel: row.targetLabel });
     fail = "";
-    await ev(c.id, "target", { CallSid: row.targetSid!, CallStatus: "in-progress" });
+    await phoneState(owner, {}); // nobody's left on it and Telnyx won't say it again: the next poll finishes it
     expect(await get(c.id)).toMatchObject({ state: "TRANSFERRED", held: false });
   });
 

@@ -205,6 +205,8 @@ export async function phoneState(user: Pick<User, "id" | "businessId" | "role">,
   const me = typeof o.device === "string" && DEVICE.test(o.device) ? await db.softphone.findUnique({ where: { userId_device: { userId: user.id, device: o.device } } }) : null;
   if (me && typeof o.ready === "boolean") await db.softphone.update({ where: { id: me.id }, data: { ready: o.ready, seenAt: now } }); // a tab just watching says nothing
   const calls = await db.liveCall.findMany({ where: { AND: [live(user.businessId, now), owner ? {} : { OR: [{ userId: user.id }, ...(me ? [{ targetPhone: me.id }] : []), ...(me && o.ready === true ? [{ state: "RINGING", direction: "IN" as const, rung: { has: me.id } }] : [])] }] }, orderBy: { startedAt: "desc" }, take: 5 });
+  // A handover Telnyx wouldn't finish, with nobody left on it to press anything: the next poll carries on.
+  for (const c of calls) if (c.leaving && c.targetIn && !c.agentIn) await advance(c.id).catch((e) => console.error("softphone handover", e));
   const people = calls.some((c) => c.userId === user.id) ? (await readyPhones(user.businessId, now)).filter((p) => p.userId !== user.id) : [];
   const names = new Map((await db.user.findMany({ where: { businessId: user.businessId }, select: { id: true, name: true, email: true } })).map((u) => [u.id, u.name || u.email.split("@")[0]]));
   return {
