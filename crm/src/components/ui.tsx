@@ -5,6 +5,7 @@
 // The look lives in globals.css (tokens) and here (components): pages compose these and rarely style from scratch.
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
+import { ScrollActive } from "./scroll-active";
 
 export function Logo({ className = "" }: { className?: string }) {
   return <span className={`font-display text-2xl font-bold tracking-tight ${className}`}>etc<span className="text-sky">.</span></span>;
@@ -166,6 +167,7 @@ export function Tabs({ items, active }: { items: { href: string; label: string; 
           {t.label}{t.count != null && <span className="ml-1.5 rounded-full bg-tint px-1.5 text-xs text-ink-soft tabular-nums">{figure(t.count)}</span>}
         </Link>
       ))}
+      <ScrollActive active={active} />
     </nav>
   );
 }

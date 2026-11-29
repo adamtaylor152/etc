@@ -2,6 +2,17 @@
 import { expect, test } from "@playwright/test";
 import { STATE, unique } from "./helpers";
 
+test("snow options open under the ticked row, and the two dates say which visit they are for", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/book");
+  const snow = page.getByRole("checkbox", { name: /^Snow shovelling/ });
+  await snow.check();
+  const row = (await snow.locator("xpath=ancestor::label").boundingBox())!, options = (await page.getByRole("group", { name: "Snow shovelling: how often?" }).boundingBox())!;
+  expect(options.y - (row.y + row.height)).toBeLessThan(60);
+  await page.getByRole("checkbox", { name: /^Window cleaning/ }).check();
+  await expect(page.getByLabel(/^Preferred date for the snow visit/)).toBeVisible();
+});
+
 test("a booking from /book reaches the owner's requests", async ({ page, browser }) => {
   const name = unique("Booker");
   await page.goto("/book");
@@ -14,6 +25,7 @@ test("a booking from /book reaches the owner's requests", async ({ page, browser
   await page.getByRole("button", { name: "Send booking" }).click();
   const thanks = page.getByRole("status").getByRole("heading", { name: /^Thanks, neighbour\. Booking #\d+ is in\.$/ });
   await expect(thanks).toBeVisible();
+  await expect(page.getByRole("status").getByText("We’ll send a price")).toBeVisible();
   await expect(page.getByRole("link", { name: "Send us photos for a faster quote" })).toHaveAttribute("href", /\/u\/[\w-]{20,}$/);
   const number = (await thanks.textContent())!.match(/#(\d+)/)![1];
 

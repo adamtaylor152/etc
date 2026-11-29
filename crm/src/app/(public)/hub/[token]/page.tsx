@@ -23,6 +23,7 @@ import { addOnServices } from "@/server/ops/visits";
 import { stripeEnabled } from "@/server/stripe";
 import { referralCodeFor, referralLink } from "@/server/ops/marketing";
 import { parseSettings } from "@/server/settings";
+import { arrivalWords } from "@/server/windows";
 import { describeTiers, parseTiers } from "@/server/snow/tiers";
 import { autoPayPending, cardLabel } from "@/server/billing/autopay";
 import { hubPausePlan, hubPayAll, hubPlanAddOn, hubRemoveCard, hubRenewPlan, hubRequestWork, hubSaveCard, hubSetAutoPay, hubSetTexts, hubVisitExtra } from "./actions";
@@ -75,7 +76,6 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
   const unpaid = invoices.map((inv, i) => ({ inv, href: `/i/${invoiceLinks[i]}` })).filter(({ inv }) => inv.status === "AWAITING_PAYMENT");
   const payHere = owing > 0 && stripeEnabled(); // then paying is the page's main action, and "Book a service" steps back
   const waiting = quotes.some((q) => q.status === "AWAITING_RESPONSE");
-  const time = (d: Date) => d.toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" });
 
   const quotesCard = quotes.length > 0 && (
     <Card title="Quotes">
@@ -132,7 +132,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
                   <div className="flex items-start gap-3">
                     <CalendarDays className="mt-0.5 size-[18px] shrink-0 text-ink-soft" strokeWidth={1.75} aria-hidden />
                     <div className="min-w-0 flex-1">
-                      <p className="font-semibold tabular-nums">{v.scheduledDate ? prettyDate(dateOnly(v.scheduledDate)) : "Date to be confirmed"}{v.scheduledDate && v.startAt && !v.anytime && ` at ${time(v.startAt)}`}</p>
+                      <p className="font-semibold tabular-nums">{v.scheduledDate ? prettyDate(dateOnly(v.scheduledDate)) : "Date to be confirmed"}{v.scheduledDate && arrivalWords(v, settings.arrivalWindows)}</p>
                       <p className="text-ink-soft">{v.isRedo ? "Free redo: " : ""}{v.job.kind === "SNOW_PLAN" ? "Snow clearing" : v.job.title} · {v.property.formatted}</p>
                     </div>
                   </div>
@@ -253,7 +253,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
         )}
         <Card title="Payment history" actions={<a href={`/hub/${token}/statement`} className={textLink}>Statement</a>}>
           {payments.length ? (
-            <ul className="-my-2.5 divide-y divide-line-soft">{payments.map((p) => <li key={p.id} className="flex items-baseline justify-between gap-3 py-2.5"><span className="min-w-0 tabular-nums">{p.receivedAt.toLocaleDateString("en-CA", { timeZone: "America/Edmonton", month: "short", day: "numeric", year: "numeric" })}<span className="block text-sm text-ink-soft">{p.method === "ETRANSFER" ? "e-Transfer" : p.method.charAt(0) + p.method.slice(1).toLowerCase()} · invoice #{p.invoice.number}</span></span><span className="shrink-0 font-semibold tabular-nums">{cad(p.amountCents - p.refundedCents)}</span></li>)}</ul>
+            <ul className="-my-2.5 divide-y divide-line-soft">{payments.map((p) => <li key={p.id} className="flex items-baseline justify-between gap-3 py-2.5"><span className="min-w-0 tabular-nums">{p.receivedAt.toLocaleDateString("en-CA", { timeZone: "America/Edmonton", month: "short", day: "numeric", year: "numeric" })}<span className="block text-sm text-ink-soft">{p.method === "ETRANSFER" ? "e-Transfer" : p.method.charAt(0) + p.method.slice(1).toLowerCase()} · invoice #{p.invoice.number}</span></span><span className="shrink-0 text-right tabular-nums"><span className="font-semibold">{cad(p.amountCents)}</span>{p.refundedCents > 0 && <span className="block text-sm text-ink-soft">{p.refundedCents < p.amountCents ? `${cad(p.refundedCents)} refunded` : "Refunded"}</span>}</span></li>)}</ul>
           ) : <p className="text-ink-soft">No payments yet. They’ll be listed here as we receive them.</p>}
         </Card>
         {(cards || card) && (

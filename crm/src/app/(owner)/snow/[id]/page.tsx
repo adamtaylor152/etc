@@ -1,18 +1,20 @@
 import { ConfirmButton } from "@/components/confirm-button";
-import { btn } from "@/components/ui";
+import { AnotherStorm } from "@/components/another-storm";
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Flash } from "@/components/flash";
 import { STORM } from "@/components/status";
-import { Badge, Button, ButtonLink, Card, Empty, Field, Input, Stat, figure } from "@/components/ui";
+import { Badge, btn, Button, ButtonLink, Card, Empty, Field, Input, Notice, Stat, figure } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
-import { Check, Clock, FileText, Route, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, Clock, FileText, Route, TriangleAlert } from "lucide-react";
 import { prettyDateTime, toLocalInput } from "@/server/dates";
 import { bylawStatus } from "@/server/snow/bylaw";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
 import { depthWords, visitProgress } from "@/server/progress";
+import { clientName } from "@/server/queries";
+import { pushSize } from "@/server/ops/storms";
 import { routeVisits } from "@/server/routing";
 import { stormCancel, stormDepth, stormSnowEnded, stormFinish, stormPush, stormStart } from "../../work-actions";
 
@@ -35,6 +37,8 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
   ]);
   const { open, done, skipped, total, pct } = visitProgress(visits);
   const live = ev.status === "ACTIVE";
+  const other = ev.status === "FORECAST" ? await db.snowEvent.findFirst({ where: { businessId: bid, status: "ACTIVE" }, orderBy: { number: "desc" } }) : null;
+  const adds = live ? await pushSize(ev) : 0;
   const here = `/snow/${id}`;
   const bylaw = bylawStatus(ev.snowEndedAt, visits);
   const hrs = (h: number) => (Math.abs(h) < 1 ? `${Math.round(Math.abs(h) * 60)} min` : `${Math.round(Math.abs(h))} h`);
@@ -106,7 +110,11 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
               <form action={stormStart} className="space-y-3">{hidden}
                 {/* Never prefilled from the forecast: this is saved as the measured depth, which prices depth tiers. */}
                 <Field label="Snow so far (cm)" hint={ev.forecastCm != null ? `Forecast was ${ev.forecastCm} cm. Enter what's on the ground.` : undefined}><Input name="cm" type="number" inputMode="numeric" min={0} max={300} required /></Field>
-                <Button className="w-full">Start storm</Button>
+                {other && <>
+                  <Notice tone="warn"><Link href={`/snow/${other.id}`} className="underline">{other.name}</Link> is still going. Starting this one too can book the same driveways again, and clients who get storm messages hear from us again.</Notice>
+                  <AnotherStorm />
+                </>}
+                <Button className="w-full" variant={other ? "secondary" : "primary"}>{other ? "Start another storm" : "Start storm"}</Button>
               </form>
             </Card>
           )}
@@ -118,7 +126,17 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
               </form>
               <p className="mt-1.5 text-xs text-ink-soft">Deeper adds plans that now qualify; shallower skips visits not started yet.</p>
               <div className="mt-4 space-y-3 border-t border-line-soft pt-4">
-                <form action={stormPush}>{hidden}<Button variant="secondary" className="w-full">Still snowing: add push #{ev.pushCount + 1}</Button></form>
+                {/* Two taps, the second naming what it adds (the server checks the number). A new push closes it again. */}
+                <details key={ev.pushCount} className="group">
+                  <summary className={btn("secondary", "w-full cursor-pointer list-none")}>Still snowing: add push #{ev.pushCount + 1}<ChevronDown className="size-4 transition group-open:rotate-180" aria-hidden /></summary>
+                  <form action={stormPush} className="mt-2 space-y-3 rounded-lg bg-tint p-3">{hidden}
+                    <input type="hidden" name="push" value={ev.pushCount + 1} /><input type="hidden" name="visits" value={adds} />
+                    {adds > 0
+                      ? <><p className="text-sm">Adds <b className="font-semibold tabular-nums">{figure(adds)} visit{adds === 1 ? "" : "s"}</b> to today’s route: another round for every plan that {depth} triggers.</p>
+                        <Button className="w-full">Add {figure(adds)} visit{adds === 1 ? "" : "s"}</Button></>
+                      : <p className="text-sm">No plan’s trigger is met at {depth}, so a push would add no visits. Update the depth first.</p>}
+                  </form>
+                </details>
                 <form action={stormFinish}>{hidden}
                   <Button variant={open > 0 ? "secondary" : "primary"} className="w-full" disabled={open > 0} title={open > 0 ? "Finish or skip the remaining visits first" : undefined}><Check className="size-4" aria-hidden />Finish storm</Button>
                   {open > 0 && <p className="mt-1.5 text-xs tabular-nums text-ink-soft">Finish or skip the {figure(open)} remaining visit{open === 1 ? "" : "s"} first.</p>}
@@ -132,14 +150,14 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
         {/* The work: every stop, by community in route order. */}
         <div className="space-y-5 lg:col-span-2 lg:col-start-1 lg:row-span-2 lg:row-start-1">
           {groups.map((g) => {
-            const left = g.visits.filter((v) => ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(v.state)).length;
+            const p = visitProgress(g.visits);
             return (
-              <Card key={g.code ?? "none"} title={g.name} actions={<span className="text-xs font-medium tabular-nums text-ink-soft">{left ? `${left.toLocaleString("en-CA")} of ${g.visits.length.toLocaleString("en-CA")} to do` : `${g.visits.length.toLocaleString("en-CA")} stop${g.visits.length === 1 ? "" : "s"}, none left`}</span>}>
+              <Card key={g.code ?? "none"} title={g.name} actions={<span className="text-xs font-medium tabular-nums text-ink-soft">{figure(p.done)} of {figure(p.total)} done</span>}>
                 <ul className="-my-1 divide-y divide-line-soft">
                   {g.visits.map((v) => (
                     <li key={v.id}>
                       <Link href={`/visits/${v.id}`} className="-mx-2 flex min-h-11 items-center justify-between gap-3 rounded-lg px-2 py-2 text-sm hover:bg-tint">
-                        <span className="min-w-0"><span className="font-semibold">{v.property.formatted}</span>{v.pushNumber && v.pushNumber > 1 && <span className="tabular-nums text-ink-soft"> · push {v.pushNumber}</span>}{v.isReturn && <span className="text-ink-soft"> · return visit</span>}</span>
+                        <span className="min-w-0"><span className="font-semibold">{v.property.formatted}</span><span className="block tabular-nums text-ink-soft">{clientName(v.job.client)}{v.pushNumber && v.pushNumber > 1 && ` · push ${v.pushNumber}`}{v.isReturn && " · return visit"}</span></span>
                         <Badge tone={v.state === "COMPLETED" ? "green" : v.state === "SKIPPED" || v.state === "CANCELLED" ? "gray" : "blue"}>{v.state === "COMPLETED" ? "Done" : v.state === "SKIPPED" ? (v.skipReason === "BELOW_TRIGGER" ? "Below trigger" : "Skipped") : v.state === "CANCELLED" ? "Cancelled" : v.state === "EN_ROUTE" ? "On the way" : v.state === "IN_PROGRESS" ? "On site" : "To do"}</Badge>
                       </Link>
                     </li>

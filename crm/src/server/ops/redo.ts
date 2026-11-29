@@ -13,6 +13,8 @@ import { TransitionError } from "../status/visit";
 import { windowHint } from "../windows";
 import { alertAssigned } from "./assign-alerts";
 
+/** A redo that is booked and not done yet. */
+export const OPEN_REDO = ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"];
 /** How long after a visit is done its client can book a redo themselves. Staff can any time, with a warning. */
 export const REDO_HOURS = 24;
 const HOUR = 3_600_000;
@@ -27,7 +29,7 @@ export const pastWindow = (v: Pick<Facts, "completedAt">, now = new Date()) => !
 /** Why this visit can't have a redo (null = it can). `client`: booking it themselves, so only within the window and only once. Pure, unit-tested. */
 export function redoRefusal(v: Facts, by: "client" | "staff", now = new Date()): string | null {
   if (v.state !== "COMPLETED") return "Only a visit that's done can be redone";
-  if (v.redos.some((r) => ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(r.state))) return "A redo is already booked for this visit";
+  if (v.redos.some((r) => OPEN_REDO.includes(r.state))) return "A redo is already booked for this visit";
   // Reopening one of these would start its storms, repeats and invoices again.
   if (v.job.closedAt && v.job.kind !== "ONE_OFF") return "This plan has ended, so it can't be redone online";
   if (by === "staff") return null;
