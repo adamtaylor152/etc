@@ -41,6 +41,7 @@ With no assistant, a call nobody answers hears a short "sorry" and gets the usua
   once the browser that opened the room has gone, Telnyx sends no more room events: each person's own "answered" is used.
 - **Events:** `/api/telnyx/voice/event`, signed by Telnyx. `advance()` does whatever was asked and isn't done yet, so events can
   come in any order or twice.
+- **A lost "it's over":** every minute the server asks Telnyx whether each open call is still up, and closes the ones that aren't.
 - **Leaving the team:** they stop ringing at once; their Telnyx login is deleted that night.
 
 Limits: one tab per browser is the phone. A reload or closing the tab ends the call (it warns first); moving around the CRM doesn't.

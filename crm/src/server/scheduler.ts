@@ -11,7 +11,7 @@ import { syncTelnyxCalls } from "./ops/calls";
 import { retryTranscripts } from "./ops/call-summary";
 import { db } from "./db";
 import { env } from "./env";
-import { sweepSoftphones } from "./ops/softphone";
+import { reconcileCalls, sweepSoftphones } from "./ops/softphone";
 import { sweepRateLimits } from "./http";
 import { sweepExpiredTokens } from "./tokens";
 import { reminderDue } from "./billing/invoice";
@@ -42,6 +42,7 @@ let lastHourly = 0;
 export async function tick() {
   await processOutbox();
   markTick(); // heartbeat for /api/healthz: set once the outbox run finishes
+  await reconcileCalls().catch((e) => console.error("softphone reconcile", e));
   await retryTextMedia();
   // The "last run" clocks are set only once this container holds the lock: one that found another container mid-run (a
   // deploy overlapping the old one) tries again next minute instead of waiting a whole hour. Every run is idempotent.
