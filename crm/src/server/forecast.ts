@@ -29,17 +29,36 @@ export function trimForecast(input: unknown): Period[] {
   return out;
 }
 
-/** Snow cm per Calgary calendar day. ponytail: 1 mm water ≈ 1 cm snow; real ratios run ~5:1 to 20:1. */
+/** cm of snow per mm of water. Calgary's cold, dry snow runs well above the textbook 10:1, and forecasts
+ *  under-call it, so we use 15:1. ponytail: one fixed ratio; the Reports forecast check says what the
+ *  storms actually came in at. Keep public/forecast.js in step. */
+export const SNOW_RATIO = 1.5;
+
+/** Snow cm per Calgary calendar day. */
 export function snowByDay(periods: Period[]): { day: string; cm: number; lo: number | null; hi: number | null }[] {
   const days = new Map<string, { cm: number; lo: number | null; hi: number | null }>();
   for (const p of periods) {
     const day = format(new TZDate(Date.parse(p.t), TZ), "yyyy-MM-dd");
     const d = days.get(day) ?? { cm: 0, lo: null, hi: null };
-    if (p.s.includes("snow") || p.s.includes("sleet")) d.cm += p.p;
+    if (p.s.includes("snow") || p.s.includes("sleet")) d.cm += p.p * SNOW_RATIO;
     if (p.a != null) { d.lo = d.lo == null ? p.a : Math.min(d.lo, p.a); d.hi = d.hi == null ? p.a : Math.max(d.hi, p.a); }
     days.set(day, d);
   }
   return [...days].map(([day, d]) => ({ day, ...d, cm: Math.round(d.cm * 10) / 10 })).sort((a, b) => a.day.localeCompare(b.day));
+}
+
+/** The note the scheduler puts on storms it opens from the forecast: only those have a real forecast depth
+ *  (a storm started by hand carries what the owner saw outside). */
+export const AUTO_NOTE = "Created automatically from the forecast.";
+
+/** How finished, forecast-opened storms measured against their forecast. ratio = the cm-per-mm that would have
+ *  matched on the whole. ponytail: forecastCm is the snowiest forecast day, a storm can span two; fine as a trend.
+ *  Only storms whose depth was set again after the start count: the depth at the start is snow so far, not the total. */
+export function forecastCheck(storms: { id: string; status: string; notes: string | null; forecastCm: number | null; measuredCm: number | null }[], depthUpdated: ReadonlySet<string>) {
+  const s = storms.filter((e) => e.status === "COMPLETED" && e.notes === AUTO_NOTE && e.forecastCm && e.measuredCm != null && depthUpdated.has(e.id));
+  if (!s.length) return null;
+  const f = s.reduce((a, e) => a + e.forecastCm!, 0), m = s.reduce((a, e) => a + e.measuredCm!, 0);
+  return { n: s.length, under: s.filter((e) => e.measuredCm! > e.forecastCm!).length, avgDiffCm: Math.round(((m - f) / s.length) * 10) / 10, ratio: Math.round(SNOW_RATIO * (m / f) * 10) };
 }
 
 let cache: { at: number; periods: Period[] } | null = null;

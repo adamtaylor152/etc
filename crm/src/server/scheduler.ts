@@ -11,11 +11,12 @@ import { syncTelnyxCalls } from "./ops/calls";
 import { retryTranscripts } from "./ops/call-summary";
 import { db } from "./db";
 import { env } from "./env";
+import { reconcileCalls, sweepSoftphones } from "./ops/softphone";
 import { sweepRateLimits } from "./http";
 import { sweepExpiredTokens } from "./tokens";
 import { reminderDue } from "./billing/invoice";
 import { addDays, dateOnly, todayLocal, toDbDate, TZ } from "./dates";
-import { forecast, snowByDay } from "./forecast";
+import { AUTO_NOTE, forecast, snowByDay } from "./forecast";
 import { generateRecurringVisits } from "./ops/jobs";
 import { applyLateFees, billingEmailFor, invoiceRecurringPeriods, invoiceSeasonalInstalments, invoiceUnbilled } from "./ops/invoices";
 import { isInvoiceDay } from "./billing/periods";
@@ -41,6 +42,7 @@ let lastHourly = 0;
 export async function tick() {
   await processOutbox();
   markTick(); // heartbeat for /api/healthz: set once the outbox run finishes
+  await reconcileCalls().catch((e) => console.error("softphone reconcile", e));
   await retryTextMedia();
   // The "last run" clocks are set only once this container holds the lock: one that found another container mid-run (a
   // deploy overlapping the old one) tries again next minute instead of waiting a whole hour. Every run is idempotent.
@@ -101,6 +103,7 @@ async function hourly() {
   await automation("campaignsSent", async () => { await markScheduledSent(); });
   await daily("dailyDigest", hour, 6, 9, dailyDigest);
   await automation("rateLimitSweep", () => sweepRateLimits());
+  await daily("softphoneSweep", hour, 4, 23, () => sweepSoftphones()); // once a day: browser phones of people who left
   if (hour === 4) await automation("linkTokenSweep", () => sweepExpiredTokens(db)); // once a day: links that expired
   await automation("opsAlerts", opsAlerts);
 }
@@ -218,10 +221,10 @@ async function snowAlert() {
   const hit = plansTriggered(plans, Math.floor(peak), season.defaultTriggerCm).length;
   if (!hit) return;
   const first = days.find((d) => d.cm >= 1)!.day;
-  // Storm prep: a FORECAST storm is waiting on the Snow page, so storm morning is one tap ("Start").
+  // Storm prep: a FORECAST storm is waiting on the Snow page, so storm morning is the real depth and one tap ("Start").
   const open = await db.snowEvent.findFirst({ where: { businessId: biz.id, OR: [{ status: { in: ["FORECAST", "ACTIVE"] } }, { snowStartedAt: toDbDate(first) }] } });
   const owner = open ? null : await db.user.findFirst({ where: { businessId: biz.id, active: true }, orderBy: { createdAt: "asc" } });
-  if (owner) await createStorm(owner, { forecastCm: Math.round(peak), day: first, notes: "Created automatically from the forecast." });
+  if (owner) await createStorm(owner, { forecastCm: Math.round(peak), day: first, notes: AUTO_NOTE });
   for (const to of env.ownerEmails) {
     await enqueue(db, {
       businessId: biz.id, template: "owner.snow_alert", to, priority: 3, dedupeKey: `snow-alert:${first}:${to}`,

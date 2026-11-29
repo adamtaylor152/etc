@@ -48,13 +48,11 @@ test("quote to paid invoice", async ({ page }) => {
     await expect(page.getByRole("heading", { name: "Done", level: 2 })).toBeVisible();
   });
 
-  await test.step("invoice it and record an e-Transfer", async () => {
+  await test.step("it was invoiced on Done; record an e-Transfer", async () => {
     await page.goto(jobUrl);
-    await page.getByRole("button", { name: "Create invoice" }).click();
+    await page.locator('main a[href^="/invoices/"]').first().click();
     await page.waitForURL(/\/invoices\/\w+$/);
     await expect(page.getByRole("heading", { level: 1, name: /· \$120\.00$/ })).toBeVisible();
-    await page.getByRole("button", { name: "Send invoice" }).click();
-    await expect(page.getByRole("status").filter({ hasText: `Invoice emailed to ${client.email}` })).toBeVisible();
     await page.getByLabel("Amount ($)").fill("120.00");
     await page.getByLabel("Method").selectOption({ label: "e-Transfer" });
     await page.getByLabel("Reference").fill("E2E-REF");
@@ -63,9 +61,10 @@ test("quote to paid invoice", async ({ page }) => {
     await expect(page.getByRole("listitem").filter({ hasText: "e-Transfer · E2E-REF" })).toContainText("$120.00");
   });
 
-  // Mail only ever goes through the outbox (the test server never sends it): the quote and invoice were queued.
+  // Mail only ever goes through the outbox (the test server never sends it): the quote, and one email for the finished job and its invoice.
   const queued = await sql<{ template: string }>(`select template from "EmailMessage" where "clientId" = $1 order by "createdAt"`, [client.id]);
-  expect(queued.map((r) => r.template)).toEqual(expect.arrayContaining(["quote.sent", "invoice.sent", "payment.receipt"]));
+  expect(queued.map((r) => r.template)).toEqual(expect.arrayContaining(["quote.sent", "visit.done", "payment.receipt"]));
+  expect(queued.map((r) => r.template)).not.toContain("invoice.sent");
 });
 
 test("a quote that can't be saved keeps what was typed, on create and on edit", async ({ page }) => {

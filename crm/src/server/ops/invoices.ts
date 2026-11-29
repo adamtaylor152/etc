@@ -1,7 +1,7 @@
 // Invoices and payments: unbilled charges -> draft invoice -> send -> payment (cash / e-Transfer / card) -> receipt.
 import type { PaymentMethod, PaymentTerms, Prisma } from "@/generated/prisma/client";
 import { REFUND_KEPT_LINE, billingEmail, depositCents, depositCredit, depositOnJobInvoice, depositPastPrice, depositRefundSplit, draftEditProblem, dueDate, lateFeeDue, etransferRef, invoiceTotals, invoiceTotalsWithCredits, isCreditLine, refundSettleCents, statusAfterPayments, workNetCents } from "../billing/invoice";
-import { splitOverpayment } from "../billing/adjustments";
+import { etransferTips, splitOverpayment } from "../billing/adjustments";
 import { instalmentKey, instalmentSchedule } from "../billing/instalments";
 import { periodKey, periodLabel, periodsDue, prorate } from "../billing/periods";
 import { dateOnly, todayLocal, toDbDate } from "../dates";
@@ -15,6 +15,7 @@ import { qualifyReferral, unqualifyReferral } from "./marketing";
 import { autoPayChargeOn, autoPayReady } from "../billing/autopay";
 import { stripeEnabled } from "../stripe";
 import { lineTotal } from "../money";
+import { shareTip, visitsFor } from "./tips";
 
 /** Address for invoices, receipts and reminders (see billingEmail). */
 export const billingEmailFor = async (tx: Tx, client: { id: string; email: string }) =>
@@ -187,8 +188,8 @@ export async function invoiceUnbilled(user: Actor, where: { clientId: string; jo
 }
 
 /** Fixed-price job: invoice the job's line items once. */
-export async function invoiceFixedJob(user: Actor, jobId: string) {
-  return db.$transaction(async (tx) => {
+export async function invoiceFixedJob(user: Actor, jobId: string, outer?: Tx) {
+  const run = async (tx: Tx) => {
     const job = await tx.job.findFirstOrThrow({ where: { id: jobId, businessId: user.businessId }, include: { lineItems: { orderBy: { sortOrder: "asc" } } } });
     if (job.billingType !== "FIXED_PRICE") throw new TransitionError("This job is billed per visit");
     if (job.kind === "RECURRING") throw new TransitionError("This job's fixed price is invoiced automatically each month");
@@ -197,7 +198,8 @@ export async function invoiceFixedJob(user: Actor, jobId: string) {
       clientId: job.clientId, propertyId: job.propertyId, jobId, subject: job.title,
       lines: job.lineItems.map((l) => ({ name: l.name, quantity: Number(l.quantity), unitPriceCents: l.unitPriceCents, totalCents: l.totalCents, jobId })),
     });
-  });
+  };
+  return outer ? run(outer) : db.$transaction(run);
 }
 
 /** Billing run: one draft per client for everything unbilled (snow-plan charges grouped per storm). */
@@ -363,6 +365,9 @@ export async function sendInvoice(user: Actor, invoiceId: string, tx?: Tx) {
     if (inv.status === "DRAFT") await issueInvoice(t, inv.id);
     const to = await billingEmailFor(t, inv.client);
     if (user.id && !to.trim()) throw new TransitionError(`${inv.client.firstName} has no email address. Add one first${inv.status === "DRAFT" ? ", or mark the invoice sent" : ""}.`);
+    // The "all done" email for this work is still waiting to go to the same address: it carries the invoice, so they get one email.
+    const visits = await visitsFor(t, inv.id);
+    if (visits.length && await t.emailMessage.count({ where: { businessId: user.businessId, template: "visit.done", status: "QUEUED", to, entityId: { in: visits.filter((v) => v.state === "COMPLETED").map((v) => v.id) } } })) return;
     if (await queuedRecently(t, { businessId: user.businessId, template: "invoice.sent", entityId: inv.id, to })) return; // a double click
     await enqueue(t, {
       businessId: user.businessId, template: "invoice.sent", to, replyTo: env.helpEmail, priority: 3, props: { invoiceId: inv.id },
@@ -419,7 +424,14 @@ export async function recordPayment(user: Actor, input: {
     if (input.stripePaymentIntentId && await tx.payment.findUnique({ where: { stripePaymentIntentId: input.stripePaymentIntentId } })) return null; // webhook replay
     // More than is owed (two payments crossing, an e-Transfer for the wrong amount): the invoice takes its balance and
     // the rest is kept as account credit, linked to this payment. The owner's own form asks first (recordPaymentKeepingExtra).
-    const { appliedCents, creditCents: extraCents } = splitOverpayment(inv.totalCents - inv.amountPaidCents, input.amountCents);
+    const { appliedCents, creditCents } = splitOverpayment(inv.totalCents - inv.amountPaidCents, input.amountCents);
+    let extraCents = creditCents;
+    // An e-Transfer that is over by exactly the tip they picked (or one we suggested) is the tip, not an overpayment.
+    let tip = input.tipCents ?? 0;
+    if (!tip && input.method === "ETRANSFER" && extraCents > 0 && appliedCents > 0 && etransferTips(inv, parseSettings((await tx.business.findUniqueOrThrow({ where: { id: inv.businessId } })).settings).tipsEnabled).includes(extraCents)) {
+      tip = extraCents;
+      extraCents = 0;
+    }
     // A deposit already credited (part-paid, before the rule that credits only closed deposits): what comes in now is
     // that deposit's leftover credit, which the next invoice takes off and a refund takes back (takeBackDeposit).
     if (inv.kind === "DEPOSIT" && inv.appliedToInvoiceId && appliedCents > 0) await tx.clientCredit.create({ data: { businessId: user.businessId, clientId: inv.clientId, amountCents: appliedCents, reason: `Rest of deposit (invoice #${inv.number})` } });
@@ -427,7 +439,7 @@ export async function recordPayment(user: Actor, input: {
       data: {
         businessId: user.businessId, clientId: inv.clientId, invoiceId: inv.id, method: input.method, amountCents: appliedCents,
         reference: input.reference || null, note: input.note || null, stripePaymentIntentId: input.stripePaymentIntentId,
-        stripeCheckoutSessionId: input.stripeCheckoutSessionId, feeCents: input.feeCents, tipCents: input.tipCents || null, recordedById: user.id ?? undefined,
+        stripeCheckoutSessionId: input.stripeCheckoutSessionId, feeCents: input.feeCents, tipCents: tip || null, recordedById: user.id ?? undefined,
         unmatchedPaymentId: input.unmatchedPaymentId, ...(input.receivedAt ? { receivedAt: input.receivedAt } : {}),
       },
     });
@@ -437,6 +449,7 @@ export async function recordPayment(user: Actor, input: {
       await logActivity(tx, { businessId: user.businessId, type: "payment.credit_added", entityType: "Client", entityId: inv.clientId, actorType: user.id ? "USER" : "SYSTEM", actorUserId: user.id ?? undefined, clientId: inv.clientId, data: { amountCents: extraCents, reason } });
       for (const to of env.ownerEmails) await enqueue(tx, { businessId: user.businessId, template: "owner.notice", to, priority: 4, dedupeKey: `payment:${p.id}:overpaid:${to}`, props: { title: `Invoice #${inv.number} was overpaid`, body: `$${(extraCents / 100).toFixed(2)} more than it owed came in. It is saved as account credit and comes off their next invoice; refund it instead if you prefer.`, path: `/invoices/${inv.id}` } });
     }
+    await shareTip(tx, p);
     await recompute(tx, inv.id);
     await qualifyReferral(tx, inv.clientId);
     const client = await tx.client.findUniqueOrThrow({ where: { id: inv.clientId } });

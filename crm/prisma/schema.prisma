@@ -285,12 +285,73 @@ model User {
   createdAt   DateTime  @default(now())
   sessions    Session[]
   visitAssignments VisitAssignee[]
+  tipShares        TipShare[]
   taskAssignments  TaskAssignee[]
   timeEntries      TimeEntry[]
   pushSubscriptions PushSubscription[]
   appPushTokens     AppPushToken[]
+  softphones        Softphone[]
 
   @@unique([businessId, email])
+}
+
+// A browser someone answers calls in (src/server/ops/softphone.ts): its own Telnyx login. `ready` + a fresh `seenAt` = it rings.
+model Softphone {
+  id           String   @id @default(cuid())
+  businessId   String
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device       String // random id the browser keeps
+  credentialId String // Telnyx telephony credential
+  sipUsername  String
+  ready        Boolean  @default(false)
+  seenAt       DateTime @default(now())
+  createdAt    DateTime @default(now())
+
+  @@unique([userId, device])
+  @@index([businessId, ready, seenAt])
+}
+
+// A call going on now, for the screen pop and the softphone's hold and transfer (ops/softphone.ts). The call log has the
+// record; these rows are swept after two days. `want*`/`leaving` are what we asked for, the rest is what Telnyx confirmed.
+model LiveCall {
+  id          String        @id @default(cuid())
+  businessId  String
+  clientId    String?
+  direction   TextDirection
+  number      String // the customer's
+  state       String // RINGING | ACTIVE | TRANSFERRED | ENDED
+  customerSid String?       @unique
+  agentSid    String?
+  userId      String? // who has it in their browser
+  softphoneId String?
+  elsewhere   Boolean       @default(false) // answered on the office phone: nothing to control here
+  roomSid     String? // Telnyx conference, once the call is in one
+  rung        String[]      @default([]) // Softphone ids this call rang
+  cellSid     String? // the office phone's own leg
+  cellState   String? // ringing | asking (picked up, hasn't pressed 1) | taken | gone
+  moving      Boolean       @default(false) // the browser's side told to join the room
+  customerSent Boolean      @default(false) // ...and the customer's
+  started     Boolean       @default(false) // Telnyx says the room is running: holds sent before that are lost
+  customerIn  Boolean       @default(false)
+  agentIn     Boolean       @default(false)
+  agentLabel  String        @default("agent") // our side's name in the room (the transfer's, once it's been handed over)
+  wantHold    Boolean       @default(false)
+  held        Boolean       @default(false)
+  targetTo    String? // transfer: a number or sip address
+  targetName  String?
+  targetPhone String? // ...to one of our browsers: its Softphone id
+  targetLabel String?
+  targetAsk   Boolean       @default(false) // one of our people's phones: they press 1 to take it
+  targetSid   String?
+  targetIn    Boolean       @default(false)
+  tried       String[]      @default([]) // Softphone ids rung since a transfer nobody took
+  leaving     Boolean       @default(false) // hand the call over as soon as the target answers
+  startedAt   DateTime      @default(now())
+  answeredAt  DateTime?
+  endedAt     DateTime?
+
+  @@index([businessId, state, startedAt])
 }
 
 // A phone with the etc. app that allowed notifications: its Expo push token (src/server/push.ts sends to these as
@@ -796,6 +857,12 @@ model Visit {
   lineOverrides          Json? // this visit only: [{ name, description?, quantity, unitPriceCents }] charged instead of the job's lines
   isReturn               Boolean     @default(false) // a return visit on the same storm (the city plough buried the driveway end)
   returnPriceCents       Int? // return visit: what it bills when done; null = included, no charge
+  isRedo                 Boolean     @default(false) // a free redo (ops/redo.ts): never charged
+  redoOfId               String?
+  redoOf                 Visit?      @relation("Redo", fields: [redoOfId], references: [id], onDelete: SetNull)
+  redos                  Visit[]     @relation("Redo")
+  redoReason             String? // what the client wasn't happy with
+  redoReopenedJob        Boolean     @default(false) // the job was closed: close it again once this is done
   iceMeltBags            Decimal?    @db.Decimal(6, 2) // how much ice melt went down (the charge stays flat per visit)
   createdAt              DateTime    @default(now())
 
@@ -807,6 +874,7 @@ model Visit {
   @@unique([jobId, snowEventId, pushNumber])
   @@unique([jobId, recurrenceDate])
   @@index([businessId, scheduledDate])
+  @@index([redoOfId])
 }
 
 // Created when a visit completes; "unbilled" = invoiceLineItemId IS NULL.
@@ -874,6 +942,7 @@ model Invoice {
   remindersSent           Int           @default(0)
   lastReminderAt          DateTime?
   stripeCheckoutSessionId String?
+  tipChosenCents          Int? // the tip the client picked on the invoice page: an e-Transfer of balance + this is a tip, not an overpayment
   tapPaymentIntentId      String? // the Tap to Pay intent being collected for this invoice (src/server/ops/tap.ts startTap)
   createdAt               DateTime      @default(now())
 
@@ -963,7 +1032,7 @@ model Payment {
   amountCents             Int
   feeCents                Int?
   refundedCents           Int           @default(0)
-  tipCents                Int? // card tip on top of amountCents: never part of the invoice balance or GST
+  tipCents                Int? // tip on top of amountCents: never part of the invoice balance or GST
   tipRefundedCents        Int           @default(0) // how much of the tip went back (refunds in Stripe come off the tip first)
   receivedAt              DateTime      @default(now())
   reference               String?
@@ -971,6 +1040,7 @@ model Payment {
   stripePaymentIntentId   String?       @unique
   stripeCheckoutSessionId String?
   recordedById            String?
+  tipShares               TipShare[]
   unmatchedPaymentId      String?
   unmatchedPayment        UnmatchedPayment? @relation(fields: [unmatchedPaymentId], references: [id])
   createdAt               DateTime      @default(now())
@@ -1223,6 +1293,22 @@ model CallLog {
 
   @@index([businessId, clientId, startedAt])
   @@index([assistantCallId])
+}
+
+// Who a payment's tip goes to: the crew assigned to the work, worked out when the tip came in and kept, so a later
+// assignment change never moves money (src/server/ops/tips.ts). Net of refunds: refunding the tip brings them down.
+model TipShare {
+  id         String   @id @default(cuid())
+  businessId String
+  paymentId  String
+  payment    Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  cents      Int
+  createdAt  DateTime @default(now())
+
+  @@unique([paymentId, userId])
+  @@index([businessId, userId])
 }
 
 model VisitAssignee {

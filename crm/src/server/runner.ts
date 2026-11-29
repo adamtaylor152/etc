@@ -14,6 +14,7 @@ export type RunStop = {
   sizeNote: string | null; // snow stop whose driveway size nobody has checked yet
   extras: string[]; // one-off add-ons the client ordered for this visit: names only, crew never see prices
   isReturn: boolean; // a return visit on the same storm (never whether it's billable: crew don't see prices)
+  isRedo: boolean; redoReason: string | null; // the client wasn't happy with the last visit, and why
   storm: boolean;    // part of a storm, so a return visit can follow it once it's done
   usualMin: number | null; // what this property usually takes, once it has enough timed visits
   more: boolean; // this job has a checklist or needs the client's signature: the runner links to the stop page for them
@@ -44,12 +45,12 @@ export async function runStops(businessId: string, date: string, userId: string 
   return visits.map((v, i): RunStop => ({
     visitId: v.id, client: clientName(v.job.client), phone: v.job.client.phone, address: v.property.formatted.replace(/, Calgary.*$/, ""),
     lat: v.property.lat, lng: v.property.lng, access: [v.property.accessNotes, ...crew[i]].filter(Boolean).join(" · ") || null, gate: v.property.gateCode, pets: v.property.petNotes, hazards: v.property.hazards,
-    job: v.isReturn ? "Return visit" : v.job.kind === "SNOW_PLAN" ? "Snow" : v.job.title, snow: v.job.kind === "SNOW_PLAN" || !!v.snowEventId, iceMelt: !!v.job.iceMelt,
+    job: v.isRedo ? "Redo" : v.isReturn ? "Return visit" : v.job.kind === "SNOW_PLAN" ? "Snow" : v.job.title, snow: v.job.kind === "SNOW_PLAN" || !!v.snowEventId, iceMelt: !!v.job.iceMelt,
     state: v.state, time: v.startAt && !v.anytime ? v.startAt.toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" }) : null,
     people: who.filter((a) => a.visitId === v.id).map((a) => a.user.name || a.user.email.split("@")[0]), communityName: v.property.community?.name ?? null,
     sizeNote: sizeNote(v.job.kind === "SNOW_PLAN" || !!v.snowEventId, v.property),
     extras: extras.filter((e) => e.visitId === v.id).map((e) => e.name),
-    isReturn: v.isReturn, storm: !!v.snowEventId, usualMin: (!v.isReturn && usual.get(usualKey(v.propertyId, isSnowVisit(v)))) || null,
+    isReturn: v.isReturn && !v.isRedo, isRedo: v.isRedo, redoReason: v.redoReason, storm: !!v.snowEventId, usualMin: (!v.isReturn && usual.get(usualKey(v.propertyId, isSnowVisit(v)))) || null,
     more: !!v.job.checklistTemplateId || v.job.requireSignature,
   }));
 }

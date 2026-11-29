@@ -33,7 +33,7 @@ export const EVENT_TITLE: Record<string, string> = {
   "payment.received": "Payment received", "payment.matched": "Payment matched", "payment.deleted": "Payment removed",
   "invoice.late_fee": "Late fee added", "payment.refunded": "Payment refunded", "payment.credit_added": "Account credit added", "payment.credit_removed": "Account credit removed",
   "card.saved": "Card saved", "card.removed": "Card removed", "autopay.on": "Auto-pay turned on", "autopay.off": "Auto-pay turned off", "autopay.failed": "Automatic payment failed",
-  "visit.return_added": "Return visit added", "visit.rescheduled_by_client": "Client moved the visit",
+  "visit.return_added": "Return visit added", "visit.redo_booked": "Free redo booked", "visit.rescheduled_by_client": "Client moved the visit",
   "storm.created": "Storm created", "storm.started": "Storm started", "storm.depth": "Snow depth updated", "storm.push": "Another round added to the storm", "storm.finished": "Storm finished", "storm.cancelled": "Storm cancelled",
   "job.price_change_sent": "New price sent to the client", "job.price_accepted": "Client accepted the new price", "job.price_declined": "Client declined the new price",
   "client.unsubscribed": "Unsubscribed from marketing emails", "client.merged": "Duplicate client merged in", "client.imported": "Clients imported",

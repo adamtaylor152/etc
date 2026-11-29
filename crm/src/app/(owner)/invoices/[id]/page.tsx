@@ -1,3 +1,4 @@
+import { tipSplits } from "@/server/ops/tips";
 import { requireOwner } from "@/server/auth";
 import { invoiceAllowPartial } from "../../work2-actions";
 import { SignatureCard } from "@/components/signatures";
@@ -71,6 +72,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
   const settle = inv.status === "AWAITING_PAYMENT" ? await refundToSettle(inv.id) : 0; // a refund re-opened it: offer the clean exit
   const holdsMoney = inv.payments.some((p) => p.refundedCents < p.amountCents); // a fully refunded payment doesn't block a void
   const kept = await db.clientCredit.findMany({ where: { paymentId: { in: inv.payments.map((p) => p.id) } } }); // overpayments kept as credit
+  const splits = await tipSplits(inv.payments.filter((p) => p.tipCents).map((p) => p.id));
   const hidden = <><input type="hidden" name="id" value={inv.id} /><input type="hidden" name="back" value={here} /></>;
   const fields = { id: inv.id, back: here };
   const canPay = open && balance > 0;
@@ -237,7 +239,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
                         </div>
                         <div className="text-right">
                           <Amount cents={p.amountCents} className="font-semibold" />
-                          {p.tipCents ? <span className="block text-xs tabular-nums text-ink-soft">plus {cad(p.tipCents)} tip</span> : null}
+                          {p.tipCents ? <span className="block text-xs tabular-nums text-ink-soft">plus {cad(p.tipCents)} tip{p.tipRefundedCents > 0 && ` (${cad(p.tipRefundedCents)} refunded)`}: {splits.get(p.id)?.map((x) => `${x.name} ${cad(x.cents)}`).join(", ") ?? (p.tipRefundedCents >= p.tipCents ? "nothing left to split" : "nobody assigned, so not split")}</span> : null}
                           {extra > 0 && <span className="block text-xs tabular-nums text-ink-soft">plus {cad(extra)} kept as credit</span>}
                           {p.refundedCents > 0 && <span className="block text-xs font-medium tabular-nums text-red-700">{cad(p.refundedCents)} refunded</span>}
                         </div>

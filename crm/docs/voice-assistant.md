@@ -33,6 +33,9 @@ What callers hear:
     carries on as for a known number.
   - **New:** services, prices and booking only.
 
+**What it knows about the business** is on Settings › Phone assistant: questions and answers you edit, starting from the
+website's FAQ, service area and terms. Changes apply on the next call. Prices stay in the price book.
+
 After a call:
 - **Cut-off bookings** get a text with a booking link (Settings › "Finish-your-booking text", on by default): once per
   number per day, not in quiet hours, and not if they booked, were promised a call back, or texted STOP.
@@ -128,14 +131,18 @@ Pass the value `identify` returned for callers on any other number.
 |---|---|---|
 | `lookup_caller` | none | `{known, first_name, addresses}` from caller ID. Only needed if the greeting didn't load. |
 | `identify` | `phone` or `address`, plus `name` if several clients share the address | Finds an existing client calling from a number we don't have. Returns `account`. |
-| `services` | none | Price list, arrival windows, how to pay. |
+| `services` | none | Price list and arrival windows. |
+| `business_info` | none | What it may say about the business: the answers on Settings › Phone assistant. |
 | `open_times` | none | Open days and windows for an on-site look (any service but snow shovelling). |
 | `book` | `address`, `services` (array of service names), `plan` ("One-time visit" or "Every snowfall", snow only), `size` ("Standard", "Large" or "Oversized", snow only), `payment` ("Cash" or "e-Transfer"), `icemelt` (bool), `access`, `notes`, `date` (one-time snow shovelling: the day they want, or leave it out for the next snowfall; other services: the on-site look's day, with `window` from `open_times`). New clients also need `name` and `email`. | Books it, emails the confirmation and tells you. For a one-time shovel with a big storm (10 cm+) coming later that week, the reply has an `offer` to book that day too. |
 | `my_account` | none | Their addresses, upcoming visits (with `visit_id` and when we'll arrive) and the balance owing. |
 | `reschedule_times` | `visit_id` | Open days and windows for that visit. |
 | `move_visit` | `visit_id`, `date`, `window` | Moves it, emails the client and alerts the crew. |
+| `redo_times` | `visit_id` (only if there are several) | Open times for a free redo of a visit finished in the last 24 hours. |
+| `book_redo` | `visit_id`, `reason`, and `date` + `window` from `redo_times` (neither if no time works) | Books the redo at no charge and tells you. Refused after 24 hours, or if it's been redone once. |
 | `text_link` | none | Texts their client page link (visits, invoices, card payment) to the number they're calling from. |
 | `storm_status` | none | During a storm: how the route is going, up to how many stops are ahead of them, and a rough time. |
+| `snow_forecast` | none | The week's snow in centimetres, by day, and whether their plan would come if it falls as forecast (its own trigger depth). |
 | `photo_link` | `what` (the job), `address`; new clients also need `name` | Texts a link to send photos, for quoting without a visit. Makes the quote request if they haven't just booked one. |
 | `request_callback` | `reason` | Adds a "Call back …" task for today and sends you an owner notice. |
 
@@ -173,6 +180,12 @@ Unknown number: the greeting asks if they're new or existing.
 Odd jobs that need a quote: offer to text a photo link so it can be priced without a visit, and call photo_link. If they'd
 rather have someone look, offer times from open_times.
 
+Not happy with a visit: say sorry, ask what wasn't right, and call redo_times. If a visit can be redone, offer times and call
+book_redo; it's always free. If it can't, call request_callback and don't promise a free redo.
+
+Snow: "how much snow", "is it going to snow" or "will you come": call snow_forecast and give the amount and day, then whether their
+plan would come. Say "about" and "if it comes in as forecast"; we go by what actually falls. Never promise a visit.
+
 Storm: for "when will you get here" while a storm is being worked, call storm_status and use its words. Say "up to" with
 stops and "roughly" with times, never a promise.
 
@@ -180,10 +193,15 @@ By text ({{telnyx_conversation_channel}} is not phone_call): keep answers under 
 no greeting speech and no "office" transfer; offer request_callback instead. Confirm details back before booking.
 
 Always:
+- General questions (area, timing, what's included, cancelling, paying, who we are): call business_info and answer only
+  from it. If it isn't there, say you're not sure and offer a call back. Never guess.
 - Prices come from services; never make up a price. Anything without one is "quoted after a quick look".
 - If they say "office", or insist on a person, use the office transfer. If that doesn't connect, call
   request_callback with a one-line reason.
 - For anything you can't do (odd-job quotes, complaints, damage, billing disputes), call request_callback.
+- Addresses: say house numbers as people do: 128 is "one twenty-eight", 255 "two fifty-five", 1204 "twelve oh four", never
+  "one hundred and twenty-eight". Always the whole quadrant: Southwest, Northwest, Southeast, Northeast; never "SW" or letters.
+  Tools give addresses already worded; say them as given.
 - If a tool returns "error", follow what it says.
 - Before hanging up, sum up what was done ("You're booked for…", "I've texted you the link").
 ```

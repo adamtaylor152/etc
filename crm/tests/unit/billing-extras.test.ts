@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { MAX_TIP_CENTS, paymentStatusAfterRefund, refundableCents, refundIdempotencyKey, refundProblem, refundRoute, sessionTip, splitOverpayment, tipCents } from "@/server/billing/adjustments";
+import { MAX_TIP_CENTS, paymentStatusAfterRefund, refundableCents, refundIdempotencyKey, refundProblem, refundRoute, etransferTips, sessionTip, splitCents, splitOverpayment, tipCents, tipOptions } from "@/server/billing/adjustments";
 import { statusAfterPayments } from "@/server/billing/invoice";
 import { businessLines, totalRows } from "@/server/pdf/documents";
 import { cleaner, renderPdf, type PdfDoc } from "@/server/pdf/render";
@@ -61,15 +61,18 @@ describe("overpayments", () => {
 
 describe("tips", () => {
   it("presets are a percent of the invoice total; custom is dollars; anything else is no tip", () => {
-    expect(tipCents(4500, "10")).toBe(450);
-    expect(tipCents(4500, "15")).toBe(675);
-    expect(tipCents(3333, "20")).toBe(667);
+    expect(tipOptions(4500)).toEqual([{ pct: 15, cents: 700 }, { pct: 25, cents: 1100 }, { pct: 35, cents: 1600 }]); // $6.75, $11.25, $15.75 to the dollar
+    expect(tipOptions(500)).toEqual([{ pct: 15, cents: 100 }, { pct: 35, cents: 200 }]); // two that round the same show once
+    expect(tipOptions(0)).toEqual([]);
+    expect(tipCents(4500, "15")).toBe(700);
+    expect(tipCents(4500, "35")).toBe(1600);
+    expect(tipCents(500, "25")).toBe(100); // what the 25% button would have said
     expect(tipCents(4500, "custom", "7.50")).toBe(750);
     expect(tipCents(4500, "custom", "abc")).toBe(0);
     expect(tipCents(4500, "custom", "-5")).toBe(0);
     expect(tipCents(4500, "custom", "99999")).toBe(MAX_TIP_CENTS);
     expect(tipCents(4500, "")).toBe(0);
-    expect(tipCents(4500, "25")).toBe(0);
+    expect(tipCents(4500, "10")).toBe(0);
     expect(tipCents(4500, "1000")).toBe(0);
   });
   it("the webhook reads the tip back from the session and never lets it swallow the payment", () => {
@@ -125,5 +128,21 @@ describe("pdf", () => {
     expect((await PDFDocument.load(one)).getPageCount()).toBe(1);
     const long = await renderPdf({ ...doc, table: { ...doc.table, rows: Array.from({ length: 90 }, (_, i) => ({ cells: [`Visit ${i + 1} ${"a-very-long-unbroken-word".repeat(6)}`, "Dec 3, 2026", "$45"], sub: "note" })) }, notes: [{ heading: "Message", body: "line\n".repeat(120) }] });
     expect((await PDFDocument.load(long)).getPageCount()).toBeGreaterThan(3);
+  });
+});
+
+describe("sharing tips", () => {
+  it("splits to the cent and loses nothing", () => {
+    expect(splitCents(700, [1, 1])).toEqual([350, 350]);
+    expect(splitCents(1000, [1, 1, 1])).toEqual([334, 333, 333]);
+    expect(splitCents(1000, [2, 1])).toEqual([667, 333]);
+    expect(splitCents(1, [1, 1, 1])).toEqual([1, 0, 0]);
+    expect(splitCents(500, [])).toEqual([]);
+    for (let c = 0; c < 200; c++) expect(splitCents(c, [3, 1, 2, 1]).reduce((a, b) => a + b, 0)).toBe(c);
+  });
+  it("only reads an e-Transfer's extra as a tip when tips are on and it isn't a deposit", () => {
+    expect(etransferTips({ totalCents: 4500, tipChosenCents: 850, kind: "STANDARD" }, true)).toEqual([850, 700, 1100, 1600]);
+    expect(etransferTips({ totalCents: 4500, tipChosenCents: 850, kind: "STANDARD" }, false)).toEqual([]);
+    expect(etransferTips({ totalCents: 4500, tipChosenCents: null, kind: "DEPOSIT" }, true)).toEqual([]);
   });
 });

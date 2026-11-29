@@ -1,12 +1,15 @@
 /* eslint-disable @next/next/no-img-element -- private photos/signatures via signed URLs, not optimizable */
 // Visit report for the client: before & after photos from one visit (linked from the "all done" email).
 import type { Answers, ChecklistItem } from "@/server/ops/checklists";
-import { Help, LinkProblem, PageTitle } from "@/components/public/kit";
+import { Help, LinkProblem, PageTitle, tap } from "@/components/public/kit";
 import { Badge, Card, Dl } from "@/components/ui";
+import { beforeAfter } from "@/server/before-after";
 import { dateOnly, prettyDate, prettyDateTime } from "@/server/dates";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { signedMediaPath } from "@/server/media";
+import { loadForRedo, redoRefusal } from "@/server/ops/redo";
+import { getSettings } from "@/server/settings";
 import { peekToken } from "@/server/tokens";
 
 export const metadata = { title: { absolute: "Your job report · etc." } };
@@ -19,6 +22,9 @@ export default async function VisitReport({ params }: PageProps<"/v/[token]">) {
     where: { id: t.token.visitId },
     include: { property: true, job: true, attachments: { where: { deletedAt: null, sharedWithClient: true }, orderBy: { createdAt: "asc" } } },
   });
+  const video = await beforeAfter(v, v.attachments.filter((a) => a.mediaType === "IMAGE" && (a.kind === "BEFORE" || a.kind === "AFTER")), { make: false });
+  const again = await loadForRedo({ id: v.id });
+  const redo = (await getSettings(db, v.businessId)).clientRedo && again && (!redoRefusal(again, "client") || again.redos.some((r) => r.state === "SCHEDULED"));
   const group = (k: string) => v.attachments.filter((a) => a.kind === k);
   const sig = await db.signature.findFirst({ where: { visitId: v.id, kind: "VISIT" }, orderBy: { signedAt: "desc" } });
   const vc = await db.visitChecklist.findUnique({ where: { visitId: v.id } });
@@ -29,6 +35,13 @@ export default async function VisitReport({ params }: PageProps<"/v/[token]">) {
       <PageTitle eyebrow={prettyDate(dateOnly(v.scheduledDate))} aside={v.state === "COMPLETED" ? <Badge tone="green">Done</Badge> : undefined}
         title={<>{v.state === "COMPLETED" ? "All done" : "Your visit"}: {v.property.formatted}</>} />
       <div className="grid gap-5">
+        {video && (
+          <div id="video" className={`scroll-mt-4 overflow-hidden rounded-xl border border-line bg-navy shadow-card ${video.upright ? "mx-auto max-w-md" : ""}`}>
+            {video.mp4
+              ? <video src={video.mp4} poster={video.poster} controls playsInline muted autoPlay loop className="block w-full" aria-label="Before and after video" />
+              : <img src={video.gif} alt="Before and after" className="block w-full" />}
+          </div>
+        )}
         <Card>
           <Dl rows={[
             ["Job", v.job.kind === "SNOW_PLAN" ? "Snow clearing" : v.job.title],
@@ -51,6 +64,7 @@ export default async function VisitReport({ params }: PageProps<"/v/[token]">) {
         ))}
         {sig && <Card title="Signed off"><div className="flex items-center gap-3"><img src={signedMediaPath(sig.attachmentId, "sm", 30)} alt={`Signature of ${sig.signerName}`} className="h-14 w-36 shrink-0 rounded-lg border border-line bg-white object-contain" /><span>{sig.signerName}<span className="block text-sm text-ink-soft">{sig.statement}</span></span></div></Card>}
       </div>
+      {redo && <p className="mt-5"><a href={`/redo/${encodeURIComponent(token)}`} className={tap()}>Not happy? Book a free redo</a></p>}
       <Help phone={env.phone} email={env.helpEmail} />
     </>
   );

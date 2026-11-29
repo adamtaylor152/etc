@@ -16,7 +16,7 @@ export function samples(): Record<EmailKey, { props: object; el: ReactElement }>
   const inv: InvoiceEmailData = {
     name, number: 1042, subject: "Snow clearing", issued: "Mon, Dec 1", due: "Mon, Dec 8", lines: [{ name: "Snow clearing", date: "Sat, Nov 29", amount: "$45" }],
     total: "$45", discount: null, message: null, paid: null, balance: "$45", taxNote: null, payUrl: url, etransferEmail: "pay@example.com", etransferRef: "ETC-1042",
-    cardEnabled: true, site, phone,
+    cardEnabled: true, site, phone, tips: [{ pct: 15, amount: "$7", url }, { pct: 25, amount: "$11", url }, { pct: 35, amount: "$16", url }],
   };
   const quote: QuoteEmailData = { name, number: 207, title: "Fall yard cleanup", message: null, validUntil: "Fri, Dec 19", total: "$180", lines: [{ name: "Yard cleanup", amount: "$150", optional: false }, { name: "Haul away", amount: "$30", optional: true }], url, site, phone };
   const visit = { name, what: "Fall yard cleanup", date: "Tue, Dec 2", address, site, phone };
@@ -28,7 +28,7 @@ export function samples(): Record<EmailKey, { props: object; el: ReactElement }>
     "visit.skipped": { props: {}, el: <VisitSkipped name={name} address={address} what="a car was parked across the driveway" next="Move the car and reply to this email, and we'll come back." site={site} phone={phone} /> },
     "visit.on_my_way": { props: {}, el: <OnMyWay name={name} address={address} site={site} phone={phone} /> },
     "storm.heads_up": { props: {}, el: <StormHeadsUp name={name} address={address} cm={8} site={site} phone={phone} /> },
-    "visit.done": { props: {}, el: <VisitDone name={name} address={address} when="Tue, Dec 2" what="Snow clearing" depthCm={8} photos={[]} reportUrl={url} site={site} phone={phone} /> },
+    "visit.done": { props: {}, el: <VisitDone name={name} address="123 Sample St SW" when="Tue, Dec 2" what="Snow clearing" snow art={`${env.appUrl}/email`} photos={[]} video={{ gif: `${env.appUrl}/email/sample.gif`, upright: false, playable: true }} stats={[{ label: "of snow cleared", value: "8 cm" }, { label: "on site", value: "24 min" }, { label: "finished", value: "2:14 p.m." }]} reportUrl={url} site={site} phone={phone} d={inv} /> },
     "quote.sent": { props: {}, el: <QuoteSent d={quote} /> },
     "quote.follow_up": { props: {}, el: <QuoteSent d={quote} followUp /> },
     "quote.approved": { props: {}, el: <QuoteApproved d={quote} /> },

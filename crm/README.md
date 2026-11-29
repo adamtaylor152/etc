@@ -10,6 +10,8 @@ The back office for etc. Built with Next.js 16, Postgres 17 and Prisma 7, and se
 - **Billing:**
   - Visits make charges, and charges make invoices (per visit, per storm, monthly, or fixed price).
   - e-Transfer reference codes, Stripe Checkout for cards, an Interac email auto-match.
+  - "All done" email after each visit: before & after video (made from the photos with sharp and `ffmpeg`, which the Docker image installs), the charges, tips and a pay button. It stands in for the invoice email.
+  - Tips: 15%, 25% or 35% rounded to the dollar, or any amount; split between the crew assigned to the job, shown on time sheets.
   - Receipts for every payment, reminders at 3 and 10 days, and a payments CSV.
 - **Quotes:**
   - Built from a request with the client's photos alongside; optional extras.

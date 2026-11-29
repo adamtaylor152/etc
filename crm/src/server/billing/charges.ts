@@ -17,6 +17,7 @@ type JobForCharges = {
 type VisitForCharges = {
   iceMeltApplied: boolean | null; stormCharged?: boolean; overrides?: OverrideLine[] | null;
   depthCm?: number | null; isReturn?: boolean; returnPriceCents?: number | null;
+  isRedo?: boolean; // a free redo: nothing, not even ice melt, extras or this visit's own lines
 };
 /** This visit only (Visit.lineOverrides): charged instead of the job's per-visit lines. */
 export type OverrideLine = { name: string; description?: string; quantity: number; unitPriceCents: number };
@@ -32,6 +33,7 @@ export type ExtraForCharges = { serviceKey: string; name: string; unitPriceCents
 const ICE_MELT = "ice_melt";
 
 export function chargesForVisit(job: JobForCharges, visit: VisitForCharges, iceMeltCents: number, extras: ExtraForCharges[] = []): ChargeLine[] {
+  if (visit.isRedo) return [];
   const out = jobCharges(job, visit, iceMeltCents);
   // Extras are billed with the visit they were added to, on top of whatever the job charges. Never twice: one the job
   // already charged on this visit is dropped, and ice melt the crew said they didn't put down isn't billed at all.

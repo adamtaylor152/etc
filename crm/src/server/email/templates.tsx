@@ -8,12 +8,15 @@ import { autoPayPending, cardLabel, declineText } from "../billing/autopay";
 import { HubLink, OwnerNotice, PlanRenewal, PriceChange, QuoteApproved, QuoteSent, type QuoteEmailData } from "@/emails/quote";
 import { DailyDigest, ReviewRequest, VisitScheduled } from "@/emails/schedule";
 import { OnMyWay, OwnerSnowAlert, StormHeadsUp, VisitSkipped } from "@/emails/snow";
-import { skipNotice } from "../status/visit";
+import { OPEN_VISIT, skipNotice } from "../status/visit";
 import { OwnerPhotosUploaded, PhotoUploadRequest, VisitDone } from "@/emails/visit";
+import { beforeAfter, PHOTOS } from "../before-after";
+import { tipOptions } from "../billing/adjustments";
 import { invoiceTotals } from "../billing/invoice";
+import { parseSettings } from "../settings";
 import { money } from "../money";
 import { stripeEnabled } from "../stripe";
-import { dateOnly, dayWord, prettyDate, todayLocal, toDbDate } from "../dates";
+import { dateOnly, dayWord, prettyDate, todayLocal, toDbDate, TZ } from "../dates";
 import { signedMediaPath } from "../media";
 import { clientName } from "../queries";
 import { dayCount, dayLines } from "../runner";
@@ -83,26 +86,54 @@ const ownerPhotosUploaded: Template<{ requestId: string; number: number }> = {
   },
 };
 
+/** The invoice an "all done" email stands in for: one for this visit that was issued, paid or not. */
+async function visitInvoice(businessId: string, v: { id: string; jobId: string; isRedo: boolean }) {
+  if (v.isRedo) return null; // free
+  const at = { businessId, kind: "STANDARD" as const, status: { in: ["AWAITING_PAYMENT" as const, "PAID" as const] } };
+  const own = await db.invoice.findFirst({ where: { ...at, lineItems: { some: { visitId: v.id } } }, orderBy: { number: "desc" } });
+  if (own) return own;
+  // A fixed price covers every visit of its job, so it goes with the last one.
+  const job = await db.job.findUniqueOrThrow({ where: { id: v.jobId }, select: { kind: true, billingType: true, visits: { where: { state: { in: OPEN_VISIT } }, select: { id: true } } } });
+  return job.kind === "ONE_OFF" && job.billingType === "FIXED_PRICE" && !job.visits.length ? db.invoice.findFirst({ where: { ...at, jobId: v.jobId }, orderBy: { number: "desc" } }) : null;
+}
+
+/** "24 min", "1 h 5 min": how long the crew was there, when they tapped Arrived and it's believable. */
+const onSite = (from: Date | null, to: Date | null) => {
+  const m = from && to ? Math.round((to.getTime() - from.getTime()) / 60_000) : 0;
+  return m < 2 || m > 12 * 60 ? null : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+};
+
 const visitDone: Template<{ visitId: string }> = {
-  subject: () => "All done! Before & after photos from etc.",
+  subject: () => "All done! Your before & after from etc.",
   async render(p, ctx) {
     const v = await db.visit.findUniqueOrThrow({
       where: { id: p.visitId },
-      include: { job: { include: { client: true } }, property: true, attachments: { where: { deletedAt: null, sharedWithClient: true, kind: { in: ["BEFORE", "AFTER"] } }, orderBy: { createdAt: "asc" } } },
+      include: { job: { include: { client: true } }, property: true, attachments: PHOTOS },
     });
     const report = await mintToken(db, ctx.businessId, "VISIT_REPORT", { visitId: v.id, clientId: v.job.clientId });
-    // Billed per visit: the invoice made at completion rides along in the same email.
-    const inv = await db.invoice.findFirst({ where: { businessId: ctx.businessId, status: "AWAITING_PAYMENT", lineItems: { some: { visitId: v.id } } } });
-    const payUrl = inv ? `${env.appUrl}/i/${await mintToken(db, ctx.businessId, "INVOICE", { invoiceId: inv.id, clientId: inv.clientId })}` : undefined;
+    const inv = await visitInvoice(ctx.businessId, v);
+    const video = await beforeAfter(v, v.attachments);
+    const snow = v.job.kind === "SNOW_PLAN" || v.job.title.startsWith("Snow"), mins = onSite(v.arrivedAt, v.completedAt);
     return (
       <VisitDone
-        name={clientName(v.job.client)} address={v.property.formatted} when={prettyDate(v.completedAt ? todayLocal(v.completedAt) : dateOnly(v.scheduledDate))}
-        what={v.job.kind === "SNOW_PLAN" || v.job.title.startsWith("Snow") ? "Snow clearing" : v.job.title} depthCm={v.depthCm}
+        name={clientName(v.job.client)} address={v.property.formatted.split(",")[0]} when={prettyDate(v.completedAt ? todayLocal(v.completedAt) : dateOnly(v.scheduledDate))}
+        what={snow ? "Snow clearing" : v.job.title} snow={snow} art={`${env.appUrl}/email`}
+        stats={[
+          ...(v.depthCm ? [{ label: "of snow cleared", value: `${v.depthCm} cm` }] : []),
+          ...(mins ? [{ label: "on site", value: mins }] : []),
+          ...(v.completedAt ? [{ label: "finished", value: v.completedAt.toLocaleTimeString("en-CA", { timeZone: TZ, hour: "numeric", minute: "2-digit" }) }] : []),
+          ...(v.iceMeltApplied ? [{ label: "ice melt", value: "Done" }] : []),
+        ].slice(0, 3)}
         photos={v.attachments.map((a) => ({ kind: a.kind as "BEFORE" | "AFTER", url: env.appUrl + signedMediaPath(a.id, "md") }))}
+        video={video && { gif: env.appUrl + video.gif, upright: video.upright, playable: !!video.mp4 }}
         reportUrl={`${env.appUrl}/v/${report}`} site={env.siteUrl} phone={env.phone}
-        payUrl={payUrl} amount={inv ? money(inv.totalCents - inv.amountPaidCents) : undefined}
+        d={inv && await invoiceData(inv.id, ctx.businessId)} paid={inv?.status === "PAID"}
       />
     );
+  },
+  attachments: async (p, ctx) => {
+    const inv = await visitInvoice(ctx.businessId, await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, select: { id: true, jobId: true, isRedo: true } }));
+    return inv ? [await invoicePdf(inv.id, ctx.businessId)] : [];
   },
 };
 
@@ -119,7 +150,10 @@ async function invoiceData(invoiceId: string, businessId: string): Promise<Invoi
   const biz = await db.business.findUniqueOrThrow({ where: { id: businessId } });
   const t = invoiceTotals([inv.subtotalCents], inv.discountCents, biz);
   const raw = await mintToken(db, businessId, "INVOICE", { invoiceId: inv.id, clientId: inv.clientId });
+  const owing = inv.status === "AWAITING_PAYMENT" && inv.totalCents > inv.amountPaidCents;
+  const tips = owing && inv.kind === "STANDARD" && parseSettings(biz.settings).tipsEnabled ? tipOptions(inv.totalCents) : [];
   return {
+    tips: tips.map((t) => ({ pct: t.pct, amount: money(t.cents), url: `${env.appUrl}/i/${raw}?tip=${t.pct}#pay` })),
     name: clientName(inv.client), number: inv.number, subject: inv.subject ?? "Services", issued: prettyDate(dateOnly(inv.issuedOn) ?? todayLocal()),
     due: prettyDate(dateOnly(inv.dueOn) ?? todayLocal()),
     lines: inv.lineItems.map((l) => ({ name: (Number(l.quantity) !== 1 ? `${l.name} × ${Number(l.quantity)}` : l.name) + (l.description ? ` (${l.description})` : ""), date: prettyDate(dateOnly(l.serviceDate)), amount: money(l.totalCents) })),

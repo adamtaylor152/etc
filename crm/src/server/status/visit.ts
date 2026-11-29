@@ -1,6 +1,9 @@
 // Visit state machine. Stored state; TODAY/LATE/UNSCHEDULED are computed (see status/job.ts).
 import type { VisitState } from "@/generated/prisma/client";
 
+/** Still to be done. */
+export const OPEN_VISIT: VisitState[] = ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"];
+
 const NEXT: Record<VisitState, VisitState[]> = {
   SCHEDULED: ["EN_ROUTE", "IN_PROGRESS", "COMPLETED", "SKIPPED", "CANCELLED"],
   EN_ROUTE: ["IN_PROGRESS", "COMPLETED", "SKIPPED", "CANCELLED", "SCHEDULED"],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { snowByDay, trimForecast } from "@/server/forecast";
+import { AUTO_NOTE, forecastCheck, snowByDay, trimForecast } from "@/server/forecast";
 import { nearestNeighbour, orderStops, routeLength } from "@/server/routing/order";
 
 const start = { lat: 50.913, lng: -114.117 }; // Evergreen depot
@@ -36,9 +36,23 @@ describe("forecast", () => {
   it("trims overlapping periods like server.py", () => {
     expect(trimForecast(raw).map((p) => [p.t, p.h])).toEqual([["2026-12-04T06:00:00Z", 1], ["2026-12-04T07:00:00Z", 6], ["2026-12-04T13:00:00Z", 6]]);
   });
-  it("sums snow per Calgary day (rain doesn't count)", () => {
+  it("sums snow per Calgary day at 15:1 (rain doesn't count)", () => {
     // Calgary is UTC-6 in Dec 2026 (tzdata 2026e), so 06:00Z is midnight Dec 4. The 13:00Z rain adds nothing.
     const days = snowByDay(trimForecast(raw));
-    expect(days).toEqual([{ day: "2026-12-04", cm: 5.2, lo: -9, hi: -3 }]);
+    expect(days).toEqual([{ day: "2026-12-04", cm: 7.8, lo: -9, hi: -3 }]);
+  });
+});
+
+describe("forecastCheck", () => {
+  const e = (forecastCm: number | null, measuredCm: number | null, o: { status?: string; notes?: string | null } = {}) => ({ id: "s", status: "COMPLETED", notes: AUTO_NOTE, forecastCm, measuredCm, ...o });
+  it("compares only finished, forecast-opened storms", () => {
+    expect(forecastCheck([e(10, 10, { status: "ACTIVE" }), e(10, 10, { notes: null }), e(null, 5), e(10, null)], new Set(["s"]))).toBeNull();
+  });
+  it("skips a storm whose depth was never updated after the start", () => {
+    expect(forecastCheck([e(10, 10)], new Set())).toBeNull();
+  });
+  it("reports the miss and the ratio that would have fit", () => {
+    // 10+20 forecast at 15:1, 15+25 measured: under both times, +5 cm each, 15 * 40/30 = 20:1.
+    expect(forecastCheck([e(10, 15), e(20, 25)], new Set(["s"]))).toEqual({ n: 2, under: 2, avgDiffCm: 5, ratio: 20 });
   });
 });
