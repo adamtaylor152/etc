@@ -30,7 +30,7 @@ export function KeepForm({ action, children, ...p }: Omit<ComponentProps<"form">
     el.focus({ preventScroll: true });
     el.scrollIntoView({ block: "center" });
     // The reason beside the field itself, unless the form has a <FieldError> for it: on a long form the top is off screen.
-    const shown = form.current.querySelector(`[data-field-error="${CSS.escape(name)}"]`);
+    const shown = form.current.querySelector(`[data-field-error="${CSS.escape(no.field!)}"]`);
     const note = shown ? null : document.createElement("span");
     if (note) {
       note.className = "col-span-full mt-1 block text-sm font-medium text-red-700";

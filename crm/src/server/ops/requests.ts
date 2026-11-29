@@ -8,7 +8,7 @@ import { alertAssigned } from "./assign-alerts";
 type Actor = { id: string; businessId: string };
 
 export async function createRequest(user: Actor, input: { clientId: string; propertyId?: string | null; title: string; details?: string; services: string[]; assessmentAt?: Date | null; assigneeIds?: string[] }) {
-  if (!input.title.trim()) throw new TransitionError("Give the request a title");
+  if (!input.title.trim()) throw new TransitionError("Give the request a title", "title");
   const client = await db.client.findFirst({ where: { id: input.clientId, businessId: user.businessId } });
   if (!client) throw new TransitionError("Pick a client");
   if (input.propertyId && !(await db.property.findFirst({ where: { id: input.propertyId, clientId: client.id } }))) throw new TransitionError("That property isn't this client's");

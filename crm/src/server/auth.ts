@@ -50,8 +50,10 @@ export const currentUser = cache(async () => {
 });
 
 /** Anyone signed in, crew included. Only the crew surface uses this: the route runner, its API, photo uploads and their own time. */
+/** Signed out: to the sign-in page, which comes back to `next` (left out: the page asked for, see proxy.ts). */
 export async function requireUser(next?: string) {
   const u = await currentUser();
+  next ??= safePath((await headers()).get("x-page") ?? "", "");
   if (!u) redirect(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
   return u;
 }

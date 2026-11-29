@@ -4,21 +4,21 @@ import { activeFieldDefs, formFields } from "@/server/custom-fields";
 import { businessId } from "@/server/db";
 import { AddressField } from "./address-field";
 import { CustomFieldInputs } from "./custom-field-inputs";
-import { Button, Card, Field, Input, Notice, Textarea, FormActions } from "./ui";
+import { KeepForm } from "./keep-form";
+import { Button, Card, Field, Input, Textarea, FormActions } from "./ui";
 
 const heading = "font-display text-[0.95rem] font-semibold";
 const group = "space-y-3 border-t border-line-soft pt-5";
 
-export async function PropertyForm({ clientId, p, mapsKey, communities, error }: {
-  clientId: string; mapsKey?: string; communities: { code: string; name: string }[]; error?: string;
+export async function PropertyForm({ clientId, p, mapsKey, communities }: {
+  clientId: string; mapsKey?: string; communities: { code: string; name: string }[];
   p?: { id: string; formatted: string; label: string | null; communityCode: string | null; lat: number | null; lng: number | null; accessNotes: string | null; gateCode: string | null; petNotes: string | null; hazards: string | null; isDefault: boolean; routePriority: boolean; steps: number | null; sidewalkM: number | null; lawnSqM: number | null; customFields?: unknown };
 }) {
   const fields = formFields(await activeFieldDefs(await businessId(), "PROPERTY"), p?.customFields);
   return (
-    <form action={propertySave} className="max-w-2xl">
+    <KeepForm action={propertySave} className="max-w-2xl">
       <input type="hidden" name="clientId" value={clientId} />
       {p && <input type="hidden" name="id" value={p.id} />}
-      {error && <Notice tone="bad">{error}</Notice>}
       <Card className="space-y-5">
         <section className="space-y-3">
           <h2 className={heading}>Address</h2>
@@ -57,6 +57,6 @@ export async function PropertyForm({ clientId, p, mapsKey, communities, error }:
         </section>
         <FormActions cancel={`/clients/${clientId}`}><Button>Save property</Button></FormActions>
       </Card>
-    </form>
+    </KeepForm>
   );
 }

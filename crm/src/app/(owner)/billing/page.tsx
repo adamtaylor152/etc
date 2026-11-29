@@ -13,6 +13,7 @@ import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
 import { clientName } from "@/server/queries";
 import { autoPayTrouble } from "@/server/ops/autopay";
+import { fixedToInvoice } from "@/server/ops/invoices";
 import { invoiceCreate, runBilling, sendDrafts } from "../billing-actions";
 
 export const metadata = { title: "Billing" };
@@ -27,11 +28,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
       include: { visit: { include: { job: { include: { client: true } }, snowEvent: true } } }, orderBy: { createdAt: "asc" },
     }),
     db.invoice.findMany({ where: { businessId: bid, status: "DRAFT" }, include: { client: true }, orderBy: { number: "asc" } }),
-    // Fixed-price jobs with every visit done and no invoice yet.
-    db.job.findMany({
-      where: { businessId: bid, billingType: "FIXED_PRICE", kind: { not: "RECURRING" }, closedAt: null, invoices: { none: { status: { not: "VOID" } } }, visits: { some: {}, every: { state: { in: ["COMPLETED", "SKIPPED", "CANCELLED"] } } } },
-      include: { client: true },
-    }),
+    db.job.findMany({ where: fixedToInvoice(bid), include: { client: true } }),
   ]);
   const trouble = await autoPayTrouble(bid);
   const byClient = new Map<string, typeof charges>();
@@ -137,7 +134,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
         <Card id="unbilled">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <h2 className="flex items-center gap-2 font-display text-[0.95rem] font-semibold"><StepDot n={1} state={step1} />Unbilled work</h2>
-            {byClient.size > 0 && <form action={runBilling}><Button>Create drafts for everyone</Button></form>}
+            {waiting && <form action={runBilling}><Button>Create drafts for everyone</Button></form>}
           </div>
           {byClient.size ? (
             <>
@@ -145,9 +142,9 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
               <ul className="divide-y divide-line-soft">{clients.slice(0, CAP).map(clientRow)}</ul>
               {clients.length > CAP && rest(clients.length, "clients", <ul className="divide-y divide-line-soft">{clients.slice(CAP).map(clientRow)}</ul>)}
             </>
-          ) : <Empty action={<ButtonLink href="/schedule">Open the schedule</ButtonLink>}>Nothing waiting. Charges appear here when visits are marked done.</Empty>}
+          ) : !fixedDone.length && <Empty action={<ButtonLink href="/schedule">Open the schedule</ButtonLink>}>Nothing waiting. Charges appear here when visits are marked done.</Empty>}
           {fixedDone.length > 0 && (
-            <div className="mt-4 border-t border-line pt-3">
+            <div className={byClient.size ? "mt-4 border-t border-line pt-3" : ""}>
               <h3 className="mb-1 text-sm font-semibold">Fixed-price jobs ready to invoice</h3>
               <ul className="divide-y divide-line-soft">{fixedDone.slice(0, CAP).map(fixedRow)}</ul>
               {fixedDone.length > CAP && rest(fixedDone.length, "fixed-price jobs", <ul className="divide-y divide-line-soft">{fixedDone.slice(CAP).map(fixedRow)}</ul>)}
@@ -168,7 +165,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
               {drafts.length > CAP && rest(drafts.length, "drafts", <ul className="divide-y divide-line-soft">{drafts.slice(CAP).map(draftRow)}</ul>)}
               <div id="send" className="sticky bottom-16 -mx-4 -mb-4 mt-1 flex flex-wrap items-center justify-between gap-3 rounded-b-xl border-t border-line bg-white px-4 py-3 sm:bottom-0 sm:-mx-5 sm:-mb-5 sm:px-5">
                 <span className="flex items-center gap-2 text-sm"><StepDot n={3} state={step2} /><span><span className="font-display text-[0.95rem] font-semibold">Send</span><span className="block text-xs text-ink-soft">Each ticked draft is emailed to its client.</span></span></span>
-                <Button variant={waiting && byClient.size > 0 ? "secondary" : "primary"}>Send ticked invoices</Button>
+                <Button variant={waiting ? "secondary" : "primary"}>Send ticked invoices</Button>
               </div>
             </form>
           ) : <Empty>{waiting ? "No drafts yet. Create drafts from the unbilled work, then review and send them here." : "No drafts. Everything finished has been invoiced."}</Empty>}

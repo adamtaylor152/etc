@@ -206,7 +206,7 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
 
           {canPay && (
             <Card id="record-payment" title="Record a payment">
-              <form action={paymentRecord} className="space-y-3">
+              <KeepForm action={paymentRecord} className="space-y-3">
                 <input type="hidden" name="invoiceId" value={inv.id} /><input type="hidden" name="back" value={here} />
                 <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[9rem_10rem_1fr_auto]">
                   <Field label="Amount ($)"><Input name="amount" type="number" step="0.01" min="0.01" inputMode="decimal" defaultValue={(balance / 100).toFixed(2)} required className="text-right tabular-nums" /></Field>
@@ -218,8 +218,9 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
                   <div className="col-span-2 sm:col-span-1"><Field label="Reference"><Input name="reference" placeholder={inv.etransferRef} /></Field></div>
                   <Button variant="secondary" className="col-span-2 sm:col-span-1">Save payment</Button>
                 </div>
+                <FieldError name="amount" />
                 <label className="flex items-start gap-2 text-sm max-sm:min-h-11 max-sm:items-center"><input type="checkbox" name="keepExtra" className="mt-0.5 size-4 shrink-0" /> If this is more than the balance, keep the extra as account credit for their next invoice</label>
-              </form>
+              </KeepForm>
               <p className="mt-3 text-xs text-ink-soft">A receipt is emailed automatically. e-Transfers should mention <span className="font-semibold text-navy">{inv.etransferRef}</span>.</p>
             </Card>
           )}
@@ -303,4 +304,5 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
       </div>
     </>
   );
-}
+}import { FieldError, KeepForm } from "@/components/keep-form";
+

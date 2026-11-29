@@ -1,6 +1,7 @@
 // Price book rules (pure): what the edit form may save, and the key a new service gets.
 // Keys never change after creation: snow pricing looks services up by key (SNOW_KEYS; see drive-size.ts, create.ts).
 import { z } from "zod";
+import { parsed } from "../refused";
 
 export const CATEGORIES = { SNOW: "Snow", CLEANUP: "Clean-up", WASHING: "Washing", FIXUP: "Fix-up", ADDON: "Add-on", OTHER: "Other" } as const;
 export const UNITS = { EACH: "each", VISIT: "per visit", PUSH: "per push", HOUR: "per hour", SEASON: "per season" } as const;
@@ -29,11 +30,11 @@ const Form = z.object({
   bookable: z.boolean(),
   bookingLabel: z.string().max(80, "Booking label is too long").transform(blank),
   active: z.boolean(),
-}).refine((v) => v.pricingMode === "QUOTE" || v.price != null, "A fixed-price service needs a price (or choose Quote)");
+}).refine((v) => v.pricingMode === "QUOTE" || v.price != null, { message: "A fixed-price service needs a price (or choose Quote)", path: ["price"] });
 
-/** Form values -> Service columns. Throws ZodError. "Quote" services carry no price: pickers and /book show a price only when there is one. */
+/** Form values -> Service columns. What can't be saved is refused on its field. "Quote" services carry no price: pickers and /book show a price only when there is one. */
 export function serviceInput(raw: Record<keyof z.input<typeof Form>, string | boolean>) {
-  const { price, duration, cost, ...v } = Form.parse(raw);
+  const { price, duration, cost, ...v } = parsed(Form, raw);
   return { ...v, unitPriceCents: v.pricingMode === "FIXED" ? price : null, defaultDurationMin: duration, unitCostCents: cost };
 }
 

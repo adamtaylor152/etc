@@ -77,7 +77,7 @@ export default async function ReportPage({ params, searchParams }: PageProps<"/r
       {/* What the printed page opens with: the report, what it covers, when it was run. */}
       <header className="mb-4 hidden border-b-2 border-navy pb-3 print:block">
         <p className="text-xs font-semibold">{biz.legalName ?? biz.name}</p>
-        <h1 className="font-display text-2xl font-semibold">{def.title}</h1>
+        <p className="font-display text-2xl font-semibold">{def.title}</p>
         <p className="mt-1 text-sm font-medium">{scope}</p>
         <p className="text-xs text-ink-soft">{def.sub} Printed {dateLabel(todayLocal())}.</p>
       </header>

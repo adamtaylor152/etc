@@ -11,10 +11,9 @@ import { clientSave } from "../../../client-actions";
 
 export const metadata = { title: "Edit client" };
 
-export default async function EditClient({ params, searchParams }: PageProps<"/clients/[id]/edit">) {
+export default async function EditClient({ params }: PageProps<"/clients/[id]/edit">) {
   await requireOwner();
   const { id } = await params;
-  const sp = await searchParams;
   const bid = await businessId();
   const c = await db.client.findFirst({ where: { id, businessId: bid }, include: { contacts: { orderBy: { createdAt: "asc" } } } });
   if (!c) notFound();
@@ -32,7 +31,7 @@ export default async function EditClient({ params, searchParams }: PageProps<"/c
     <>
       <DetailHeader back={{ href: `/clients/${id}`, label: clientName(c) }} title={`Edit ${clientName(c)}`} />
       <ClientForm action={clientSave} id={id} initial={initial} isNew={false} mapsKey={mapsKey()} communities={await communityOptions(bid)}
-        leadSources={LEAD_SOURCES} phoneLabels={PHONE_LABELS} titles={TITLES} error={typeof sp.error === "string" ? sp.error : undefined}
+        leadSources={LEAD_SOURCES} phoneLabels={PHONE_LABELS} titles={TITLES}
         fields={formFields(await activeFieldDefs(bid, "CLIENT"), c.customFields)} />
     </>
   );

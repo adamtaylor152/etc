@@ -6,7 +6,7 @@ import { REPEATS } from "@/server/ops/tasks";
 import type { Person } from "@/server/schedule";
 import { ClientSelect } from "./client-select";
 import { ConfirmButton } from "./confirm-button";
-import { Flash } from "./flash";
+import { KeepForm } from "./keep-form";
 import { btn, Button, Card, chip, Field, FormActions, Input, inputCls, PeopleChips, Textarea } from "./ui";
 
 export type TaskDefaults = {
@@ -16,12 +16,11 @@ export type TaskDefaults = {
 
 const legend = "mb-1.5 block text-sm font-semibold";
 
-export function TaskForm({ d, client, team, back, error, windows }: { windows?: Win[]; d: TaskDefaults; client?: { id: string; name: string } | null; team: Person[]; back: string; error?: string }) {
+export function TaskForm({ d, client, team, back, windows }: { windows?: Win[]; d: TaskDefaults; client?: { id: string; name: string } | null; team: Person[]; back: string }) {
   return (
     <div className="max-w-2xl">
-      <Flash error={error} />
       <Card>
-        <form action={taskSave} className="space-y-4">
+        <KeepForm action={taskSave} className="space-y-4">
           {d.id && <input type="hidden" name="id" value={d.id} />}
           <input type="hidden" name="back" value={back} />
           {d.jobId && <input type="hidden" name="jobId" value={d.jobId} />}
@@ -68,7 +67,7 @@ export function TaskForm({ d, client, team, back, error, windows }: { windows?: 
             </div>
           )}
           <FormActions cancel={back}><Button>{d.id ? "Save changes" : "Create task"}</Button></FormActions>
-        </form>
+        </KeepForm>
       </Card>
       {d.id && (
         <form action={taskDelete} className="mt-5 flex flex-wrap items-center gap-2">

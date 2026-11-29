@@ -27,7 +27,7 @@ const KIND_LABEL: Record<Kind, string> = { visit: "Visits", task: "Tasks", event
 type Pop = { x: number; y: number } & ({ type: "slot"; date: string; time?: string } | { type: "item"; item: CalItem });
 
 const small = "min-h-9 px-3 text-[13px]";
-const selCls = "min-h-9 max-sm:min-h-11 rounded-lg border border-line bg-white px-2.5 py-1 text-base hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-[13px]";
+const selCls = "min-w-0 max-w-full min-h-9 max-sm:min-h-11 rounded-lg border border-line bg-white px-2.5 py-1 text-base hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 sm:text-[13px]";
 const menuRow = "flex min-h-10 items-center gap-2.5 rounded-lg px-2 font-medium hover:bg-tint";
 const ico = { className: "size-4 shrink-0", strokeWidth: 1.75, "aria-hidden": true } as const;
 /** The icon drawn before an event's title (calendar.css), in the order one state outranks another. */
@@ -103,7 +103,7 @@ export function ScheduleCalendar({ items, unscheduled, team, colors, initialDate
             );
           })}
         </div>
-        <div className="flex gap-2">
+        <div className="flex min-w-0 max-w-full gap-2">{/* a long name shrinks to fit */}
           <select value={person} onChange={(e) => setPerson(e.target.value)} aria-label="Person" className={selCls}>
             <option value="">Everyone</option>{team.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}<option value="none">Unassigned</option>
           </select>

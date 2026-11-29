@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ClientPick } from "@/components/client-pick";
 import { DetailHeader } from "@/components/detail-header";
-import { Flash } from "@/components/flash";
+import { KeepForm } from "@/components/keep-form";
 import { Button, Card, Field, Input, Textarea, inputCls, PeopleChips, FormActions } from "@/components/ui";
 import { businessId, db } from "@/server/db";
 import { clientName } from "@/server/queries";
@@ -27,8 +27,7 @@ export default async function NewRequest({ searchParams }: PageProps<"/requests/
   return (
     <>
       <DetailHeader back={{ href: `/clients/${client.id}`, label: clientName(client) }} title="New request" sub={<>For <Link href={`/clients/${client.id}`} className="font-semibold text-blue hover:text-blue-deep">{clientName(client)}</Link> · <Link href="/requests/new" className="font-semibold text-blue hover:text-blue-deep">Change client</Link></>} />
-      <Flash error={s("error") || undefined} />
-      <form action={requestCreate} className="max-w-2xl">
+      <KeepForm action={requestCreate} className="max-w-2xl">
         <input type="hidden" name="clientId" value={client.id} />
         <Card className="space-y-5">
           <section className="space-y-3">
@@ -52,7 +51,7 @@ export default async function NewRequest({ searchParams }: PageProps<"/requests/
           </fieldset>
           <FormActions cancel={`/clients/${client.id}`}><Button>Save request</Button></FormActions>
         </Card>
-      </form>
+      </KeepForm>
     </>
   );
 }

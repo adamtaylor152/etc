@@ -8,7 +8,7 @@ export type ServiceFields = Parameters<typeof serviceInput>[0];
 
 /**
  * Create (no id) or edit a service; returns its id. The key is set once, on create, and never changes. A bad form
- * throws ZodError (its first issue is the message the web shows); a checklist from another business throws.
+ * is refused on its field (TransitionError); a checklist from another business throws.
  */
 export async function saveService(user: Owner, id: string | null, fields: ServiceFields) {
   const data = serviceInput(fields);

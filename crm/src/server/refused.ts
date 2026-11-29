@@ -21,3 +21,11 @@ export function parsed<S extends z.ZodType>(schema: S, value: unknown, fields: R
   const { message, path } = r.error.issues[0], key = String(path[0] ?? "");
   throw new TransitionError(message, fields[key] ?? (key || undefined));
 }
+
+/** One box of a form, trimmed and parsed; refused on that box. */
+export const parsedField = <S extends z.ZodType>(f: FormData, name: string, schema: S) => parsed(schema, String(f.get(name) ?? "").trim(), { "": name });
+
+/** A time range someone typed: refused when it ends before it starts. Dates, or "HH:MM" strings; either may be missing. */
+export function checkTimes<T extends Date | string>(start: T | null | undefined, end: T | null | undefined, field = "endTime") {
+  if (start && end && end < start) throw new TransitionError("The end time is before the start time", field);
+}

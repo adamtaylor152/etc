@@ -5,9 +5,9 @@ import { requireOwner } from "@/server/auth";
 import { WindowChips } from "@/components/window-chips";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { KeepForm } from "@/components/keep-form";
 import { Button, Card, Field, Input, Tabs, Textarea, inputCls, PeopleChips, FormActions } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
-import { Flash } from "@/components/flash";
 import { businessId, db } from "@/server/db";
 import { clientName } from "@/server/queries";
 import { RepeatFields } from "@/components/repeat-fields";
@@ -84,10 +84,9 @@ export default async function NewJob({ searchParams }: PageProps<"/jobs/new">) {
     <div className="max-w-2xl">
       <DetailHeader back={request ? { href: `/requests/${request.id}`, label: `Request #${request.number}` } : from ? { href: `/jobs/${from.id}`, label: `Job #${from.number}` } : { href: `/clients/${client.id}`, label: clientName(client) }} title={plan ? "New every-snowfall plan" : recurring ? "New recurring job" : "New job"} sub={<>For <Link className="font-semibold text-blue hover:text-blue-deep" href={`/clients/${client.id}`}>{clientName(client)}</Link> · <Link className="font-semibold text-blue hover:text-blue-deep" href={from ? `/jobs/new?from=${from.id}` : "/jobs/new"}>Change client</Link>{from && <> · same as job #{from.number} ({from.title})</>}</>} />
       <Tabs items={tabs} active={plan ? "Every snowfall" : recurring ? "Recurring" : "One-off"} />
-      <Flash error={s("error") || undefined} />
       {plan ? (
         <Card>
-          <form action={planCreate} className="space-y-5">
+          <KeepForm action={planCreate} className="space-y-5">
             <input type="hidden" name="clientId" value={client.id} />
             {propertyPick}
             <div className="grid items-start gap-3 sm:grid-cols-3">
@@ -99,11 +98,11 @@ export default async function NewJob({ searchParams }: PageProps<"/jobs/new">) {
             <DepthTierFields tiers={settings.depthTiers} />
             <PlanBillingFields firstDueOn={todayLocal()} />
             <FormActions cancel={cancel}><Button>Create plan</Button></FormActions>
-          </form>
+          </KeepForm>
         </Card>
       ) : recurring ? (
         <Card>
-          <form action={recurringCreate} className="space-y-5">
+          <KeepForm action={recurringCreate} className="space-y-5">
             <input type="hidden" name="clientId" value={client.id} />{from && <input type="hidden" name="from" value={from.id} />}
             {propertyPick}
             <Field label="Job title"><Input name="title" required defaultValue={from?.title ?? ""} placeholder="e.g. Bin cleaning" list="service-names" /></Field>
@@ -127,11 +126,11 @@ export default async function NewJob({ searchParams }: PageProps<"/jobs/new">) {
               <RecurringBillingFields {...(from?.kind === "RECURRING" ? { method: from.billingType, when: from.invoiceSchedule, invoiceDay: from.invoiceDay } : {})} />
             </div>
             <FormActions cancel={cancel}><Button>Create recurring job</Button></FormActions>
-          </form>
+          </KeepForm>
         </Card>
       ) : (
         <Card>
-          <form action={jobCreateFull} className="space-y-5">
+          <KeepForm action={jobCreateFull} className="space-y-5">
             <input type="hidden" name="clientId" value={client.id} />
             {request && <input type="hidden" name="requestId" value={request.id} />}
             {propertyPick}
@@ -162,7 +161,7 @@ export default async function NewJob({ searchParams }: PageProps<"/jobs/new">) {
               </Field>
             </div>
             <FormActions cancel={cancel}><Button>Create job</Button></FormActions>
-          </form>
+          </KeepForm>
         </Card>
       )}
     </div>

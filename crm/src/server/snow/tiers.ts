@@ -19,7 +19,7 @@ export function parseTiers(json: unknown): DepthTier[] {
 export function tiersFromRows(cms: string[], adds: string[]): DepthTier[] {
   const rows = cms.map((cm, i) => [cm.trim(), (adds[i] ?? "").trim()]).filter(([cm, add]) => cm || add);
   const tiers = rows.map(([cm, add]) => ({ overCm: Number(cm), addCents: Math.round(Number(add || 0) * 100) }));
-  if (tiers.length && parseTiers(tiers).length !== tiers.length) throw new TransitionError("Depth tiers need a depth in whole cm and an amount, each deeper than the one before");
+  if (tiers.length && parseTiers(tiers).length !== tiers.length) throw new TransitionError("Depth tiers need a depth in whole cm and an amount, each deeper than the one before", "tierCm");
   return parseTiers(tiers);
 }
 

@@ -2,6 +2,7 @@
 import { requireOwner } from "@/server/auth";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
+import { KeepForm } from "@/components/keep-form";
 import { ReorderList } from "@/components/reorder-list";
 import { Saved } from "@/components/settings/fields";
 import { Button, Card, Empty, Field, Input, FormActions } from "@/components/ui";
@@ -31,10 +32,10 @@ export default async function RouteSettings({ searchParams }: PageProps<"/settin
             items={area.map((a) => ({ id: a.communityCode, node: <p className="flex min-h-11 items-center py-2 text-sm font-semibold"><span className="reorder-n mr-3 inline-block w-6 text-right font-medium tabular-nums text-ink-soft" />{a.community.name}</p> }))} />
         </Card>
         <Card title="Estimated times">
-          <form action={saveRouteSettings} className="space-y-3">
+          <KeepForm action={saveRouteSettings} className="space-y-3">
             <Field label="Minutes at a stop" hint="Added to the driving time for ETAs, route totals and splitting a route between people. About 12 for a snow stop."><Input name="serviceMinutes" type="number" min={1} max={240} defaultValue={settings.serviceMinutes} className="max-w-28 tabular-nums" /></Field>
             <FormActions><Button>Save stop time</Button></FormActions>
-          </form>
+          </KeepForm>
           <p className="mt-3 text-xs text-ink-soft">Drive times: {env.routingUrl ? "worked out along real roads." : "straight-line estimates at 30 km/h. Real road times aren’t set up yet; ask whoever runs your hosting to turn them on."} Each person’s start and end points are on Settings › People.</p>
         </Card>
       </div>

@@ -53,7 +53,7 @@ export async function importClients(user: Actor, text: string) {
     const email = r.Email?.toLowerCase(), phone = toE164(r.Phone);
     if ((email && emails.has(email)) || (phone && phones.has(phone))) { out.skipped++; continue; }
     try {
-      const id = await saveClient(user, toInput(r));
+      const id = await saveClient(user, toInput(r), undefined, { anyPhone: true });
       await db.client.update({ where: { id }, data: { source: "IMPORT" } });
       if (email) emails.add(email);
       if (phone) phones.add(phone);

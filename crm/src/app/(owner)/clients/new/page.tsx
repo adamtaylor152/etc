@@ -16,7 +16,7 @@ export default async function NewClient({ searchParams }: PageProps<"/clients/ne
     <>
       <DetailHeader back={{ href: "/clients", label: "Clients" }} title="New client" sub={sp.saved ? "Saved. Add the next one." : undefined} />
       <ClientForm action={clientSave} isNew mapsKey={mapsKey()} communities={await communityOptions(bid)}
-        leadSources={LEAD_SOURCES} phoneLabels={PHONE_LABELS} titles={TITLES} error={typeof sp.error === "string" ? sp.error : undefined}
+        leadSources={LEAD_SOURCES} phoneLabels={PHONE_LABELS} titles={TITLES}
         fields={formFields(await activeFieldDefs(bid, "CLIENT"), {})} />
     </>
   );

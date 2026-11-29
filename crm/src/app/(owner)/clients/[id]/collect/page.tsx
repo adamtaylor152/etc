@@ -2,7 +2,7 @@
 import { requireOwner } from "@/server/auth";
 import { notFound } from "next/navigation";
 import { DetailHeader } from "@/components/detail-header";
-import { Flash } from "@/components/flash";
+import { KeepForm } from "@/components/keep-form";
 import { Button, ButtonLink, Card, Empty, Field, Input, inputCls, FormActions } from "@/components/ui";
 import { dateOnly, prettyDate, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
@@ -29,12 +29,11 @@ export default async function Collect({ params, searchParams }: PageProps<"/clie
   return (
     <>
       <DetailHeader back={{ href: `/clients/${id}`, label: clientName(c) }} title="Collect payment" sub={<>From {clientName(c)}{owing > 0 && <> · <span className="tabular-nums">{cad(owing)}</span> owing on {sent.length} invoice{sent.length === 1 ? "" : "s"}</>}{drafts > 0 && <>{owing > 0 ? ", plus " : " · "}<span className="tabular-nums">{cad(drafts)}</span> in drafts</>}</>} />
-      <Flash error={sp.error} />
-      <form action={collectPayments} className="max-w-3xl">
+      <KeepForm action={collectPayments} className="max-w-3xl">
         <input type="hidden" name="clientId" value={id} />
         <Card className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Method"><select name="method" className={inputCls} defaultValue={c.preferredPayment ?? "ETRANSFER"}><option value="ETRANSFER">e-Transfer</option><option value="CASH">Cash</option><option value="CHEQUE">Cheque</option><option value="CARD">Card (taken elsewhere)</option><option value="OTHER">Other</option></select></Field>
+            <Field label="Method"><select name="method" className={inputCls} defaultValue={c.preferredPayment ?? "ETRANSFER"}><option value="ETRANSFER">e-Transfer</option><option value="CASH">Cash</option><option value="CHEQUE">Cheque</option><option value="OTHER">Other (a card taken elsewhere, for example)</option></select></Field>
             <Field label="Date received"><Input name="date" type="date" defaultValue={todayLocal()} /></Field>
             <Field label="Reference"><Input name="reference" placeholder="e-Transfer ref, cheque #" /></Field>
           </div>
@@ -66,7 +65,7 @@ export default async function Collect({ params, searchParams }: PageProps<"/clie
             <Button disabled={!open.length} title={open.length ? undefined : "There are no open invoices to pay"}>Save payment</Button>
           </FormActions>
         </Card>
-      </form>
+      </KeepForm>
     </>
   );
 }

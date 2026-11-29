@@ -10,6 +10,8 @@ import { recordPaymentKeepingExtra } from "@/server/ops/credits";
 import { billingEmailFor, billingRun, deletePayment, invoiceFixedJob, invoiceUnbilled, markSent, sendInvoice, setBadDebt, settleRefund, updateDraftInvoice, voidInvoice } from "@/server/ops/invoices";
 import { TransitionError } from "@/server/status/visit";
 import { mintToken } from "@/server/tokens";
+import { lineRows } from "@/server/line-rows";
+import { parsedField, refused, type Refusal } from "@/server/refused";
 import { safePath } from "@/server/safe-path";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -46,22 +48,20 @@ export async function invoiceSend(f: FormData) {
 }
 
 /** Save a draft's lines (lineId[] / lineName[] / lineDesc[] / lineQty[] / linePrice[] / lineDate[]), discount, terms and message. */
-export async function invoiceUpdate(f: FormData) {
+export async function invoiceUpdate(f: FormData): Promise<Refusal | void> {
   const user = await requireOwner();
   const id = str(f, "id");
-  await guard(f, () => {
-    const [ids, names, descs, qtys, prices, dates] = ["lineId", "lineName", "lineDesc", "lineQty", "linePrice", "lineDate"].map((k) => f.getAll(k).map(String));
-    const dollars = z.coerce.number().min(0).max(100_000);
+  const no = await refused(async () => {
+    const [ids, dates] = ["lineId", "lineDate"].map((k) => f.getAll(k).map(String));
     // A row with no name is a removed (or never filled) line.
-    const lines = names.map((name, i) => ({ i, name })).filter((r) => r.name.trim()).map(({ i, name }) => ({
-      id: ids[i] || undefined, name, description: descs[i]?.trim().slice(0, 500), quantity: z.coerce.number().positive().max(10_000).parse(qtys[i]),
-      unitPriceCents: Math.round(dollars.parse(prices[i] || 0) * 100), serviceDate: /^\d{4}-\d{2}-\d{2}$/.test(dates[i] ?? "") ? toDbDate(dates[i]) : null,
-    }));
+    const lines = lineRows(f).map(({ row, ...l }) => ({ ...l, id: ids[row] || undefined, description: l.description ?? "", serviceDate: /^\d{4}-\d{2}-\d{2}$/.test(dates[row] ?? "") ? toDbDate(dates[row]) : null }));
+    const OFF = "The discount is from $0 to $100,000";
     return updateDraftInvoice(user, id, {
-      lines, discountCents: Math.round(dollars.parse(str(f, "discount") || 0) * 100),
-      paymentTerms: z.enum(["DUE_ON_RECEIPT", "NET_7", "NET_15", "NET_30"]).parse(str(f, "paymentTerms")), message: str(f, "message").slice(0, 2000),
+      lines, discountCents: Math.round(parsedField(f, "discount", z.coerce.number(OFF).min(0, OFF).max(100_000, OFF)) * 100),
+      paymentTerms: parsedField(f, "paymentTerms", z.enum(["DUE_ON_RECEIPT", "NET_7", "NET_15", "NET_30"], "Pick the payment terms")), message: str(f, "message").slice(0, 2000),
     });
   });
+  if (no) return no;
   revalidatePath("/", "layout");
   redirect(`/invoices/${id}`);
 }
@@ -95,14 +95,16 @@ export async function invoiceBadDebt(f: FormData) {
   redirect(back(f));
 }
 
-export async function paymentRecord(f: FormData) {
+export async function paymentRecord(f: FormData): Promise<Refusal | void> {
   const user = await requireOwner();
-  await guard(f, async () => {
-    const amountCents = Math.round(z.coerce.number().positive().max(100_000).parse(str(f, "amount")) * 100);
-    const method = z.enum(["CASH", "ETRANSFER", "CHEQUE", "OTHER"]).parse(str(f, "method"));
+  const no = await refused(async () => {
+    const AMOUNT = "The amount is more than $0, up to $100,000";
+    const amountCents = Math.round(parsedField(f, "amount", z.coerce.number(AMOUNT).positive(AMOUNT).max(100_000, AMOUNT)) * 100);
+    const method = parsedField(f, "method", z.enum(["CASH", "ETRANSFER", "CHEQUE", "OTHER"], "Pick how it was paid"));
     // More than the balance is refused unless the owner ticked "keep the extra as account credit".
     await recordPaymentKeepingExtra(user, { invoiceId: str(f, "invoiceId"), method, amountCents, reference: str(f, "reference").slice(0, 100), note: str(f, "note").slice(0, 300), keepExtra: str(f, "keepExtra") === "on" });
   });
+  if (no) return no;
   revalidatePath("/", "layout");
   redirect(`${back(f)}${back(f).includes("?") ? "&" : "?"}paid=1`);
 }

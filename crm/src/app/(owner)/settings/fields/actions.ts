@@ -6,26 +6,23 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireOwner } from "@/server/auth";
 import { archiveField, createField, orderFields, updateField } from "@/server/ops/fields";
-import { TransitionError } from "@/server/status/visit";
+import { refused, type Refusal } from "@/server/refused";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "");
 const PATH = "/settings/fields";
-const guarded = async (fn: () => Promise<void>, open?: string) => {
-  let error = "";
-  try { await fn(); } catch (e) { if (!(e instanceof TransitionError)) throw e; error = e.message; }
-  if (error) redirect(`${PATH}?error=${encodeURIComponent(error)}${open ? `&open=${open}` : ""}`);
-};
 const done = (saved = "1") => { revalidatePath("/", "layout"); redirect(`${PATH}?saved=${saved}`); };
 
-export async function fieldCreate(f: FormData) {
+export async function fieldCreate(f: FormData): Promise<Refusal | void> {
   const user = await requireOwner();
-  await guarded(() => createField(user, { name: s(f, "name"), appliesTo: s(f, "appliesTo"), type: s(f, "type"), options: s(f, "options"), showCrew: f.get("showCrew") === "on" }));
+  const no = await refused(() => createField(user, { name: s(f, "name"), appliesTo: s(f, "appliesTo"), type: s(f, "type"), options: s(f, "options"), showCrew: f.get("showCrew") === "on" }));
+  if (no) return no;
   done();
 }
 
-export async function fieldUpdate(f: FormData) {
+export async function fieldUpdate(f: FormData): Promise<Refusal | void> {
   const user = await requireOwner();
-  await guarded(() => updateField(user, s(f, "id"), { name: s(f, "name"), options: s(f, "options"), showCrew: f.get("showCrew") === "on" }), s(f, "id"));
+  const no = await refused(() => updateField(user, s(f, "id"), { name: s(f, "name"), options: s(f, "options"), showCrew: f.get("showCrew") === "on" }));
+  if (no) return no;
   done();
 }
 

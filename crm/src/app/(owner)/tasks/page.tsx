@@ -35,8 +35,8 @@ export default async function Tasks({ searchParams }: PageProps<"/tasks">) {
     <>
       <PageHeader title="Tasks" actions={
         <>
-          <form className="flex items-center gap-2">
-            <select name="person" defaultValue={who} aria-label="Assigned to" className={inputCls.replace("w-full ", "")}><option value="">Everyone</option>{users.map((u) => <option key={u.id} value={u.id}>{personName(u)}</option>)}</select>
+          <form className="flex min-w-0 max-w-full items-center gap-2">
+            <select name="person" defaultValue={who} aria-label="Assigned to" className={inputCls.replace("w-full ", "min-w-0 max-w-full ")}><option value="">Everyone</option>{users.map((u) => <option key={u.id} value={u.id}>{personName(u)}</option>)}</select>
             <Button variant="secondary">Filter</Button>
           </form>
           <ButtonLink href="/tasks/new" variant="primary"><Plus className="size-4" strokeWidth={1.75} aria-hidden />New task</ButtonLink>

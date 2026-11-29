@@ -1,29 +1,25 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { z } from "zod";
 import { requireOwner } from "@/server/auth";
 import { db } from "@/server/db";
 import { moved } from "@/server/ops/price-book";
 import { saveService, setServiceActive } from "@/server/ops/services";
+import { refused, type Refusal } from "@/server/refused";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "");
 const on = (f: FormData, k: string) => f.get(k) === "on";
 
 /** Create (no id) or edit a service. The key is set once, on create, and never changes. */
-export async function serviceSave(f: FormData) {
+export async function serviceSave(f: FormData): Promise<Refusal | void> {
   const user = await requireOwner();
   const id = s(f, "id");
-  try {
-    await saveService(user, id || null, {
-      name: s(f, "name"), description: s(f, "description"), category: s(f, "category"), pricingMode: s(f, "pricingMode"), price: s(f, "price"),
-      unit: s(f, "unit"), isAddon: on(f, "isAddon"), duration: s(f, "duration"), cost: s(f, "cost"), taxExempt: on(f, "taxExempt"),
-      checklistTemplateId: s(f, "checklistTemplateId"), bookable: on(f, "bookable"), bookingLabel: s(f, "bookingLabel"), active: on(f, "active"),
-    });
-  } catch (e) {
-    if (e instanceof z.ZodError) redirect(`/settings/price-book?error=${encodeURIComponent(e.issues[0].message)}${id ? `&open=${id}` : ""}`);
-    throw e;
-  }
+  const no = await refused(() => saveService(user, id || null, {
+    name: s(f, "name"), description: s(f, "description"), category: s(f, "category"), pricingMode: s(f, "pricingMode"), price: s(f, "price"),
+    unit: s(f, "unit"), isAddon: on(f, "isAddon"), duration: s(f, "duration"), cost: s(f, "cost"), taxExempt: on(f, "taxExempt"),
+    checklistTemplateId: s(f, "checklistTemplateId"), bookable: on(f, "bookable"), bookingLabel: s(f, "bookingLabel"), active: on(f, "active"),
+  }));
+  if (no) return no;
   revalidatePath("/settings/price-book");
   redirect("/settings/price-book?saved=1");
 }

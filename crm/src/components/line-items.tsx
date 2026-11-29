@@ -3,6 +3,7 @@
 // Posts lineName[] / lineDesc[] / lineQty[] / linePrice[] (dollars); with `dated`, also lineId[] (existing rows) / lineDate[].
 import { useState } from "react";
 import { BookOpen, Plus, Trash2 } from "lucide-react";
+import { FieldError } from "./keep-form";
 import { inputCls } from "./ui";
 
 export type Service = { id: string; name: string; description?: string | null; unitPriceCents: number | null };
@@ -66,6 +67,7 @@ export function LineItems({ services, initial = [], label = "Line items", dated 
             <label className="block"><span className={lineMini}>Unit price</span><input name="linePrice" type="number" step="0.01" min="0" value={r.price} onChange={(e) => set(i, { price: e.target.value })} placeholder="$" aria-label="Unit price" className={`${inputCls} tabular-nums`} /></label>
             <LineTotal cents={lineCents(r.qty, r.price)} />
             <RemoveLine onClick={() => setRows(rows.length > 1 ? rows.filter((_, j) => j !== i) : [{ ...blank }])} />
+            <div className="col-span-full empty:hidden">{["lineName", "lineDesc", "lineQty", "linePrice"].map((k) => <FieldError key={k} name={`${k}:${i}`} />)}</div>
           </div>
         ))}
       </div>

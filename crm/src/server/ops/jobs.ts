@@ -14,6 +14,7 @@ import { seasonFor } from "../booking/create";
 import { carsPrice, currentCharge, setWalkLine, snowPrices, setCarsLine } from "./drive-size";
 import { jobEditLocks } from "../status/job";
 import { TransitionError } from "../status/visit";
+import { checkTimes } from "../refused";
 import { getSettings } from "../settings";
 import { cad, lineTotal } from "../money";
 import { parseTiers, type DepthTier } from "../snow/tiers";
@@ -31,7 +32,7 @@ function billingColumns(b: PlanBilling, season: { startsOn: Date; endsOn: Date }
   const firstDueOn = b.firstDueOn || (starts > today ? starts : today);
   const count = b.instalments ?? 1;
   const err = seasonalTermsError({ priceCents: b.seasonalPriceCents ?? null, count, firstDueOn, seasonEndsOn: dateOnly(season.endsOn)! });
-  if (err) throw new TransitionError(err);
+  if (err) throw new TransitionError(err, /price/.test(err) ? "seasonPrice" : /instalment/.test(err) ? "instalments" : "firstDueOn");
   return { snowBillingMode: b.mode, seasonalPriceCents: b.seasonalPriceCents!, seasonalInstalments: count, seasonalFirstDueOn: toDbDate(firstDueOn), addonsIncluded: !!b.addonsIncluded };
 }
 
@@ -48,6 +49,7 @@ export async function createOneOffJob(user: Actor, input: {
   startAt?: Date | null; endAt?: Date | null; moreDates?: string[]; assigneeIds?: string[]; requestId?: string | null;
   checklistTemplateId?: string | null;
 }) {
+  checkTimes(input.startAt, input.endAt);
   const checklistTemplateId = input.checklistTemplateId === undefined ? await defaultChecklistFor(user.businessId, input.lines.map((l) => l.name)) : input.checklistTemplateId;
   const prop = await db.property.findFirstOrThrow({ where: { id: input.propertyId, clientId: input.clientId, businessId: user.businessId } });
   return db.$transaction(async (tx) => {
@@ -102,7 +104,7 @@ export async function createSnowPlan(user: Actor, input: { clientId: string; pro
 
 /** A number of cars to clean off that makes sense. */
 function carsAllowed(n: number) {
-  if (!Number.isInteger(n) || n < 0 || n > MAX_CARS) throw new TransitionError(`Cars to clean off must be 0 to ${MAX_CARS}`);
+  if (!Number.isInteger(n) || n < 0 || n > MAX_CARS) throw new TransitionError(`Cars to clean off must be 0 to ${MAX_CARS}`, "clearCars");
   return n;
 }
 async function carsOffered(tx: Tx, businessId: string) {
@@ -236,7 +238,7 @@ export async function updateJob(user: Actor, jobId: string, input: {
     const linesChanged = !!input.lines && key(input.lines) !== key(current);
     if (linesChanged) {
       if (locks.lines) throw new TransitionError(locks.lines);
-      if (!input.lines!.length) throw new TransitionError("Add at least one line item");
+      if (!input.lines!.length) throw new TransitionError("Add at least one line item", "lineName:0");
       changes.push(...lineChanges(current, input.lines!));
     }
     if (linesChanged || billingType !== job.billingType) {
@@ -266,6 +268,7 @@ export type VisitDefaults = { startTime?: string | null; endTime?: string | null
 
 async function defaultColumns(user: Actor, d: VisitDefaults) {
   const start = d.startTime && HM.test(d.startTime) ? minuteOf(d.startTime) : null;
+  if (start != null) checkTimes(d.startTime, d.endTime);
   const end = start != null && d.endTime && HM.test(d.endTime) ? minuteOf(d.endTime) : null;
   const people = d.assigneeIds?.length ? await db.user.findMany({ where: { id: { in: d.assigneeIds }, businessId: user.businessId }, select: { id: true } }) : [];
   return { anytime: start == null, defaultStartMinute: start, defaultDurationMin: start != null && end != null && end > start ? end - start : null, defaultAssigneeIds: people.map((p) => p.id) };
@@ -318,8 +321,8 @@ export async function createRecurringJob(user: Actor, input: {
 }) {
   const billing = input.billing ?? { method: "PER_VISIT", when: "MONTHLY" };
   const err = recurringBillingError(billing);
-  if (err) throw new TransitionError(err);
-  if (!input.lines.length) throw new TransitionError("Add at least one line item");
+  if (err) throw new TransitionError(err, /from 1 to 28/.test(err) ? "invoiceDay" : "invoiceWhen");
+  if (!input.lines.length) throw new TransitionError("Add at least one line item", "lineName:0");
   const checklistTemplateId = input.checklistTemplateId === undefined ? await defaultChecklistFor(user.businessId, input.lines.map((l) => l.name)) : input.checklistTemplateId;
   const prop = await db.property.findFirstOrThrow({ where: { id: input.propertyId, clientId: input.clientId, businessId: user.businessId } });
   const defaults = await defaultColumns(user, input.defaults ?? {});
@@ -363,7 +366,7 @@ export async function updateRecurrence(user: Actor, jobId: string, repeat: Repea
 export async function setRecurringPause(user: Actor, jobId: string, from: string | null, until: string | null) {
   const job = await db.job.findFirstOrThrow({ where: { id: jobId, businessId: user.businessId, kind: "RECURRING" } });
   if (!from !== !until) throw new TransitionError("Pick both the first and the last day of the pause");
-  if (from && until && until < from) throw new TransitionError("The pause has to end on or after the day it starts");
+  if (from && until && until < from) throw new TransitionError("The pause has to end on or after the day it starts", "until");
   await db.$transaction(async (tx) => {
     const today = todayLocal();
     if (from && until) await tx.visit.deleteMany({ where: { ...untouched(jobId), scheduledDate: { gte: toDbDate(from > today ? from : today), lte: toDbDate(until) } } });
@@ -377,7 +380,7 @@ export async function setRecurringPause(user: Actor, jobId: string, from: string
 export async function setRecurringInvoicing(user: Actor, jobId: string, when: RecurringBilling["when"], invoiceDay: number | null) {
   const job = await db.job.findFirstOrThrow({ where: { id: jobId, businessId: user.businessId, kind: "RECURRING" } });
   const err = recurringBillingError({ method: job.billingType, when, invoiceDay });
-  if (err) throw new TransitionError(err);
+  if (err) throw new TransitionError(err, /from 1 to 28/.test(err) ? "invoiceDay" : "invoiceWhen");
   await db.$transaction(async (tx) => {
     await tx.job.update({ where: { id: jobId }, data: { invoiceSchedule: when, invoiceDay: when === "MONTHLY" ? invoiceDay : null } });
     await logActivity(tx, { businessId: user.businessId, type: "job.invoicing_changed", entityType: "Job", entityId: jobId, actorType: "USER", actorUserId: user.id, clientId: job.clientId, jobId, data: { when, invoiceDay } });

@@ -1,8 +1,8 @@
 // Edit a job after creation. Sections that would change money already billed are locked (see jobEditLocks) and say why.
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Flash } from "@/components/flash";
 import { LineItems } from "@/components/line-items";
+import { KeepForm } from "@/components/keep-form";
 import { Button, Card, Field, Input, Textarea, inputCls, FormActions } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
 import { Lock } from "lucide-react";
@@ -15,10 +15,9 @@ import { jobUpdate } from "../../../work2-actions";
 
 export const metadata = { title: "Edit job" };
 
-export default async function EditJob({ params, searchParams }: PageProps<"/jobs/[id]/edit">) {
+export default async function EditJob({ params }: PageProps<"/jobs/[id]/edit">) {
   await requireOwner();
   const { id } = await params;
-  const sp = await searchParams;
   const bid = await businessId();
   const job = await db.job.findFirst({
     where: { id, businessId: bid },
@@ -45,9 +44,8 @@ export default async function EditJob({ params, searchParams }: PageProps<"/jobs
     <div className="max-w-2xl">
       <DetailHeader back={{ href: `/jobs/${job.id}`, label: `Job #${job.number}` }} title={`Edit job #${job.number}`}
         sub={<>For <Link className="font-semibold text-blue hover:text-blue-deep" href={`/clients/${job.clientId}`}>{clientName(job.client)}</Link></>} />
-      <Flash error={sp.error} />
       <Card>
-        <form action={jobUpdate} className="space-y-5">
+        <KeepForm action={jobUpdate} className="space-y-5">
           <input type="hidden" name="id" value={job.id} />
           <Field label="Job title"><Input name="title" required maxLength={120} defaultValue={job.title} /></Field>
           <Field label="Instructions for the crew"><Textarea name="instructions" rows={2} maxLength={2000} defaultValue={job.instructions ?? ""} /></Field>
@@ -72,7 +70,7 @@ export default async function EditJob({ params, searchParams }: PageProps<"/jobs
             ))}
           </div>
           <FormActions cancel={`/jobs/${job.id}`}><Button>Save changes</Button></FormActions>
-        </form>
+        </KeepForm>
       </Card>
     </div>
   );

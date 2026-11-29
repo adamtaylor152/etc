@@ -63,6 +63,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
   const again = (label: string) => free
     ? <><input type="hidden" name="confirmed" value="1" /><ConfirmButton message={free.confirm} className={btn("secondary")}>{label}</ConfirmButton></>
     : <Button variant="secondary">{label}</Button>;
+  const answered = !!q.approvedAt; // until then nobody has chosen or turned down an extra
   const awaiting = q.status === "AWAITING_RESPONSE" || q.status === "CHANGES_REQUESTED";
   const more = "text-sm font-semibold text-blue hover:text-blue-deep";
   const link = "font-semibold text-blue hover:text-blue-deep";
@@ -194,13 +195,13 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
                       </tr>
                     ),
                     ...lines.map((l) => {
-                      const out = (l.isOptional && !l.isSelected) || (chosen && l.optionKey && l.optionKey !== chosen.key);
+                      const out = (answered && l.isOptional && !l.isSelected) || (chosen && l.optionKey && l.optionKey !== chosen.key);
                       return (
                         <tr key={l.id} className={out ? "text-ink-soft" : ""}>
                           <td className={`py-2.5 pr-3 ${o ? "pl-2" : ""}`}>
                             {l.photoId && shown.has(l.photoId) && <a href={`/api/media/${l.photoId}/lg`} target="_blank" rel="noreferrer" className="float-right ml-2"><img src={`/api/media/${l.photoId}/sm`} alt={`Photo: ${l.name}`} loading="lazy" className="size-12 rounded-lg border border-line object-cover" /></a>}
                             <span className={out ? "line-through" : "font-medium"}>{l.name}</span>
-                            {l.isOptional && <span className="ml-1.5 text-xs text-ink-soft">Optional{l.isSelected ? ", chosen" : ", not chosen"}</span>}
+                            {l.isOptional && <span className="ml-1.5 text-xs text-ink-soft">Optional{l.isSelected ? (answered ? ", chosen" : ", in the total") : answered ? ", not chosen" : ", not in the total"}</span>}
                             {l.description && <span className="block text-xs text-ink-soft">{l.description}</span>}
                             {Number(l.quantity) !== 1 && <span className="block text-xs text-ink-soft tabular-nums sm:hidden">{Number(l.quantity)} × {cad(l.unitPriceCents)}</span>}
                           </td>

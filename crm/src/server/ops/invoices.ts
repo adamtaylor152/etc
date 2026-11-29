@@ -165,7 +165,7 @@ export async function createCustomInvoice(user: Actor & { id: string }, input: {
   if (!client) throw new TransitionError("Pick a client");
   if (input.jobId && !(await db.job.findFirst({ where: { id: input.jobId, clientId: client.id } }))) throw new TransitionError("That job isn't this client's");
   const lines = input.lines.filter((l) => l.name.trim() && l.quantity > 0).map((l) => ({ ...l, name: l.name.trim().slice(0, 200), totalCents: lineTotal(l.quantity, l.unitPriceCents), jobId: input.jobId ?? null }));
-  if (!lines.length) throw new TransitionError("Add at least one line");
+  if (!lines.length) throw new TransitionError("Add at least one line", "lineName:0");
   return db.$transaction((tx) => createDraft(tx, user, { clientId: client.id, propertyId: input.propertyId, jobId: input.jobId, subject: input.subject.trim() || "Services", lines }));
 }
 
@@ -207,7 +207,13 @@ export async function invoiceFixedJob(user: Actor, jobId: string, outer?: Tx) {
   return outer ? run(outer) : db.$transaction(run);
 }
 
-/** Billing run: one draft per client for everything unbilled (snow-plan charges grouped per storm). */
+/** Fixed-price jobs with every visit over and no invoice yet. */
+export const fixedToInvoice = (businessId: string) => ({
+  businessId, billingType: "FIXED_PRICE", kind: { not: "RECURRING" }, closedAt: null, invoices: { none: { status: { not: "VOID" } } },
+  visits: { some: {}, every: { state: { in: ["COMPLETED", "SKIPPED", "CANCELLED"] } } },
+}) satisfies Prisma.JobWhereInput;
+
+/** Billing run: one draft per client for everything unbilled (snow-plan charges grouped per storm), and one per finished fixed-price job. */
 export async function billingRun(user: Actor) {
   const groups = await db.visitCharge.findMany({
     where: { businessId: user.businessId, invoiceLineItemId: null },
@@ -220,6 +226,10 @@ export async function billingRun(user: Actor) {
   }
   let made = 0;
   for (const k of keys.values()) { await invoiceUnbilled(user, k); made++; }
+  // Only where something was done: a job whose visits were all skipped or cancelled stays on the list, to be decided by hand.
+  for (const j of await db.job.findMany({ where: { AND: [fixedToInvoice(user.businessId), { visits: { some: { state: "COMPLETED" } } }] }, select: { id: true } })) {
+    try { await invoiceFixedJob(user, j.id); made++; } catch (e) { if (!(e instanceof TransitionError)) throw e; } // no lines, or invoiced a moment ago
+  }
   await invoiceSeasonalInstalments({ businessId: user.businessId }); // sent, not drafts: not part of the count
   return made + await invoiceRecurringPeriods({ businessId: user.businessId });
 }
@@ -583,7 +593,7 @@ export async function updateDraftInvoice(user: Actor & { id: string }, invoiceId
     const picked = await pickCredits(tx, inv.clientId, Math.max(0, before - freshCents - inv.amountPaidCents));
     const creditCents = held + freshCents + picked.cents;
     const problem = draftEditProblem(lines.map((l) => l.totalCents), creditCents, input.discountCents, inv.amountPaidCents, biz);
-    if (problem) throw new TransitionError(problem);
+    if (problem) throw new TransitionError(problem, problem.startsWith("The discount") ? "discount" : "lineName:0");
     const totals = invoiceTotalsWithCredits(lines.map((l) => l.totalCents), creditCents, input.discountCents, biz);
     // Checked again in the write, so an invoice sent a moment ago can't be changed under the client.
     const res = await tx.invoice.updateMany({

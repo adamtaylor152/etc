@@ -11,10 +11,12 @@ import { db } from "@/server/db";
 import { logCall } from "@/server/ops/calls";
 import { importClients, mergeClients } from "@/server/ops/client-import";
 import { addNote, deleteNote, editNote, pinNote, type NoteTarget } from "@/server/ops/notes";
+import { parsed, parsedField, refused, type Refusal } from "@/server/refused";
 import { TransitionError } from "@/server/status/visit";
 import { safePath } from "@/server/safe-path";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
+const MINUTES = "Minutes is a number from 0 to 1440";
 /** Same-site relative paths only (where to go back to after an action). */
 const safeBack = (p: string, fallback: string) => safePath(p, fallback);
 const withError = (path: string, e: unknown) => {
@@ -25,15 +27,13 @@ const withError = (path: string, e: unknown) => {
   throw e;
 };
 
-/** New/edit client. The form posts its rows as JSON in "payload". */
-export async function clientSave(f: FormData) {
+/** New/edit client (KeepForm). The form posts its rows as JSON in "payload". */
+export async function clientSave(f: FormData): Promise<Refusal | void> {
   const user = await requireOwner();
   const id = str(f, "id") || undefined;
-  const back = id ? `/clients/${id}/edit` : "/clients/new";
   let saved = "";
-  try {
-    saved = await saveClient(user, JSON.parse(str(f, "payload") || "{}"), id);
-  } catch (e) { withError(back, e); }
+  const no = await refused(async () => { saved = await saveClient(user, JSON.parse(str(f, "payload") || "{}"), id); });
+  if (no) return no;
   revalidatePath("/clients");
   redirect(str(f, "next") === "another" ? "/clients/new?saved=1" : `/clients/${saved}`);
 }
@@ -79,15 +79,15 @@ export async function clientTagsBulk(f: FormData) {
   revalidatePath("/clients");
 }
 
-export async function propertySave(f: FormData) {
+/** New/edit property (KeepForm). */
+export async function propertySave(f: FormData): Promise<Refusal | void> {
   const user = await requireOwner();
   const id = str(f, "id") || undefined;
   const clientId = str(f, "clientId");
-  const back = id ? `/properties/${id}/edit` : `/clients/${clientId}/properties/new`;
-  try {
+  const no = await refused(async () => {
     await db.client.findFirstOrThrow({ where: { id: clientId, businessId: user.businessId } });
     const num = (k: string) => (str(f, k) ? Number(str(f, k)) : null);
-    const input = PropertyInput.parse({
+    const input = parsed(PropertyInput, {
       formatted: str(f, "formatted"), label: str(f, "label") || undefined, lat: num("lat"), lng: num("lng"), placeId: str(f, "placeId") || null,
       postalCode: str(f, "postalCode") || null, communityCode: str(f, "communityCode") || null, accessNotes: str(f, "accessNotes") || null,
       gateCode: str(f, "gateCode") || null, petNotes: str(f, "petNotes") || null, hazards: str(f, "hazards") || null,
@@ -106,7 +106,8 @@ export async function propertySave(f: FormData) {
       const first = (await db.property.count({ where: { clientId, archivedAt: null } })) === 0;
       await db.property.create({ data: { ...data, isDefault: makeDefault || first } });
     }
-  } catch (e) { withError(back, e); }
+  });
+  if (no) return no;
   revalidatePath(`/clients/${clientId}`);
   redirect(`/clients/${clientId}`);
 }
@@ -152,16 +153,18 @@ export async function notePin(f: FormData) {
   revalidatePath(safeBack(str(f, "path"), "/").split("?")[0]);
 }
 
-export async function callLog(f: FormData) {
+/** Log a call by hand (KeepForm). */
+export async function callLog(f: FormData): Promise<Refusal | void> {
   const user = await requireOwner();
   const back = safeBack(str(f, "back"), "/activity");
-  try {
+  const no = await refused(() => {
     const when = str(f, "startedAt");
-    await logCall(user, {
+    return logCall(user, {
       clientId: str(f, "clientId") || undefined, number: str(f, "number") || undefined, direction: str(f, "direction") === "OUT" ? "OUT" : "IN",
-      status: str(f, "status"), startedAt: when ? fromLocalInput(when) ?? undefined : undefined, durationMin: str(f, "duration") ? Number(str(f, "duration")) : undefined, notes: str(f, "notes"),
+      status: str(f, "status"), startedAt: when ? fromLocalInput(when) ?? undefined : undefined, durationMin: str(f, "duration") ? parsedField(f, "duration", z.coerce.number(MINUTES).min(0, MINUTES).max(1440, MINUTES)) : undefined, notes: str(f, "notes"),
     });
-  } catch (e) { withError(`/calls/new?back=${encodeURIComponent(back)}${str(f, "clientId") ? `&client=${str(f, "clientId")}` : ""}`, e); }
+  });
+  if (no) return no;
   revalidatePath(back.split("?")[0]);
   redirect(back);
 }

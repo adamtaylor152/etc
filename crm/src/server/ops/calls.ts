@@ -15,7 +15,7 @@ type Actor = { id: string; businessId: string };
 export async function logCall(user: Actor, input: { clientId?: string; number?: string; direction: "IN" | "OUT"; status: string; startedAt?: Date; durationMin?: number; notes?: string }) {
   const client = input.clientId ? await db.client.findFirst({ where: { id: input.clientId, businessId: user.businessId } }) : null;
   const other = client ? toE164(client.phone) ?? client.phone ?? "" : toE164(input.number) ?? "";
-  if (!client && !other) throw new TransitionError("Pick a client or enter their number.");
+  if (!client && !other) throw new TransitionError(input.number ? "Enter a 10-digit phone number, or pick a client" : "Pick a client or enter their number.", "number");
   const ours = smsFrom() || "+14036568200";
   const clientId = client?.id ?? (other ? (await clientByPhone(user.businessId, other))?.id : undefined);
   return db.callLog.create({

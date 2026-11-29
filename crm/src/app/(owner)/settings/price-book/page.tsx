@@ -2,7 +2,7 @@
 import { ArrowDown, ArrowUp, ChevronDown, Plus } from "lucide-react";
 import { requireOwner } from "@/server/auth";
 import { DetailHeader } from "@/components/detail-header";
-import { Flash } from "@/components/flash";
+import { KeepForm } from "@/components/keep-form";
 import { Saved, SwitchRow, primaryWhenOpen, rowToggle } from "@/components/settings/fields";
 import { Badge, Button, Card, Empty, Field, Input, Textarea, btn, inputCls, FormActions } from "@/components/ui";
 import type { Service } from "@/generated/prisma/client";
@@ -22,7 +22,7 @@ const moveBtn = "grid size-8 max-sm:size-11 place-items-center rounded-md border
 function ServiceForm({ sv, checklists }: { sv?: Service; checklists: { id: string; name: string }[] }) {
   const dollars = (c?: number | null) => (c != null ? c / 100 : "");
   return (
-    <form action={serviceSave} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <KeepForm action={serviceSave} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       {sv && <input type="hidden" name="id" value={sv.id} />}
       <div className="sm:col-span-2"><Field label="Name" hint="Shown on quotes, jobs and invoices"><Input name="name" required maxLength={120} defaultValue={sv?.name} /></Field></div>
       <Field label="Category"><select name="category" defaultValue={sv?.category ?? "OTHER"} className={inputCls}>{Object.entries(CATEGORIES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
@@ -43,7 +43,7 @@ function ServiceForm({ sv, checklists }: { sv?: Service; checklists: { id: strin
       <FormActions className="sm:col-span-2 lg:col-span-4" note={sv && SNOW_KEYS.includes(sv.key) && "Online snow bookings are priced from this service’s unit price."}>
         {sv ? <Button variant="secondary" className={primaryWhenOpen}>Save service</Button> : <Button>Add service</Button>}
       </FormActions>
-    </form>
+    </KeepForm>
   );
 }
 
@@ -62,13 +62,12 @@ export default async function PriceBook({ searchParams }: PageProps<"/settings/p
     <div className="max-w-5xl">
       <DetailHeader back={{ href: "/settings", label: "Settings" }} title="Price book" sub="Products and services for quotes, jobs and invoices. Bookable ones are the list on the online booking page. Prices include tax; existing jobs keep the price they were booked at."
         actions={<a href="#new" className={btn("primary")}><Plus className="size-4" aria-hidden />New service</a>} />
-      <Flash error={sp.error} />
       <Saved when={!!sp.saved} />
       <div className="space-y-5">
         {services.length === 0 ? <Empty action={<a href="#new" className={btn("secondary")}>Add your first service</a>}>No services yet. Add what you sell and it shows up in quote, job and invoice line pickers.</Empty> : (
           <section className="overflow-hidden rounded-xl border border-line bg-white shadow-card" aria-label="Services">
-            <div className={`hidden border-b border-line py-2 pl-[5.75rem] pr-[6.25rem] text-xs font-medium text-ink-soft ${COLS}`}>
-              <span>Service</span><span className="hidden 2xl:block">Category</span><span className="hidden text-right 2xl:block">Usual time</span><span className="hidden text-right 2xl:block">Our cost</span><span className="hidden text-right 2xl:block">Price</span><span className="hidden 2xl:block">Unit</span><span />
+            <div className={`hidden border-b border-line py-2 pl-[5.75rem] pr-[6.25rem] text-xs font-medium text-ink-soft ${COLS} sm:hidden! 2xl:grid!`}>
+              <span>Service</span><span>Category</span><span className="text-right">Usual time</span><span className="text-right">Our cost</span><span className="text-right">Price</span><span>Unit</span><span />
             </div>
             <ul>
               {services.map((sv, i) => {
@@ -85,7 +84,7 @@ export default async function PriceBook({ searchParams }: PageProps<"/settings/p
                           <button name="dir" value="down" disabled={!services[i + 1]?.active} aria-label={`Move ${sv.name} down`} title="Move down" className={moveBtn}><ArrowDown className="size-4" aria-hidden /></button>
                         </form>
                       )}
-                      <details className="group" open={sp.open === sv.id}>
+                      <details className="group">
                         <summary className={`list-none min-h-14 cursor-pointer py-3 pl-[5.75rem] pr-4 text-sm max-sm:pl-[6.75rem] sm:pr-[6.25rem] hover:bg-tint/60 ${COLS}`}>
                           <span className="block min-w-0"><span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span className={`font-semibold ${sv.active ? "" : "text-ink-soft"}`}>{sv.name}</span>
@@ -102,7 +101,7 @@ export default async function PriceBook({ searchParams }: PageProps<"/settings/p
                           <span className="hidden text-right tabular-nums text-ink-soft 2xl:block">{sv.unitCostCents != null ? cad(sv.unitCostCents) : "—"}</span>
                           <span className={`hidden text-right tabular-nums 2xl:block ${price ? "font-semibold" : "text-ink-soft"}`}>{price ?? "Quote"}</span>
                           <span className="hidden text-ink-soft 2xl:block">{price ? UNITS[sv.unit] : ""}</span>
-                          <span className={`mt-1 sm:mt-0 sm:justify-end ${rowToggle}`}><span className="group-open:hidden">Edit</span><span className="hidden group-open:inline">Close</span><ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden /></span>
+                          <span className={`mt-1 sm:mt-0 sm:justify-end sm:group-open:min-h-8 sm:group-open:self-start ${rowToggle}`}><span className="group-open:hidden">Edit</span><span className="hidden group-open:inline">Close</span><ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden /></span>
                         </summary>
                         <div className="border-t border-line-soft bg-tint p-4 sm:p-5"><ServiceForm sv={sv} checklists={checklists} /></div>
                       </details>

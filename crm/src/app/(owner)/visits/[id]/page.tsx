@@ -15,6 +15,7 @@ import { Gallery } from "@/components/gallery";
 import { GeoFields } from "@/components/geo-fields";
 import { PhotoUploader } from "@/components/photo-uploader";
 import { VisitBadge } from "@/components/status";
+import { KeepForm } from "@/components/keep-form";
 import { Button, ButtonLink, Card, Dl, Field, Input, Notice, btn, inputCls, PeopleChips } from "@/components/ui";
 import { Check, ChevronLeft, ChevronRight, Navigation, Phone, TriangleAlert, User } from "lucide-react";
 import { ConfirmButton } from "@/components/confirm-button";
@@ -66,6 +67,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
   const hasIceMelt = v.job.iceMelt || v.job.lineItems.some((l) => l.name === "Ice melt");
   const cars = carsPlanned(v.job, { ...v, overrides: parseOverrides(v.lineOverrides) }, v.extras);
   const invoice = await db.invoice.findFirst({ where: { businessId: bid, status: { not: "VOID" }, lineItems: { some: { visitId: v.id } } } });
+  const doneEmail = v.state === "COMPLETED" && (await db.emailMessage.count({ where: { businessId: bid, template: "visit.done", entityId: v.id, status: "QUEUED" } })) > 0; // not gone yet
   const owing = invoice ? invoice.totalCents - invoice.amountPaidCents : 0;
   const tel = v.job.client.phone ? `tel:${v.job.client.phone.replace(/[^\d+]/g, "")}` : null;
 
@@ -160,7 +162,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
             <PhotoUploader endpoint="/api/uploads" fields={{ visitId: v.id, kind: "AFTER" }} label="After" geo />
           </div>
           {v.attachments.length > 0 && <div className="mt-3"><Gallery photos={v.attachments} back={here} /></div>}
-          {v.state === "COMPLETED" && !v.attachments.some((a) => a.kind === "AFTER") && <p className="mt-3 flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-950"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />No after photo yet. The client’s “all done” email goes out 5 minutes after Done, so add one now.</p>}
+          {v.state === "COMPLETED" && !v.attachments.some((a) => a.kind === "AFTER") && <p className="mt-3 flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-950"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{doneEmail ? "No after photo yet. The client’s “all done” email goes out 5 minutes after Done, so add one now." : "No after photo on this visit."}</p>}
         </Card>
 
         <Card title="Time">
@@ -282,7 +284,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
               </form>
             )}
             {invoice && owing > 0 && (
-              <form action={paymentRecord} className="mt-4 space-y-2 rounded-lg bg-tint p-3">
+              <KeepForm action={paymentRecord} className="mt-4 space-y-2 rounded-lg bg-tint p-3">
                 <input type="hidden" name="invoiceId" value={invoice.id} /><input type="hidden" name="back" value={here} />
                 <input type="hidden" name="amount" value={(owing / 100).toFixed(2)} />
                 <p className="text-sm">Invoice #{invoice.number}: <span className="font-semibold tabular-nums">{cad(owing)}</span> owing. Paid on the spot?</p>
@@ -290,7 +292,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
                   <Button variant="secondary" name="method" value="CASH" className="min-h-11!">Got cash</Button>
                   <Button variant="secondary" name="method" value="ETRANSFER" className="min-h-11!">Got e-Transfer</Button>
                 </div>
-              </form>
+              </KeepForm>
             )}
             {invoice && owing <= 0 && <p className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700"><Check className="size-4" aria-hidden />Invoice #{invoice.number} paid</p>}
             {!invoice?.id && v.charges.some((c) => c.invoiceLineItemId) && <p className="mt-3 text-sm text-ink-soft">Invoiced.</p>}
@@ -317,7 +319,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
             {!linesLock && (
               <details className="mt-3">
                 <summary className="text-sm font-semibold text-blue hover:text-blue-deep">Change for this visit only</summary>
-                <form action={visitLinesSet} className="mt-3 space-y-3">
+                <KeepForm action={visitLinesSet} className="mt-3 space-y-3">
                   <input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={here} />
                   <LineItems services={services.map((s) => ({ id: s.id, name: s.name, description: s.description, unitPriceCents: s.unitPriceCents }))} label="Charged when this visit is done"
                     initial={priced.map((l) => ({ name: l.name, desc: l.description ?? "", qty: String(Number(l.quantity)), price: String(l.unitPriceCents / 100) }))} />
@@ -325,7 +327,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
                     <Button variant="secondary">Save for this visit</Button>
                     {overrides && <Button variant="secondary" name="clear" value="1">Back to the job’s prices</Button>}
                   </div>
-                </form>
+                </KeepForm>
               </details>
             )}
           </Card>

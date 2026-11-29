@@ -47,7 +47,7 @@ describe("custom fields", () => {
 
   it("saves property values from the property form, and an archived field keeps its value", async () => {
     const fields = { clientId, formatted: `12 Field St SW, Calgary ${t}` };
-    expect(await redirectOf(propertySave(form({ ...fields, [`cf_${ids["Shed side"]}`]: "Middle" })))).toMatch(/error=Shed side .*choose one of the listed choices/);
+    expect(await propertySave(form({ ...fields, [`cf_${ids["Shed side"]}`]: "Middle" }))).toMatchObject({ field: `cf_${ids["Shed side"]}`, error: expect.stringMatching(/choose one of the listed choices/) });
     expect(await redirectOf(propertySave(form({ ...fields, [`cf_${ids["Shed side"]}`]: "Left", [`cf_${ids.Bins}`]: "3" })))).toBe(`REDIRECT /clients/${clientId}`);
     const p = await db.property.findFirstOrThrow({ where: { clientId } });
     expect(p.customFields).toEqual({ [ids["Shed side"]]: "Left", [ids.Bins]: 3 });

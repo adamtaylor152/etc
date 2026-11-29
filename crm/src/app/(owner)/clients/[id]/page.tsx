@@ -247,7 +247,7 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
                       </tbody>
                       <tfoot><tr className="border-t border-line"><td colSpan={2} className="pt-3 font-semibold">Current balance</td><td colSpan={2} className={`pt-3 text-right font-display text-lg font-semibold ${owing ? "text-amber-700" : ""}`}>{cad(books.balanceCents)}</td></tr></tfoot>
                     </table>
-                  ) : <p className="text-sm text-ink-soft">No invoices or payments yet.</p>}
+                  ) : <p className="text-sm text-ink-soft">No sent invoices or payments yet.</p>}
                   {books.rows.length > 12 && <p className="mt-2 text-xs text-ink-soft">Showing the latest 12. The <Link href={`/clients/${id}/statement`} className={link}>statement</Link> has everything.</p>}
                 </section>
               </div>
