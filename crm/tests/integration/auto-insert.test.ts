@@ -2,9 +2,10 @@
 // driving, never ahead of the stop someone is at, as a "this day only" order. Driven through the real ways work is
 // booked. Straight-line travel (no ROUTING_URL), on a north-south line so the nearest place is plain to read.
 import { describe, expect, it, vi } from "vitest";
-import { createBooking } from "@/server/booking/create";
+import { eventTitle } from "@/server/activity";
+import { createBooking, nextSteps } from "@/server/booking/create";
 import type { Booking } from "@/server/booking/validate";
-import { addDays, todayLocal, toDbDate } from "@/server/dates";
+import { addDays, prettyDate, todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
 import { createOneOffJob, createSnowPlan } from "@/server/ops/jobs";
 import { startNewStorm } from "@/server/ops/storms";
@@ -73,12 +74,59 @@ describe("a visit booked for today while the route is going", () => {
     expect((e.data as { changes: unknown }).changes).toEqual([{ field: "Given to", from: "", to: "Sam" }, { field: "Slotted", from: "", to: "after 1 Oak St" }]);
   });
 
-  it("is never put ahead of the stop someone is at, even when that would be the shortest", async () => {
+  it("ahead of where the person has got to: it goes in today, after the stop they're at or a later one", async () => {
+    const s = await setup();
+    const sam = await s.person("Sam", 51.0, 51.06);
+    await s.stop(sam, "1 Oak St", 51.01, 10, "IN_PROGRESS"); await s.stop(sam, "2 Oak St", 51.03, 20); await s.stop(sam, "3 Oak St", 51.05, 30);
+    const v = await s.book("14 Elm St", 51.04);
+    expect(v.assignees.map((a) => a.userId)).toEqual([sam]);
+    expect(await s.run(sam)).toEqual(["1 Oak St", "2 Oak St", "14 Elm St", "3 Oak St"]);
+    expect(((await s.events())[0].data as { changes: unknown[] }).changes[1]).toEqual({ field: "Slotted", from: "", to: "after 2 Oak St" });
+    // Beside the stop they're at counts as ahead: straight after it.
+    await s.book("16 Elm St", 51.012);
+    expect(await s.run(sam)).toEqual(["1 Oak St", "16 Elm St", "2 Oak St", "14 Elm St", "3 Oak St"]);
+  });
+
+  it("behind the stop someone is at: nobody is sent back, it is booked for tomorrow and stays off today's route", async () => {
     const s = await setup();
     const sam = await s.person("Sam", 51.0, 51.2);
     await s.stop(sam, "1 Oak St", 51.03, 10, "IN_PROGRESS"); await s.stop(sam, "2 Oak St", 51.035, 20); await s.stop(sam, "3 Oak St", 51.2, 30);
-    await s.book("14 Elm St", 51.01); // on the way from Sam's start to 1 Oak St, where Sam already is
+    const v = await s.book("14 Elm St", 51.01); // on the way from Sam's start to 1 Oak St, where Sam already is
+    expect([v.assignees, v.routeSort, v.scheduledDate]).toEqual([[], null, toDbDate(addDays(today, 1))]);
+    expect(await s.run(sam)).toEqual(["1 Oak St", "2 Oak St", "3 Oak St"]);
+    expect(await s.events()).toEqual([]);
+    const [e] = await db.activityEvent.findMany({ where: { businessId: s.bid, type: "visit.behind_crew" } });
+    expect(e).toMatchObject({ entityId: v.id, actorType: "SYSTEM", data: { date: addDays(today, 1) } });
+    expect(eventTitle(e.type)).toBe("Behind the crew: booked for tomorrow");
+    expect(await db.emailMessage.count({ where: { businessId: s.bid, template: "push.notice" } })).toBe(0); // nothing for the crew: it isn't theirs today
+  });
+
+  it("behind the stop someone finished last (they're driving on): tomorrow", async () => {
+    const s = await setup();
+    const sam = await s.person("Sam", 51.0, 51.1);
+    const done = await s.stop(sam, "1 Oak St", 51.01, 10); await s.stop(sam, "2 Oak St", 51.03, 20); await s.stop(sam, "3 Oak St", 51.05, 30);
+    await db.visit.update({ where: { id: done.id }, data: { state: "COMPLETED", completedAt: new Date(), completedById: sam } });
+    const ahead = await s.book("14 Elm St", 51.02), behind = await s.book("16 Elm St", 51.005);
+    expect(ahead.assignees.map((a) => a.userId)).toEqual([sam]);
+    expect([behind.assignees, behind.scheduledDate]).toEqual([[], toDbDate(addDays(today, 1))]);
     expect(await s.run(sam)).toEqual(["1 Oak St", "14 Elm St", "2 Oak St", "3 Oak St"]);
+  });
+
+  it("everyone working its community has finished there: tomorrow, though someone elsewhere hasn't started", async () => {
+    const s = await setup();
+    const [first, second] = await db.community.findMany({ take: 2, orderBy: { code: "asc" } });
+    await db.serviceCommunity.createMany({ data: [{ businessId: s.bid, communityCode: first.code, sortOrder: 1 }, { businessId: s.bid, communityCode: second.code, sortOrder: 2 }] });
+    const sam = await s.person("Sam", 51.0, 51.3), lee = await s.person("Lee", 51.2, 51.3);
+    const inCommunity = (v: { propertyId: string }, c: { code: string }) => db.property.update({ where: { id: v.propertyId }, data: { communityCode: c.code } });
+    const a = await s.stop(sam, "1 Oak St", 51.01, 10), b = await s.stop(sam, "2 Oak St", 51.02, 20), c = await s.stop(sam, "8 Fir St", 51.21, 30, "IN_PROGRESS"), d = await s.stop(lee, "9 Fir St", 51.22, 40);
+    for (const v of [a, b]) { await inCommunity(v, first); await db.visit.update({ where: { id: v.id }, data: { state: "COMPLETED", completedAt: new Date(Date.now() - 3_600_000), completedById: sam } }); }
+    for (const v of [c, d]) await inCommunity(v, second);
+    const at = await s.place("14 Elm St", 51.015);
+    await db.property.update({ where: { id: at.propertyId }, data: { communityCode: first.code } });
+    const job = await createOneOffJob(s.owner, { ...at, title: "Snow shovelling", lines, date: today, billingType: "PER_VISIT" });
+    const v = await db.visit.findFirstOrThrow({ where: { jobId: job.id }, include: { assignees: true } });
+    expect([v.assignees, v.scheduledDate]).toEqual([[], toDbDate(addDays(today, 1))]);
+    expect(await s.run(lee)).toEqual(["9 Fir St"]);
   });
 
   it("with no room between two stops' numbers, the stops there are numbered afresh for today, in the same order", async () => {
@@ -135,6 +183,7 @@ describe("a visit booked for today while the route is going", () => {
     const off = await setup({ autoInsert: false });
     await off.stop(await off.person("Sam", 51.0, 51.1), "1 Oak St", 51.01, 10);
     for (const v of [nobody, tomorrow, await off.book("3 Elm St", 51.02)]) expect([v.assignees, v.routeSort]).toEqual([[], null]);
+    expect([nobody.scheduledDate, tomorrow.scheduledDate]).toEqual([toDbDate(today), toDbDate(addDays(today, 1))]); // each on the day it was booked for
     expect([...(await s.events()), ...(await off.events())]).toEqual([]);
   });
 
@@ -174,6 +223,30 @@ describe("snow work booked while a storm is going", () => {
       expect(v.assignees.map((a) => a.userId)).toEqual([s.sam]);
     }
     expect(await s.run(s.sam)).toEqual(["1 Oak St", "14 Elm St", "16 Elm St"]);
+  });
+
+  it("behind the crew: the storm's visit is tomorrow's, off today's route, and the client is told so on the page and by email", async () => {
+    const s = await storm();
+    await s.stop(s.sam, "5 Oak St", 51.05, 20, "IN_PROGRESS"); // Sam has gone on past 51.02
+    for (const [street, lat, plan] of [["14 Elm St", 51.02, "Every snowfall"], ["16 Elm St", 51.03, "One-time visit"]] as const) {
+      const b = booking(street, lat, plan), res = await createBooking(b, { businessId: s.bid, source: "BOOKING_FORM" });
+      const [v, ...more] = await s.onStorm(res.jobId!);
+      expect(more).toEqual([]);
+      expect(v).toMatchObject({ state: "SCHEDULED", assignees: [], scheduledDate: toDbDate(addDays(today, 1)) }); // still the storm's visit
+      expect(res.tomorrow).toBe(addDays(today, 1));
+      const told = nextSteps(b, { ...res, slot: null }, b.email);
+      expect(told).toContain(`${plan === "Every snowfall" ? "You’re on the snow route. Your first visit is" : "Shovelling is booked for"} tomorrow (${prettyDate(addDays(today, 1))}): the crew has already been through your area today.`);
+      const mail = await db.emailMessage.findFirstOrThrow({ where: { businessId: s.bid, entityId: res.requestId, template: "booking.confirmation" } });
+      expect((mail.props as { when: string }).when).toBe(`${plan === "Every snowfall" ? "after every snowfall. First visit " : ""}tomorrow (${prettyDate(addDays(today, 1))}): the crew has already been through your area today`);
+    }
+    expect(await s.run(s.sam)).toEqual(["1 Oak St", "5 Oak St"]);
+    // Ahead of Sam, or with no storm and nobody out: told as before.
+    const b = booking("18 Elm St", 51.06, "One-time visit"), res = await createBooking(b, { businessId: s.bid, source: "BOOKING_FORM", sendEmails: false });
+    expect(res.tomorrow).toBeNull();
+    expect(nextSteps(b, { ...res, slot: null }, "")).toBe("Shovelling is booked: we’ll be there as soon as we can.");
+    const quiet = await setup(), calm = await createBooking(booking("1 Elm St", 51.02, "One-time visit"), { businessId: quiet.bid, source: "BOOKING_FORM", sendEmails: false });
+    expect(calm.tomorrow).toBeNull();
+    expect(await db.visit.findMany({ where: { jobId: calm.jobId! }, select: { scheduledDate: true, snowEventId: true } })).toEqual([{ scheduledDate: null, snowEventId: null }]);
   });
 
   it("a plan the storm wouldn't visit (its trigger is deeper) gets no visit; one it would, made by the office, does", async () => {
