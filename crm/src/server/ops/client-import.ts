@@ -123,6 +123,7 @@ export async function mergeClients(user: Actor, keepId: string, dupId: string) {
     // Same campaign sent to both: keep one recipient row (unique per campaign + client).
     const mine = await tx.campaignRecipient.findMany({ where: { clientId: keep.id }, select: { campaignId: true } });
     await tx.campaignRecipient.deleteMany({ where: { clientId: dup.id, campaignId: { in: mine.map((m) => m.campaignId) } } });
+    if (await tx.property.count({ where: { clientId: keep.id, isDefault: true } })) await tx.property.updateMany({ where: { clientId: dup.id }, data: { isDefault: false } }); // one default address
     for (const t of CLIENT_REFS) await (tx[t] as unknown as { updateMany: (a: { where: typeof where; data: typeof data }) => Promise<unknown> }).updateMany({ where, data });
     await tx.activityEvent.updateMany({ where: { actorClientId: dup.id }, data: { actorClientId: keep.id } });
     // Referrals: the kept client takes over as referrer; as referee, one row per client, and nobody refers themselves.
@@ -141,7 +142,9 @@ export async function mergeClients(user: Actor, keepId: string, dupId: string) {
         tags: [...new Set([...keep.tags, ...dup.tags])].slice(0, 20), notes: [keep.notes, dup.notes].filter(Boolean).join("\n\n") || null,
         companyName: keep.companyName ?? dup.companyName, leadSource: keep.leadSource ?? dup.leadSource, referralCode: keep.referralCode ?? dup.referralCode, referredById,
         // Opt-outs win: if either record said stop, we stop.
-        marketingOptOut: keep.marketingOptOut || dup.marketingOptOut, smsOptOutAt: keep.smsOptOutAt ?? dup.smsOptOutAt,
+        marketingOptOut: keep.marketingOptOut || dup.marketingOptOut, doNotService: keep.doNotService || dup.doNotService,
+        followUpQuotes: keep.followUpQuotes && dup.followUpQuotes, followUpInvoices: keep.followUpInvoices && dup.followUpInvoices, visitReminders: keep.visitReminders && dup.visitReminders,
+        smsOptOutAt: keep.smsOptOutAt ?? dup.smsOptOutAt,
         emailMarketingConsentAt: consent, emailMarketingConsentSource: keep.emailMarketingConsentSource ?? dup.emailMarketingConsentSource,
         // Card on file: the kept client's own card stands; otherwise the duplicate's card (with its Stripe customer and auto-pay choice) comes along.
         ...(!keep.cardPaymentMethodId && dup.cardPaymentMethodId ? {

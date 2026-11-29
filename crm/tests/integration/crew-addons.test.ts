@@ -48,6 +48,12 @@ describe("crew add-ons", () => {
     const depth = await mine({ state: "SKIPPED", skipReason: "BELOW_TRIGGER", skippedAt: new Date() });
     expect((await done(depth.id, 60_000)).status).toBe(200);
     expect(await state(depth.id)).toBe("COMPLETED");
+    // Not finished after all (its checklist isn't done): skipped as it was.
+    const item = await mine({ state: "SKIPPED", skipReason: "BELOW_TRIGGER", skippedAt: new Date() });
+    const need = vi.spyOn(await import("@/server/ops/visits"), "transitionVisit").mockRejectedValueOnce(new (await import("@/server/status/visit")).TransitionError("Finish the checklist"));
+    expect((await done(item.id, 60_000)).status).toBe(409);
+    need.mockRestore();
+    expect(await db.visit.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ state: "SKIPPED", skipReason: "BELOW_TRIGGER" });
     // Taken off by a person: said so, and left.
     const off = await mine();
     await transitionVisit(owner, off.id, "SKIPPED", { skipReason: "BELOW_TRIGGER" });

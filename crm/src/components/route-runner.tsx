@@ -7,7 +7,7 @@ import type { RunStop } from "@/server/runner";
 import { SKIP_LABEL } from "@/server/status/visit";
 
 type Action = { id: string; visitId: string; to: "EN_ROUTE" | "IN_PROGRESS" | "COMPLETED" | "SKIPPED" | "RETURN"; depthCm?: number | null; iceMeltApplied?: boolean | null; iceMeltBags?: number | null; carsCleared?: number | null; billable?: boolean; skipReason?: string; skipNote?: string; lat?: number | null; lng?: number | null; at?: number };
-const QKEY = "etc-run-queue", PKEY = "etc-run-autotext";
+const WKEY = "etc-run-warnings", QKEY = "etc-run-queue", PKEY = "etc-run-autotext";
 
 // ---- tiny IndexedDB store for queued photos (blobs don't fit in localStorage) ----
 function idb(): Promise<IDBDatabase> {
@@ -59,7 +59,11 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
   const [showList, setShowList] = useState(false);
   const [msg, setMsg] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]); // things the office didn't take: they stay until read
-  const warn = useCallback((w: string) => setWarnings((l) => (l.includes(w) ? l : [...l, w])), []);
+  const warn = useCallback((w: string) => {
+    const l = JSON.parse(localStorage.getItem(WKEY) || "[]") as string[], next = l.includes(w) ? l : [...l, w];
+    localStorage.setItem(WKEY, JSON.stringify(next));
+    setWarnings(next);
+  }, []);
   const [note, setNote] = useState({ stop: "", text: "" }); // a note belongs to the stop it was typed for
   const [last, setLast] = useState<{ to: "COMPLETED" | "SKIPPED"; address: string } | null>(null); // the stop just finished, shown as feedback
   const cam = useRef<HTMLInputElement>(null);
@@ -86,6 +90,7 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
         // Say which stop, and show the day as the office has it: this phone may have moved on from a stop that isn't done.
         const why = r.status === 404 ? "it’s no longer on your route" : (await r.json().catch(() => ({}))).error ?? "it couldn’t be applied";
         warn(`${(JSON.parse(localStorage.getItem(`etc-run-${date}`) || "[]") as RunStop[]).find((s) => s.visitId === a.visitId)?.address ?? "A stop"} wasn’t updated: ${why}. Tell the office.`);
+        setLast(null); // not "Done" above "wasn't updated"
         stale = true;
       }
       added ||= r.ok && a.to === "RETURN";
@@ -118,6 +123,7 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the saved offline copy once on mount
     setAutoText(localStorage.getItem(PKEY) === "1");
+    setWarnings(JSON.parse(localStorage.getItem(WKEY) || "[]"));
     const saved = localStorage.getItem(cacheKey);
     if (!navigator.onLine && saved) setStops(JSON.parse(saved));
     else { const now = withQueued(initial, queue(), me); setStops(now); localStorage.setItem(cacheKey, JSON.stringify(now)); } // a reload on a weak signal keeps what hasn't sent yet
@@ -215,7 +221,7 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
       {warnings.length > 0 && (
         <div role="alert" className="rounded-xl bg-amber-300 p-3 text-base font-medium text-amber-950">
           <ul className="space-y-1.5">{warnings.map((w) => <li key={w} className="[overflow-wrap:anywhere]">{w}</li>)}</ul>
-          <button type="button" onClick={() => setWarnings([])} className="mt-1 min-h-11 rounded-lg font-semibold underline underline-offset-2 focus-visible:outline-amber-950">OK, got it</button>
+          <button type="button" onClick={() => { localStorage.removeItem(WKEY); setWarnings([]); }} className="mt-1 min-h-11 rounded-lg font-semibold underline underline-offset-2 focus-visible:outline-amber-950">OK, got it</button>
         </div>
       )}
       {msg && <p className="rounded-xl border border-white/20 bg-white/10 px-3 py-2.5 text-sm font-medium" aria-live="polite">{msg}</p>}

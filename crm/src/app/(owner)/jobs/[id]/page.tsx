@@ -132,7 +132,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             <input type="hidden" name="id" value={job.id} /><input type="hidden" name="back" value={here} />
             <input type="hidden" name="closed" value={closed ? "0" : "1"} />
             {closed ? <Button variant="secondary">Reopen job</Button>
-              : <ConfirmButton message={`${plan ? "End this plan" : "Close this job"}? Visits still to do are cancelled${job.kind === "RECURRING" && job.billingType === "FIXED_PRICE" ? ", and nothing more is invoiced: if this month isn’t invoiced yet, do that first" : ""}. Reopening brings the coming ones back.`} className={btn("secondary")}>{plan ? "End plan" : "Close job"}</ConfirmButton>}
+              : <ConfirmButton message={`${plan ? "End this plan" : "Close this job"}? Visits still to do are cancelled${job.kind === "RECURRING" && job.billingType === "FIXED_PRICE" ? ", and nothing more is invoiced: if this month isn’t invoiced yet, do that first" : ""}${billPrice ? ". Its price hasn’t been invoiced: a closed job is left out of the billing run" : ""}. Reopening brings the coming ones back.`} className={btn("secondary")}>{plan ? "End plan" : "Close job"}</ConfirmButton>}
           </form>
         </>}
       />
@@ -178,7 +178,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                           {open && (
                             <form action={visitDelete}>
                               <input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={here} />
-                              <ConfirmButton message="Delete this visit? It comes off the schedule for good." className="-my-1.5 inline-flex size-9 max-sm:size-11 items-center justify-center rounded-lg text-ink-soft hover:bg-red-50 hover:text-red-700" aria-label="Delete visit" title="Delete visit"><Trash2 className="size-4" aria-hidden /></ConfirmButton>
+                              <ConfirmButton message="Delete this visit? It comes off the schedule and isn’t added again." className="-my-1.5 inline-flex size-9 max-sm:size-11 items-center justify-center rounded-lg text-ink-soft hover:bg-red-50 hover:text-red-700" aria-label="Delete visit" title="Delete visit"><Trash2 className="size-4" aria-hidden /></ConfirmButton>
                             </form>
                           )}
                         </span>
@@ -334,7 +334,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
           {job.kind === "RECURRING" && (
             <Card title="Repeats">
               <p className="mb-3 text-sm"><span className="font-semibold">{describeRule(job.rrule)}</span>{job.pausedFrom && job.pausedUntil && dateOnly(job.pausedUntil)! >= today && <span className="ml-2 align-middle"><Badge tone="amber">Paused {prettyDate(dateOnly(job.pausedFrom))} to {prettyDate(dateOnly(job.pausedUntil))}</Badge></span>}</p>
-              <KeepForm action={recurringUpdate} className="space-y-3 [&_input[type=date]]:min-w-36">
+              {!closed && <KeepForm action={recurringUpdate} className="space-y-3 [&_input[type=date]]:min-w-36">
                 <input type="hidden" name="id" value={job.id} /><input type="hidden" name="back" value={here} />
                 <RepeatFields {...(rule ?? {})} freq={job.asNeeded ? "AS_NEEDED" : rule?.freq} startsOn={rule?.startsOn || (dateOnly(job.recurrenceStartsOn) ?? today)} />
                 <div className="grid grid-cols-2 gap-3">
@@ -345,7 +345,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                 {people.length > 0 && <PeopleChips people={people} checked={job.defaultAssigneeIds} legend="Assign" />}
                 <Button variant="secondary">Update schedule</Button>
                 <p className="text-xs text-ink-soft">Future visits nobody has touched are rebuilt with this time and these people. Done, moved or re-priced visits stay as they are.</p>
-              </KeepForm>
+              </KeepForm>}
               {!closed && !job.asNeeded && (
                 <KeepForm action={recurringPause} className="mt-4 border-t border-line-soft pt-4">
                   <input type="hidden" name="id" value={job.id} /><input type="hidden" name="back" value={here} />

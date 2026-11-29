@@ -170,6 +170,24 @@ it("a person who looked and skipped it as too shallow counts, in either storm", 
   expect(await addStormDays(new Date(), [])).toBe(0);
 });
 
+it("a depth lowered by mistake and put back brings the stop back, once; one a person skipped stays skipped", async () => {
+  const s = await setup();
+  await db.snowEvent.update({ where: { id: s.ev.id }, data: { measuredCm: 10 } });
+  await s.plan(); // low trigger: keeps the storm's rounds going
+  const j = await s.plan({ triggerCm: 8 }, { state: "SCHEDULED", completedAt: null }), p = await s.plan({ triggerCm: 8 }, { state: "SCHEDULED", completedAt: null });
+  await transitionVisit(s.user, (await db.visit.findFirstOrThrow({ where: { jobId: p.id } })).id, "SKIPPED", { skipReason: "BELOW_TRIGGER" });
+  const open = async (jobId: string) => (await db.visit.findMany({ where: { jobId, state: "SCHEDULED" } })).map((v) => v.pushNumber);
+  await setStormDepth(s.user, s.ev.id, 4);
+  expect(await open(j.id)).toEqual([]);
+  await setStormDepth(s.user, s.ev.id, 10);
+  expect([await open(j.id), await open(p.id)]).toEqual([[1], []]);
+  // Lowered, a push added meanwhile, put back: one visit, on the round that's on.
+  await setStormDepth(s.user, s.ev.id, 4);
+  await addPush(s.user, s.ev.id, { push: 2, visits: await pushSize(await s.storm()) });
+  await setStormDepth(s.user, s.ev.id, 10);
+  expect(await open(j.id)).toEqual([2]);
+});
+
 it("deeper snow puts a plan that now qualifies on the round that's on, not on the earlier ones too", async () => {
   const s = await setup();
   await s.plan();
