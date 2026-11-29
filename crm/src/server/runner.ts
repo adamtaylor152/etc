@@ -11,6 +11,8 @@ import { clientName } from "./queries";
 import { visitProgress } from "./progress";
 import { onDay, routeVisits } from "./routing";
 import { isSnowVisit, usualByProperty, usualKey } from "./ops/visit-times";
+import { targetMinutes } from "./ops/pace";
+import { getSettings } from "./settings";
 
 export type RunStop = {
   visitId: string; client: string; phone: string | null; address: string; lat: number | null; lng: number | null;
@@ -25,6 +27,8 @@ export type RunStop = {
   isRedo: boolean; redoReason: string | null; // the client wasn't happy with the last visit, and why
   storm: boolean;    // part of a storm, so a return visit can follow it once it's done
   usualMin: number | null; // what this property usually takes, once it has enough timed visits
+  // For "ahead or behind" (ops/route-pace.ts), worked out on the phone: the minutes this stop should take, and when it was really done (epoch ms).
+  targetMin: number; arrivedAt: number | null; doneAt: number | null; doneBy: string | null;
   needs: string | null; // left to do before Done is taken: its required checklist items, the client's signature
   more: boolean; // this job has a checklist or needs the client's signature: the runner links to the stop page for them
 };
@@ -75,6 +79,7 @@ export async function runStops(businessId: string, date: string, userId: string 
   const cars = await carsByVisit(visits);
   const melts = await meltByVisit(visits), melt = (v: { id: string }) => melts.get(v.id)!;
   const usual = await usualByProperty(businessId, visits.map((v) => v.propertyId));
+  const goals = await getSettings(db, businessId);
   const who = await db.visitAssignee.findMany({ where: { visitId: { in: visits.map((v) => v.id) }, user: { active: true } }, include: { user: { select: { name: true, email: true } } } });
   const started = await startedBy(businessId, visits);
   const crew = await crewFieldsFor(businessId, visits.map((v) => ({ clientId: v.job.client.id, property: v.property })));
@@ -90,6 +95,8 @@ export async function runStops(businessId: string, date: string, userId: string 
     cars: cars.get(v.id)!,
     extras: [...(melt(v) ? ["Ice melt"] : []), ...(cars.get(v.id) ? [carsWords(cars.get(v.id)!)] : []), ...extras.filter((e) => e.visitId === v.id && e.serviceKey !== CARS_KEY && e.serviceKey !== "ice_melt").map((e) => e.name)],
     isReturn: v.isReturn && !v.isRedo, isRedo: v.isRedo, redoReason: v.redoReason, storm: !!v.snowEventId, usualMin: (!v.isReturn && usual.get(usualKey(v.propertyId, isSnowVisit(v)))) || null,
+    targetMin: targetMinutes({ propertyId: v.propertyId, snow: isSnowVisit(v), driveSize: v.property.driveSize, isReturn: v.isReturn }, usual, goals).minutes,
+    arrivedAt: v.arrivedAt?.getTime() ?? null, doneAt: v.state === "COMPLETED" ? v.completedAt?.getTime() ?? null : null, doneBy: v.state === "COMPLETED" ? v.completedById : null,
     needs: needs.get(v.id) ?? null, more: !!v.job.checklistTemplateId || v.job.requireSignature,
   }));
 }

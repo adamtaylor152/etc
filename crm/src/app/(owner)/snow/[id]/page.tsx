@@ -20,6 +20,8 @@ import { clientName } from "@/server/queries";
 import { pushSize } from "@/server/ops/storms";
 import { routeVisits } from "@/server/routing";
 import { OPEN_VISIT, skipLabel } from "@/server/status/visit";
+import { TeamPace } from "@/components/team-pace";
+import { teamPace } from "@/server/ops/team-pace";
 import { stormCancel, stormDepth, stormSnowEnded, stormFinish, stormPush, stormStart } from "../../work-actions";
 
 const NOBODY = "Nobody assigned";
@@ -67,6 +69,7 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
   const onlyNobody = sp.who === "none" && nobody > 0;
   const other = ev.status === "FORECAST" ? await db.snowEvent.findFirst({ where: { businessId: bid, status: "ACTIVE" }, orderBy: { number: "desc" } }) : null;
   const adds = live ? await pushSize(ev) : 0;
+  const pace = live && open > 0 ? await teamPace(bid, visits) : [];
   const here = `/snow/${id}`;
   const bylaw = bylawStatus(ev.snowEndedAt, visits);
   const hrs = (h: number) => (Math.abs(h) < 1 ? `${Math.round(Math.abs(h) * 60)} min` : `${Math.round(Math.abs(h))} h`);
@@ -136,6 +139,7 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
               </form>
             </section>
           )}
+          {pace.length > 0 && <Card title="Pace so far today"><TeamPace rows={pace} /></Card>}
           {ev.status === "FORECAST" && (
             <Card title="Start the storm">
               <form action={stormStart} className="space-y-3">{hidden}
