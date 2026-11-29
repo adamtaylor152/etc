@@ -68,6 +68,7 @@ export async function saveSignature(input: {
   businessId: string; kind: SignatureKind; quoteId?: string; visitId?: string; invoiceId?: string; clientId: string;
   dataUrl: string; signerName: string; ip?: string | null; userAgent?: string | null; inPerson: boolean; actorUserId?: string;
   quoteChoice?: { option: string; selected: string[] }; // the option (and extras) being approved with this signature
+  signedAt?: Date; // signed on a phone with no signal, and sent later
 }) {
   const name = input.signerName.trim().slice(0, 100);
   if (!name) throw new TransitionError("Type your name", "name");
@@ -88,7 +89,7 @@ export async function saveSignature(input: {
   const sig = await db.signature.create({
     data: {
       businessId: input.businessId, kind: input.kind, quoteId: input.quoteId, visitId: input.visitId, invoiceId: input.invoiceId, attachmentId: att.id,
-      signerName: name, statement: STATEMENTS[input.kind], docHash: doc ? docHash(doc) : null, ip: input.ip ?? null, userAgent: input.userAgent?.slice(0, 300) ?? null, inPerson: input.inPerson,
+      signerName: name, statement: STATEMENTS[input.kind], docHash: doc ? docHash(doc) : null, ip: input.ip ?? null, userAgent: input.userAgent?.slice(0, 300) ?? null, inPerson: input.inPerson, signedAt: input.signedAt,
     },
   });
   const entity = input.quoteId ? ["Quote", input.quoteId] : input.invoiceId ? ["Invoice", input.invoiceId] : ["Visit", input.visitId!];

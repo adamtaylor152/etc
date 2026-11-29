@@ -2,6 +2,8 @@
 import type { DriveSize } from "@/generated/prisma/client";
 import { OPEN_VISIT } from "./status/visit";
 import { beforeDone } from "./ops/checklists";
+import { STATEMENTS } from "./ops/signatures";
+import type { StopChecklist } from "./ops/stop-forms";
 import { activeFieldDefs, filledFields } from "./custom-fields";
 import { addDays, dateOnly, todayLocal, toDbDate } from "./dates";
 import { db } from "./db";
@@ -31,6 +33,8 @@ export type RunStop = {
   targetMin: number; arrivedAt: number | null; doneAt: number | null; doneBy: string | null;
   needs: string | null; // left to do before Done is taken: its required checklist items, the client's signature
   more: boolean; // this job has a checklist or needs the client's signature: the runner links to the stop page for them
+  checklist: StopChecklist | null; // an open stop's checklist and its answers so far, to fill in on the phone with no signal
+  sign: string | null; // what the client signs to, while their signature is still needed
 };
 
 const mineOrOpen = (userId: string, openDates?: { gte: Date; lte: Date }) =>
@@ -97,7 +101,8 @@ export async function runStops(businessId: string, date: string, userId: string 
     isReturn: v.isReturn && !v.isRedo, isRedo: v.isRedo, redoReason: v.redoReason, storm: !!v.snowEventId, usualMin: (!v.isReturn && usual.get(usualKey(v.propertyId, isSnowVisit(v)))) || null,
     targetMin: targetMinutes({ propertyId: v.propertyId, snow: isSnowVisit(v), driveSize: v.property.driveSize, isReturn: v.isReturn }, usual, goals).minutes,
     arrivedAt: v.arrivedAt?.getTime() ?? null, doneAt: v.state === "COMPLETED" ? v.completedAt?.getTime() ?? null : null, doneBy: v.state === "COMPLETED" ? v.completedById : null,
-    needs: needs.get(v.id) ?? null, more: !!v.job.checklistTemplateId || v.job.requireSignature,
+    needs: needs.get(v.id)?.needs ?? null, more: !!v.job.checklistTemplateId || v.job.requireSignature,
+    checklist: needs.get(v.id)?.checklist ?? null, sign: needs.get(v.id)?.sign ? STATEMENTS.VISIT : null,
   }));
 }
 

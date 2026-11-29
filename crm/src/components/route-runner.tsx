@@ -7,8 +7,10 @@ import type { RunStop } from "@/server/runner";
 import type { DriveSize, VisitState } from "@/generated/prisma/client";
 import { OPEN_VISIT, SKIP_LABEL } from "@/server/status/visit";
 import { stamped } from "@/server/ops/route-pace";
+import { filled, withPhotos } from "@/server/ops/stop-forms";
 import { PaceLine } from "./pace-line";
-import { clearWarnings, myActions, myPhotos, photoQueue, queue, holding, holdUntil, release, runner, sendWaiting, setQueue, UNDO_MS, WARNED, warnings as savedWarnings, type Action } from "./run-queue";
+import { clearWarnings, myActions, myPhotos, photoQueue, queue, holding, holdUntil, release, runner, sendWaiting, setQueue, SIGNATURE, UNDO_MS, WARNED, warnings as savedWarnings, type Action } from "./run-queue";
+import { StopForms, type FormPart } from "./stop-forms";
 
 const SIZE_WORD = { STANDARD: "Standard", LARGE: "Large", OVERSIZED: "Oversized" } as const, SIZE_HINT = { STANDARD: "1–2 cars", LARGE: "3 or more cars", OVERSIZED: "Acreage, lane" } as const;
 const SIZE_ORDER: DriveSize[] = ["STANDARD", "LARGE", "OVERSIZED"];
@@ -23,7 +25,7 @@ async function shrink(file: File): Promise<Blob> {
   } catch { return file; }
 }
 /** The stops as this phone left them: taps still waiting to send are on top of what the office has. */
-export const withQueued = (stops: RunStop[], q: Action[], me: string) => q.reduce((l, a) => (a.to === "RETURN" ? l : a.to === "SIZE" ? (a.leave ? l.filter((s) => s.visitId !== a.visitId) : l.map((s) => (s.visitId === a.visitId ? { ...s, size: null } : s))) : l.map((s) => (s.visitId === a.visitId && !["COMPLETED", "SKIPPED"].includes(s.state) ? { ...s, state: a.to, startedBy: me, ...stamped(a.to, a.at, me) } : s))), stops);
+export const withQueued = (stops: RunStop[], q: Action[], me: string) => q.reduce((l, a) => (a.to === "RETURN" ? l : a.to === "CHECKLIST" || a.to === "SIGN" ? l.map((s) => (s.visitId === a.visitId ? filled(s, a) : s)) : a.to === "SIZE" ? (a.leave ? l.filter((s) => s.visitId !== a.visitId) : l.map((s) => (s.visitId === a.visitId ? { ...s, size: null } : s))) : l.map((s) => (s.visitId === a.visitId && !["COMPLETED", "SKIPPED"].includes(s.state) ? { ...s, state: a.to, startedBy: me, ...stamped(a.to, a.at, me) } : s))), stops);
 /** The stop to show: one picked, else where I am, else where I'm heading (not where someone else is), else the first. */
 export const currentStop = (stops: RunStop[], me: string, picked: string) => {
   const open = stops.filter((s) => !["COMPLETED", "SKIPPED"].includes(s.state)), at = (state: string) => open.find((s) => s.state === state && s.startedBy === me);
@@ -54,6 +56,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
   const [last, setLast] = useState<{ to: "COMPLETED" | "SKIPPED"; address: string; asked?: string } | null>(null); // the stop just finished (`asked`: left for the client's OK instead), shown as feedback
   const [bigger, setBigger] = useState<{ stop: string; size: DriveSize; clear: boolean } | null>(null); // found bigger than booked; `clear`: clearing the booked size this time
   const [undo, setUndo] = useState<{ ids: string[]; visitId: string; back: RunStop[]; depth: string; bags: string; was?: RunStop[] } | null>(null); // the last Done, Skip or "ask the client", while it can be taken back (`was`: the route before a stop left it)
+  const [forms, setForms] = useState(""); // the stop whose checklist and signature are open
   const cam = useRef<HTMLInputElement>(null);
   const camKind = useRef<"BEFORE" | "AFTER">("AFTER");
 
@@ -74,7 +77,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
       const [day, who] = [date.slice(0, 10), date.slice(11)];
       const fresh = await fetch(`/api/run?date=${day}${who === "all" ? "&who=all" : ""}`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
       if (fresh?.stops) {
-        const now = withQueued(fresh.stops, mine(), me);
+        const now = withPhotos(withQueued(fresh.stops, mine(), me), await myPhotos(me));
         // What's on screen stays there while it's still to do and not someone else's: nothing moves under a thumb.
         const stays = (id: string) => now.some((s: RunStop) => s.visitId === id && OPEN_VISIT.includes(s.state as VisitState) && (!s.startedBy || s.startedBy === me));
         setPicked((p) => (stays(p) ? p : stays(shown.current) ? shown.current : ""));
@@ -100,7 +103,10 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
     window.addEventListener(DUE, due);
     const saved = localStorage.getItem(cacheKey);
     if (!navigator.onLine && saved) setStops(JSON.parse(saved));
-    else { const now = withQueued(initial, mine(), me); setStops(now); localStorage.setItem(cacheKey, JSON.stringify(now)); } // a reload on a weak signal keeps what hasn't sent yet
+    else {
+      const now = withQueued(initial, mine(), me); setStops(now); localStorage.setItem(cacheKey, JSON.stringify(now)); // a reload on a weak signal keeps what hasn't sent yet
+      void myPhotos(me).then((p) => { if (p.some((x) => x.caption)) setStops((l) => withPhotos(l, p)); }); // and a checklist's photos
+    }
     const up = () => { setOnline(true); setUndo(null); void flush(); };
     const down = () => setOnline(false);
     setOnline(navigator.onLine);
@@ -212,6 +218,21 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
     await countPending();
     void flush();
   }
+  /** The checklist and the client's signature, taken on this phone with or without signal: sent ahead of the stop's Done. */
+  async function saveForm(s: RunStop, part: FormPart) {
+    const id = crypto.randomUUID(), base = { id, visitId: s.visitId, by: me };
+    try {
+      if ("photo" in part) await photoQueue("add", { ...base, kind: "PROOF", caption: `checklist:${part.photo}`, blob: await shrink(part.file) });
+      if ("signature" in part) await photoQueue("add", { ...base, kind: SIGNATURE, blob: new Blob([part.signature]) });
+    } catch { return window.alert("This phone couldn’t keep that. Free some space, or try again with signal."); }
+    const a: Action | null = "photo" in part ? null : { ...base, at: Date.now(), address: s.address, ...("signature" in part ? { to: "SIGN", name: part.name } : { to: "CHECKLIST", answers: part.answers }) };
+    if (a) setQueue([...queue(), a]);
+    const next = stops.map((x) => (x.visitId === s.visitId ? filled(x, a ?? { photos: [(part as { photo: string }).photo] }) : x));
+    setStops(next);
+    localStorage.setItem(cacheKey, JSON.stringify(next));
+    await countPending();
+    void flush();
+  }
   async function addPhoto(files: FileList | null) {
     if (!files?.length || !cur) return;
     for (const f of files) await photoQueue("add", { id: crypto.randomUUID(), visitId: cur.visitId, by: me, kind: camKind.current, blob: await shrink(f) });
@@ -315,7 +336,8 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
             {cur.phone && <a href={`tel:${cur.phone}`} className={tile}><Phone className="size-5" aria-hidden />Call</a>}
             <button type="button" onClick={() => { camKind.current = "BEFORE"; cam.current?.click(); }} className={tile}><Camera className="size-5" aria-hidden />Before photo</button>
             <button type="button" onClick={() => { camKind.current = "AFTER"; cam.current?.click(); }} className={tile}><Camera className="size-5" aria-hidden />After photo</button>
-            {cur.more && <a href={`/stop/${cur.visitId}`} className={`${tile} col-span-2`}><ClipboardCheck className="size-5" aria-hidden />Checklist and signature</a>}
+            {cur.checklist || cur.sign ? <button type="button" onClick={() => setForms(cur.visitId)} className={`${tile} col-span-2`}><ClipboardCheck className="size-5" aria-hidden />Checklist and signature</button>
+              : cur.more && <a href={`/stop/${cur.visitId}`} className={`${tile} col-span-2`}><ClipboardCheck className="size-5" aria-hidden />Checklist and signature</a>}
           </div>
           <input ref={cam} type="file" accept="image/*" capture="environment" multiple className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => addPhoto(e.target.files)} />
 
@@ -342,7 +364,9 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
               <label className="mb-3 block text-sm font-medium text-white/80">Cars cleaned off (of {cur.cars})
                 <input inputMode="numeric" value={carsDone} onChange={(e) => setCars({ stop: cur.visitId, n: e.target.value.replace(/\D/g, "").slice(0, 3) })} className={`${field} mt-1`} /></label>
             )}
-            {cur.needs && <p className="mb-3 rounded-xl bg-amber-300 p-3 text-base font-medium text-amber-950">Before Done: {cur.needs}. <a href={`/stop/${cur.visitId}`} className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2">Open it</a>{!online && " It needs signal, so you can go to another stop and come back."}</p>}
+            {cur.needs && <p className="mb-3 rounded-xl bg-amber-300 p-3 text-base font-medium text-amber-950">Before Done: {cur.needs}. {cur.checklist || cur.sign
+              ? <button type="button" onClick={() => setForms(cur.visitId)} className="inline-flex min-h-11 items-center rounded-lg font-semibold underline underline-offset-2 focus-visible:outline-amber-950">Open it</button>
+              : <><a href={`/stop/${cur.visitId}`} className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2">Open it</a>{!online && " It needs signal, so you can go to another stop and come back."}</>}</p>}
             <button type="button" disabled={settling || !!cur.needs || (bigger?.stop === cur.visitId && !bigger.clear)} onClick={() => act(cur, "COMPLETED", { ...(cur.cars > 0 && carsDone !== "" ? { carsCleared: Math.min(cur.cars, Number(carsDone)) } : {}), depthCm: depth ? Number(depth) : null, iceMeltApplied: cur.snow ? iceMelt : null, iceMeltBags: cur.snow && iceMelt && Number(bags) > 0 ? Math.min(999, Number(bags)) : null })}
               className={`flex min-h-16 w-full items-center justify-center gap-2 rounded-xl text-xl font-semibold focus-visible:outline-white ${cur.needs ? "bg-white/10 text-white/70" : "bg-emerald-400 text-night hover:bg-emerald-300 active:bg-emerald-500 disabled:opacity-60"}`}>{cur.needs ? `${first.charAt(0).toUpperCase()}${first.slice(1)} first` : <><Check className="size-6" aria-hidden />Done</>}</button>
           </div>
@@ -369,6 +393,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
       )}
      </div>
 
+     {cur && forms === cur.visitId && <StopForms stop={cur} online={online} save={(p) => saveForm(cur, p)} close={() => setForms("")} />}
      <div className="mt-3 min-w-0 space-y-3 lg:mt-0">
       <label className="flex min-h-14 items-center gap-3 rounded-xl border border-white/10 bg-navy px-4 py-3 text-sm text-white/90"><input type="checkbox" checked={autoText} onChange={(e) => { setAutoText(e.target.checked); localStorage.setItem(PKEY, e.target.checked ? "1" : "0"); }} className={`${tick} size-6 shrink-0`} />When I finish a stop, text the next client “on my way”</label>
       <button type="button" onClick={() => setShowList(!showList)} aria-expanded={showList} className="flex min-h-14 w-full lg:hidden items-center justify-between rounded-xl border border-white/10 bg-navy px-4 text-base font-semibold text-white hover:bg-white/10 focus-visible:outline-sky">

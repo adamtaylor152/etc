@@ -4,6 +4,9 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db, type Tx } from "../db";
 import { logActivity } from "../records";
 import { TransitionError } from "../status/visit";
+import { missingRequired, needsWords, type Answers, type StopChecklist } from "./stop-forms";
+
+export { missingRequired, type Answers };
 
 type Actor = { id: string; businessId: string };
 export const ITEM_TYPES = { CHECKBOX: "Checkbox", YESNO: "Yes / No", TEXT: "Text", NUMBER: "Number", PHOTO: "Photo" } as const;
@@ -12,7 +15,6 @@ export const Item = z.object({
   required: z.boolean().default(false), showClient: z.boolean().default(false),
 });
 export type ChecklistItem = z.infer<typeof Item>;
-export type Answers = Record<string, string | boolean | number | null>;
 
 export const STARTERS: { name: string; items: Omit<ChecklistItem, "id">[] }[] = [
   { name: "Snow clear", items: [
@@ -29,17 +31,6 @@ export const STARTERS: { name: string; items: Omit<ChecklistItem, "id">[] }[] = 
     { label: "Before/after photo", type: "PHOTO", required: false, showClient: false },
   ] },
 ];
-
-/** Labels of required items still unanswered. A PHOTO item counts as done once a photo with its tag is on the visit. Pure, unit-tested. */
-export function missingRequired(items: ChecklistItem[], answers: Answers, photoTags: string[]) {
-  return items.filter((i) => i.required).filter((i) => {
-    if (i.type === "PHOTO") return !photoTags.includes(`checklist:${i.id}`);
-    const a = answers[i.id];
-    if (i.type === "CHECKBOX") return a !== true;
-    if (i.type === "YESNO") return a !== "yes" && a !== "no";
-    return a === null || a === undefined || String(a).trim() === "";
-  }).map((i) => i.label);
-}
 
 const newId = () => Math.random().toString(36).slice(2, 10);
 
@@ -105,9 +96,13 @@ export async function assertChecklistDone(tx: Tx, businessId: string, visitId: s
   if (missing.length) throw new TransitionError(`Finish the checklist first: ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "…" : ""}`);
 }
 
-/** What's left before each visit can be marked done, in words. Reading only: opening the day's route must not start its checklists. */
+/**
+ * What's left before each visit can be marked done, in words, with its checklist (items, answers so far) and whether the
+ * client still has to sign: the crew's phone keeps these to fill in with no signal. Never a price.
+ * Reading only: opening the day's route must not start its checklists.
+ */
 export async function beforeDone(businessId: string, visits: { id: string; job: { checklistTemplateId: string | null; requireSignature: boolean } }[]) {
-  const out = new Map<string, string>(), ids = visits.map((v) => v.id);
+  const out = new Map<string, { needs: string | null; checklist: StopChecklist | null; sign: boolean }>(), ids = visits.map((v) => v.id);
   if (!ids.length) return out;
   const [started, templates, photos, signed] = await Promise.all([
     db.visitChecklist.findMany({ where: { businessId, visitId: { in: ids } } }),
@@ -116,10 +111,14 @@ export async function beforeDone(businessId: string, visits: { id: string; job: 
     db.signature.findMany({ where: { businessId, visitId: { in: ids }, kind: "VISIT" }, select: { visitId: true } }),
   ]);
   for (const v of visits) {
-    const own = started.find((c) => c.visitId === v.id), items = (own?.items ?? templates.find((t) => t.id === v.job.checklistTemplateId)?.items) as ChecklistItem[] | undefined;
-    const list = !!items && missingRequired(items, (own?.answers ?? {}) as Answers, photos.filter((p) => p.visitId === v.id).map((p) => p.caption!)).length > 0;
+    const own = started.find((c) => c.visitId === v.id), template = templates.find((t) => t.id === v.job.checklistTemplateId), items = (own?.items ?? template?.items) as ChecklistItem[] | undefined;
+    const answers = (own?.answers ?? {}) as Answers, tags = photos.filter((p) => p.visitId === v.id).map((p) => p.caption!);
+    const list = !!items && missingRequired(items, answers, tags).length > 0;
     const sign = v.job.requireSignature && !signed.some((s) => s.visitId === v.id);
-    if (list || sign) out.set(v.id, list && sign ? "the checklist and the client’s signature" : list ? "the checklist" : "the client’s signature");
+    out.set(v.id, {
+      needs: needsWords(list, sign), sign,
+      checklist: items ? { name: own?.templateName ?? template!.name, items: items.map((i) => ({ id: i.id, label: i.label, type: i.type, required: !!i.required })), answers, photos: tags.map((t) => t.slice(10)) } : null,
+    });
   }
   return out;
 }

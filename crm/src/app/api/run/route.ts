@@ -7,9 +7,12 @@ import { MAX_CARS_DONE } from "@/server/billing/charges";
 import { crewSize } from "@/server/ops/drive-size";
 import { todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
+import { clientIp } from "@/server/http";
+import { saveAnswers } from "@/server/ops/checklists";
+import { saveSignature } from "@/server/ops/signatures";
 import { skippedByPerson, addReturnVisit, transitionVisit } from "@/server/ops/visits";
 import { startedBy, runStops, visitScope } from "@/server/runner";
-import { TransitionError } from "@/server/status/visit";
+import { OPEN_VISIT, TransitionError } from "@/server/status/visit";
 
 export async function GET(req: Request) {
   const user = await currentUser();
@@ -22,12 +25,17 @@ export async function GET(req: Request) {
 
 const Action = z.object({
   // RETURN isn't a state: it adds a return visit after this (completed) storm stop. Crew choose billable or not, never a price.
-  visitId: z.string().min(1), to: z.enum(["EN_ROUTE", "IN_PROGRESS", "COMPLETED", "SKIPPED", "RETURN", "SIZE"]), billable: z.boolean().nullish(),
+  // CHECKLIST and SIGN aren't states either: the stop's checklist answers and the client's signature, taken on the phone
+  // (with or without signal) and sent ahead of that stop's Done.
+  visitId: z.string().min(1), to: z.enum(["EN_ROUTE", "IN_PROGRESS", "COMPLETED", "SKIPPED", "RETURN", "SIZE", "CHECKLIST", "SIGN"]), billable: z.boolean().nullish(),
   depthCm: z.number().int().min(0).max(200).nullish(), iceMeltApplied: z.boolean().nullish(), iceMeltBags: z.number().min(0).max(999).nullish(), carsCleared: z.number().int().min(0).max(MAX_CARS_DONE).nullish(),
   skipReason: z.enum(["ALREADY_CLEARED", "BLOCKED_BY_CAR", "NO_ACCESS", "BELOW_TRIGGER", "CLIENT_CANCELLED", "WEATHER", "OTHER"]).nullish(),
   skipNote: z.string().max(500).nullish(), lat: z.number().nullish(), lng: z.number().nullish(),
   size: z.enum(["STANDARD", "LARGE", "OVERSIZED"]).nullish(), // with SIZE: the driveway's, as the crew see it
   agoMs: z.number().nullish(), // tapped this long before it was sent
+  passed: z.boolean().nullish(), // with EN_ROUTE: the phone has a later step for this stop waiting, so the client isn't told "on my way"
+  answers: z.record(z.string().max(40), z.union([z.string().max(1000), z.boolean(), z.number(), z.null()])).nullish(), // with CHECKLIST, by item id
+  name: z.string().max(200).nullish(), signature: z.string().max(450_000).nullish(), // with SIGN: who signed, and the drawn PNG as a data URL
 });
 const ORDER: VisitState[] = ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS", "COMPLETED"];
 
@@ -55,10 +63,27 @@ export async function POST(req: Request) {
     }
     return Response.json({ ok: true, added: true });
   }
-  const to = a.data.to;
-  let unskipped: typeof v.skippedAt = null;
   // Reopened after this was tapped (the answer to the first send may have been lost): what the office did since stands.
   const tapped = new Date(Date.now() - Math.max(0, a.data.agoMs ?? 0));
+  if (a.data.to === "CHECKLIST" || a.data.to === "SIGN") {
+    // Same rules as the stop page's forms: only while the visit is open, and Done still checks both for itself.
+    try {
+      if (!OPEN_VISIT.includes(v.state)) throw new TransitionError("it was already finished");
+      if (a.data.to === "CHECKLIST") await saveAnswers(user, v.id, a.data.answers ?? {});
+      // Sent again (the answer to the first was lost): the signature we have stands.
+      else if (!(await db.signature.count({ where: { businessId: user.businessId, visitId: v.id, kind: "VISIT" } }))) await saveSignature({
+        businessId: user.businessId, kind: "VISIT", visitId: v.id, clientId: (await db.job.findUniqueOrThrow({ where: { id: v.jobId }, select: { clientId: true } })).clientId,
+        dataUrl: a.data.signature ?? "", signerName: a.data.name ?? "", ip: clientIp(req), userAgent: req.headers.get("user-agent"), inPerson: true, actorUserId: user.id,
+        signedAt: new Date(Math.max(tapped.getTime(), Date.now() - 86_400_000)),
+      });
+    } catch (e) {
+      if (e instanceof TransitionError) return Response.json({ error: e.message.replace(/\.$/, "") }, { status: 409 });
+      throw e;
+    }
+    return Response.json({ ok: true });
+  }
+  const to = a.data.to;
+  let unskipped: typeof v.skippedAt = null;
   if (a.data.agoMs != null && (await db.activityEvent.count({ where: { entityType: "Visit", entityId: v.id, type: "visit.scheduled", at: { gt: tapped } } }))) return Response.json({ error: "the office reopened it after that" }, { status: 409 });
   // Done at a stop taken off since: never thrown away without a word. One skipped only because a depth was lowered was
   // cleared all the same, so it is done.
@@ -80,7 +105,7 @@ export async function POST(req: Request) {
   try {
     await transitionVisit(user, v.id, to, {
       depthCm: a.data.depthCm ?? undefined, iceMeltApplied: a.data.iceMeltApplied ?? undefined, iceMeltBags: a.data.iceMeltBags ?? undefined, carsCleared: a.data.carsCleared ?? undefined,
-      skipReason: (a.data.skipReason ?? undefined) as SkipReason | undefined, skipNote: a.data.skipNote ?? undefined, lat: a.data.lat ?? null, lng: a.data.lng ?? null, agoMs: a.data.agoMs,
+      skipReason: (a.data.skipReason ?? undefined) as SkipReason | undefined, skipNote: a.data.skipNote ?? undefined, lat: a.data.lat ?? null, lng: a.data.lng ?? null, agoMs: a.data.agoMs, passed: a.data.passed,
     });
   } catch (e) {
     if (unskipped) await db.visit.updateMany({ where: { id: v.id, state: "SCHEDULED" }, data: { state: "SKIPPED", skipReason: "BELOW_TRIGGER", skippedAt: unskipped } }); // not done after all: as it was
