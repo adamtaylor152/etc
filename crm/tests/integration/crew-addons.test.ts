@@ -1,5 +1,6 @@
 // The crew's route: ice melt and cars that were ordered are on the stop, any number of cars can be reported done, and the
 // work of someone who has left is open to whoever is on.
+import { Prisma } from "@/generated/prisma/client";
 import { transitionVisit } from "@/server/ops/visits";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { todayLocal, toDbDate } from "@/server/dates";
@@ -164,12 +165,14 @@ describe("crew add-ons", () => {
     const size = (await db.property.findUniqueOrThrow({ where: { id: two.pr.id } })).driveSize;
     expect(both.filter((x) => x.checked)).toHaveLength(1);
     expect(!!(await job(two.j.id)).sizeHoldAt).toBe(size === "LARGE");
-    // Declining cancels every visit still open, one under way too.
+    // Declining cancels what's still to do; one being cleared is finished at the price booked.
     const no = await driveway("SNOW_PLAN", 3000);
     await send(no.v.id, "LARGE");
     await db.visit.update({ where: { id: no.v.id }, data: { state: "IN_PROGRESS" } });
+    expect(await stop(no.v.id)).toMatchObject({ state: "IN_PROGRESS" }); // someone is there: it stays on their route
+    const other = await db.visit.create({ data: { businessId: bid, jobId: no.j.id, propertyId: no.pr.id, scheduledDate: toDbDate(todayLocal()), state: "EN_ROUTE" } });
     await answerPrice(no.j.id, false);
-    expect((await db.visit.findUniqueOrThrow({ where: { id: no.v.id } })).state).toBe("CANCELLED");
+    expect((await db.visit.findMany({ where: { id: { in: [no.v.id, other.id] } }, orderBy: { createdAt: "asc" } })).map((x) => x.state)).toEqual(["IN_PROGRESS", "CANCELLED"]);
     // Told on the phone, recorded by the owner.
     const ok = await driveway("SNOW_PLAN", 3000);
     await send(ok.v.id, "LARGE");
@@ -180,6 +183,67 @@ describe("crew add-ons", () => {
     const done = () => POST(new Request("http://x/api/run", { method: "POST", body: JSON.stringify({ visitId: twice.v.id, to: "COMPLETED" }) })).then((x) => x.status);
     expect(await Promise.all([done(), done()])).toEqual([200, 200]);
     expect(await db.emailMessage.count({ where: { template: "price.change", entityId: once.j.id } })).toBe(0);
+  });
+  it("a done visit keeps what it was priced with", async () => {
+    me.current = crew;
+    const { POST } = await import("@/app/api/run/route");
+    const season = await db.season.findFirstOrThrow({ where: { businessId: bid } });
+    const mk = async (x: object = {}) => {
+      const cl = await db.client.create({ data: { businessId: bid, firstName: "Keep", lastName: "Price", email: `${uid()}@example.com`, source: "PHONE" } });
+      const pr = await db.property.create({ data: { businessId: bid, clientId: cl.id, formatted: "9 Elm St SW", normalized: uid(), driveSize: "STANDARD" } });
+      const ev = await db.snowEvent.create({ data: { businessId: bid, seasonId: season.id, number: 100 + Math.floor(Math.random() * 1e6), name: "S", status: "ACTIVE", measuredCm: 5 } });
+      const j = await db.job.create({ data: { businessId: bid, number: 100 + Math.floor(Math.random() * 1e8), clientId: cl.id, propertyId: pr.id, seasonId: season.id, kind: "SNOW_PLAN", title: "Snow", billingType: "PER_VISIT", invoiceSchedule: "PER_SNOW_EVENT", snowBillingMode: "PER_PUSH", pricePerPushCents: 3000, triggerCm: 2,
+        lineItems: { create: [{ name: "Snow shovelling, every snowfall (per push)", quantity: 1, unitPriceCents: 3000, totalCents: 3000, perVisit: true }] }, ...x } });
+      const v = await db.visit.create({ data: { businessId: bid, jobId: j.id, propertyId: pr.id, snowEventId: ev.id, pushNumber: 1, scheduledDate: toDbDate(todayLocal()), assignees: { create: { userId: crew.id } } } });
+      return { v, j, ev };
+    };
+    const sum = async (id: string) => (await db.visitCharge.findMany({ where: { visitId: id } })).reduce((n, c) => n + c.totalCents, 0);
+    const bigger = (j: string) => db.job.update({ where: { id: j }, data: { sizeHoldAt: new Date(), pendingPrice: { size: "LARGE", extraWalk: true, base: 4500, walk: 1000 } } });
+
+    // Sidewalk, cars, ice melt and tiers added since, and a new depth: the same charge.
+    const a = await mk();
+    await transitionVisit(owner, a.v.id, "COMPLETED");
+    await bigger(a.j.id);
+    await answerPrice(a.j.id, true, undefined, 5500);
+    await updatePlan(owner, a.j.id, { iceMelt: true, clearCars: 2 });
+    await db.job.update({ where: { id: a.j.id }, data: { depthTiers: [{ overCm: 5, addCents: 1500 }] } });
+    await setStormDepth(owner, a.ev.id, 16);
+    expect(await sum(a.v.id)).toBe(3000);
+    // Reopened to correct it: the driveway's price it had.
+    await transitionVisit(owner, a.v.id, "SCHEDULED");
+    await db.job.update({ where: { id: a.j.id }, data: { depthTiers: Prisma.DbNull, iceMelt: false } });
+    await updatePlan(owner, a.j.id, { clearCars: 0 });
+    await transitionVisit(owner, a.v.id, "COMPLETED", { iceMeltApplied: false });
+    expect(await sum(a.v.id)).toBe(3000);
+    // Done with no signal before the client said yes, sent after.
+    const b = await mk();
+    await bigger(b.j.id);
+    await answerPrice(b.j.id, true, undefined, 5500);
+    expect((await POST(new Request("http://x/api/run", { method: "POST", body: JSON.stringify({ visitId: b.v.id, to: "COMPLETED", agoMs: 3 * 3_600_000, iceMeltApplied: false }) }))).status).toBe(200);
+    expect(await sum(b.v.id)).toBe(3000);
+    // The next one is at the new price, sidewalk and all.
+    const b2 = await db.visit.create({ data: { businessId: bid, jobId: b.j.id, propertyId: b.v.propertyId, snowEventId: b.ev.id, pushNumber: 2, scheduledDate: toDbDate(todayLocal()) } });
+    await transitionVisit(owner, b2.id, "COMPLETED", { iceMeltApplied: false });
+    expect(await sum(b2.id)).toBe(5500);
+    // A price page left open while the price changed agrees to nothing.
+    const c = await mk();
+    await bigger(c.j.id);
+    await answerPrice(c.j.id, true, undefined, 4500);
+    expect((await db.job.findUniqueOrThrow({ where: { id: c.j.id } })).sizeHoldAt).not.toBeNull();
+    // A yes and a no at once: one answer.
+    await Promise.all([answerPrice(c.j.id, true), answerPrice(c.j.id, false)]);
+    const after = await db.job.findUniqueOrThrow({ where: { id: c.j.id } });
+    expect([!!after.closedAt, after.pricePerPushCents]).toEqual(after.closedAt ? [true, 3000] : [false, 4500]);
+    // Two pushes of a per-storm plan done at once: charged once.
+    const e = await mk({ snowBillingMode: "PER_EVENT" });
+    const e2 = await db.visit.create({ data: { businessId: bid, jobId: e.j.id, propertyId: e.v.propertyId, snowEventId: e.ev.id, pushNumber: 2, scheduledDate: toDbDate(todayLocal()) } });
+    await Promise.all([transitionVisit(owner, e.v.id, "COMPLETED"), transitionVisit(owner, e2.id, "COMPLETED")]);
+    expect((await sum(e.v.id)) + (await sum(e2.id))).toBe(3000);
+    // The crew's size never touches a per-storm price.
+    const big = await mk({ snowBillingMode: "PER_EVENT", pricePerPushCents: 9000 });
+    await db.property.update({ where: { id: big.v.propertyId }, data: { driveSize: "LARGE" } });
+    await POST(new Request("http://x/api/run", { method: "POST", body: JSON.stringify({ visitId: big.v.id, to: "SIZE", size: "STANDARD" }) }));
+    expect((await db.job.findUniqueOrThrow({ where: { id: big.j.id } })).pricePerPushCents).toBe(9000);
   });
   it("a stop given only to someone who has left is open to the crew and the owner", async () => {
     const v = await visit({ assignees: { create: { userId: left.id } } });

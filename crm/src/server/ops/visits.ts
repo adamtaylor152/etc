@@ -8,7 +8,7 @@ import { CARS_KEY, extrasOffered, MAX_CARS, STORM_CHARGE, type OverrideLine } fr
 import { visitLinesLock } from "../status/job";
 import { dateOnly, todayLocal, toDbDate } from "../dates";
 import { billingEmailFor, invoiceFixedJob, invoiceUnbilled, issueInvoice, sendInvoice, lockDone, voidInvoice } from "./invoices";
-import { rebuildCharges, rebuildStormCharges } from "./visit-charges";
+import { priceForDone, asJson, rebuildCharges, rebuildStormCharges } from "./visit-charges";
 import { db } from "../db";
 import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
 import { env } from "../env";
@@ -68,11 +68,11 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
       // How much went down, when someone said. Never without ice melt; the charge is flat either way.
       iceMeltBags: (extra.iceMeltApplied ?? v.iceMeltApplied) === false ? null : extra.iceMeltBags ?? v.iceMeltBags,
       carsCleared: extra.carsCleared ?? v.carsCleared,
-      clearCents: v.job.kind === "SNOW_PLAN" ? v.job.pricePerPushCents : null,
+      pricedAs: asJson(await priceForDone(tx, v, now)),
       ...(v.scheduledDate ? {} : { scheduledDate: toDbDate(todayLocal(now)) }),
     });
     if (to === "SKIPPED") Object.assign(data, { skippedAt: now, skipReason: extra.skipReason ?? "OTHER", skipNote: extra.skipNote || null });
-    if (to === "SCHEDULED") Object.assign(data, { completedAt: null, skippedAt: null, skipReason: null, skipNote: null, enRouteAt: null, arrivedAt: null, iceMeltBags: null, carsCleared: null, clearCents: null });
+    if (to === "SCHEDULED") Object.assign(data, { completedAt: null, skippedAt: null, skipReason: null, skipNote: null, enRouteAt: null, arrivedAt: null, iceMeltBags: null, carsCleared: null });
     const updated = await tx.visit.update({ where: { id: visitId }, data });
     // A redo that reopened a closed job closes it again, unless something else is planned on it.
     if (to === "SCHEDULED" && v.isRedo && v.redoReopenedJob) await tx.job.update({ where: { id: v.jobId }, data: { closedAt: null } });
@@ -240,7 +240,7 @@ async function scheduleTx(user: Actor, visitId: string, date: string | null, not
   await db.$transaction(async (tx) => {
     const moved = (v.scheduledDate?.toISOString().slice(0, 10) ?? null) !== date;
     // A new day voids the client's confirmation / reschedule request for the old one.
-    await tx.visit.update({ where: { id: visitId }, data: { scheduledDate: date ? toDbDate(date) : null, ...(v.recurrenceDate ? { detachedFromRecurrence: true } : {}), ...(moved ? { confirmedAt: null, rescheduleRequest: null, rescheduleRequestedAt: null } : {}) } });
+    await tx.visit.update({ where: { id: visitId }, data: { scheduledDate: date ? toDbDate(date) : null, ...(v.recurrenceDate ? { detachedFromRecurrence: true } : {}), ...(moved && v.state !== "COMPLETED" ? { pricedAs: Prisma.DbNull } : {}), ...(moved ? { confirmedAt: null, rescheduleRequest: null, rescheduleRequestedAt: null } : {}) } });
     const client = await tx.client.findUniqueOrThrow({ where: { id: v.job.clientId } });
     if (notify && date && v.job.kind !== "SNOW_PLAN" && (await getSettings(tx, user.businessId)).visitReminders && !client.emailBouncedAt) {
       const dedupeKey = `visit:${visitId}:scheduled:${date}`;
@@ -277,6 +277,7 @@ export async function addReturnVisit(user: Actor, visitId: string, billable: boo
     if (!v) throw new TransitionError("Visit not found");
     if (v.state !== "COMPLETED" || !v.snowEventId) throw new TransitionError("A return visit follows a completed storm visit");
     if (v.job.closedAt) throw new TransitionError("This job is closed");
+    if (v.job.sizeHoldAt) throw new TransitionError("This job is waiting on the client to OK a new driveway price");
     const open = await tx.visit.findFirst({ where: { jobId: v.jobId, snowEventId: v.snowEventId, isReturn: true, state: { in: ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"] } } });
     if (open) return open;
     // The plan's clearing price before depth tiers and add-ons (a one-time booking: its per-visit lines).

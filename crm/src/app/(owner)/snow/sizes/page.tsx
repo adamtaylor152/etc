@@ -71,7 +71,7 @@ export default async function SizeCheck({ searchParams }: PageProps<"/snow/sizes
                     )}
                     {held && pend && !pend.quote && (
                       <form action={sizeAgreed} className="mt-2">
-                        <input type="hidden" name="jobId" value={held.id} />
+                        <input type="hidden" name="jobId" value={held.id} /><input type="hidden" name="shown" value={pend.base + pend.walk} />
                         <ConfirmButton message={`Did ${clientName(p.client)} say yes to ${cad(pend.base + pend.walk)}${held.kind === "SNOW_PLAN" ? " per snowfall" : ""}? It’s recorded as their OK.`} className={btn("secondary")}>They said yes by phone</ConfirmButton>
                       </form>
                     )}

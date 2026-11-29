@@ -1,11 +1,42 @@
 // What a completed visit charges, written to the database. One place builds it, so completing a visit, reopening a
 // sibling push of the same storm, and changing a storm's measured depth all price the same way.
-import { chargesForVisit, parseOverrides, STORM_CHARGE } from "../billing/charges";
+import { chargesForVisit, parseOverrides, STORM_CHARGE, WALK_PREFIX } from "../billing/charges";
+import type { Prisma } from "@/generated/prisma/client";
 import type { Tx } from "../db";
 
 export async function iceMeltPrice(tx: Tx, businessId: string) {
   const s = await tx.service.findUnique({ where: { businessId_key: { businessId, key: "ice_melt" } } });
   return s?.unitPriceCents ?? 500;
+}
+
+/** What a job charges, as it stood when a visit was done. */
+export type PricedAs = {
+  pricePerPushCents: number | null; iceMelt: boolean; addonsIncluded: boolean; depthTiers: unknown;
+  lineItems: { name: string; quantity: number; unitPriceCents: number; perVisit: boolean }[]; iceMeltCents: number;
+};
+type Priced = { businessId: string; pricePerPushCents: number | null; iceMelt: boolean; addonsIncluded: boolean; depthTiers: unknown; lineItems: { name: string; quantity: unknown; unitPriceCents: number; perVisit: boolean }[] };
+export async function pricedNow(tx: Tx, job: Priced): Promise<PricedAs> {
+  return {
+    pricePerPushCents: job.pricePerPushCents, iceMelt: job.iceMelt, addonsIncluded: job.addonsIncluded, depthTiers: job.depthTiers ?? null,
+    lineItems: job.lineItems.map((l) => ({ name: l.name, quantity: Number(l.quantity), unitPriceCents: l.unitPriceCents, perVisit: l.perVisit })),
+    iceMeltCents: await iceMeltPrice(tx, job.businessId),
+  };
+}
+export const asJson = (p: PricedAs) => p as unknown as Prisma.InputJsonValue;
+const driveway = (p: PricedAs) => (p.pricePerPushCents ?? 0) + p.lineItems.filter((l) => l.name.startsWith(WALK_PREFIX) || l.name.startsWith("Snow shovelling")).reduce((n, l) => n + l.unitPriceCents, 0);
+
+/**
+ * What a visit done now is priced with. A bigger driveway price agreed after `at` (a phone out of signal sends its Done
+ * later) isn't for it; nor, for one done before and reopened to correct it, is a price agreed since.
+ */
+export async function priceForDone(tx: Tx, v: { pricedAs: unknown; job: Priced & { id: string } }, at: Date): Promise<PricedAs> {
+  const now = await pricedNow(tx, v.job);
+  const agreed = await tx.activityEvent.findFirst({ where: { entityType: "Job", entityId: v.job.id, type: "job.price_accepted", at: { gt: at } }, orderBy: { at: "asc" }, select: { data: true } });
+  const was = ((agreed?.data as { was?: PricedAs } | null)?.was ?? v.pricedAs) as PricedAs | null;
+  if (!was || driveway(was) >= driveway(now)) return now;
+  // The driveway's price and its sidewalk as they were; the rest (cars, ice melt, the owner's own lines) as it is now.
+  const own = (l: { name: string }) => l.name.startsWith(WALK_PREFIX) || l.name.startsWith("Snow shovelling");
+  return { ...now, pricePerPushCents: was.pricePerPushCents, depthTiers: was.depthTiers, lineItems: [...was.lineItems.filter(own), ...now.lineItems.filter((l) => !own(l))] };
 }
 
 /**
@@ -19,7 +50,10 @@ export async function rebuildCharges(tx: Tx, visitId: string) {
   });
   if (v.state !== "COMPLETED" || v.charges.some((c) => c.invoiceLineItemId)) return null;
   await tx.visitCharge.deleteMany({ where: { visitId, invoiceLineItemId: null } });
-  const job = { ...v.job, pricePerPushCents: v.clearCents ?? v.job.pricePerPushCents, lineItems: v.job.lineItems.map((l) => ({ ...l, quantity: Number(l.quantity) })) };
+  const { iceMeltCents, ...as } = (v.pricedAs as PricedAs | null) ?? (await pricedNow(tx, v.job));
+  const job = { kind: v.job.kind, billingType: v.job.billingType, snowBillingMode: v.job.snowBillingMode, ...as };
+  // Two pushes of one storm done at once: the second sees the first's storm charge.
+  if (v.job.snowBillingMode === "PER_EVENT") await tx.$queryRaw`SELECT id FROM "Job" WHERE id = ${v.jobId} FOR NO KEY UPDATE`;
   // Per storm: the clearing is charged once, on one push. startsWith: a depth tier adds to the name.
   const stormCharged = v.job.snowBillingMode === "PER_EVENT" && !!v.snowEventId
     && (await tx.visitCharge.count({ where: { name: { startsWith: STORM_CHARGE }, visit: { jobId: v.jobId, snowEventId: v.snowEventId, id: { not: visitId } } } })) > 0;
@@ -31,7 +65,7 @@ export async function rebuildCharges(tx: Tx, visitId: string) {
     iceMeltApplied: v.iceMeltApplied, carsCleared: v.carsCleared, stormCharged, overrides: parseOverrides(v.lineOverrides),
     depthCm: own ?? v.snowEvent?.measuredCm ?? null, // depth for the tier: what the crew measured here, else the storm's
     isRedo: v.isRedo, isReturn: v.isReturn, returnPriceCents: v.returnPriceCents,
-  }, await iceMeltPrice(tx, v.businessId), extras);
+  }, iceMeltCents, extras);
   if (lines.length) await tx.visitCharge.createMany({ data: lines.map((l) => ({ ...l, businessId: v.businessId, visitId })) });
   return lines;
 }

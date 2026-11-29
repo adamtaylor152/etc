@@ -77,7 +77,7 @@ async function once(me: string): Promise<Sent> {
     const refused = r.status >= 400 && r.status < 500 && r.status !== 429; // for good: sending it again can't help
     if (!r.ok && !refused) held.add(a.visitId);
     if (r.ok || refused) setQueue(queue().filter((x) => x.id !== a.id));
-    const said = ((r.ok || refused) && (await r.json().catch(() => ({})))) as { error?: string; noop?: boolean; state?: string; by?: string; on?: string; checked?: DriveSize };
+    const said = ((r.ok || refused) && (await r.json().catch(() => ({})))) as { error?: string; noop?: boolean; state?: string; by?: string; on?: string; checked?: DriveSize; held?: boolean };
     const at = a.address ?? "A stop";
     if (refused) {
       warn(me, `${at} wasn’t updated: ${r.status === 404 ? "it’s no longer on your route" : said.error ?? "it couldn’t be applied"}. Tell the office.`);
@@ -86,6 +86,7 @@ async function once(me: string): Promise<Sent> {
     } else if (r.ok && (a.to === "RETURN" || a.to === "SIZE")) {
       out.changed = true;
       if (said.checked && said.checked !== a.size) warn(me, `${at}: the office already has it as ${said.checked.toLowerCase()}, so that stands and the client wasn’t asked.`);
+      else if (a.to === "SIZE" && a.leave && said.held === false) warn(me, `${at} is still yours to clear: the bigger size doesn’t change its price, so the client wasn’t asked.`);
     }
     else if (r.ok && said.noop && (said.by || said.on || said.state !== a.to)) {
       // Taken, but there was nothing to do: someone else has it or finished it, or it's off the route.

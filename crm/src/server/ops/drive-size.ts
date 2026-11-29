@@ -9,7 +9,7 @@ import { env } from "../env";
 import { clientName } from "../queries";
 import { logActivity } from "../records";
 import { OPEN_VISIT } from "../status/visit";
-import { iceMeltPrice } from "./visit-charges";
+import { iceMeltPrice, pricedNow } from "./visit-charges";
 
 type Actor = { id: string; businessId: string };
 export const SIZES: Record<DriveSize, { label: string; short: string }> = {
@@ -111,7 +111,7 @@ export async function confirmSize(user: Actor, propertyId: string, size: DriveSi
     for (const job of jobs) {
       // A one-time shovel already done: its price stands (nobody is asked about work that's over). A free redo or a return isn't new work.
       if (job.kind === "ONE_OFF" && !(await tx.visit.count({ where: { jobId: job.id, isRedo: false, isReturn: false, state: { in: OPEN_VISIT } } }))) { out.push("applied"); continue; }
-      if (job.snowBillingMode === "SEASONAL") { out.push("applied"); continue; } // flat season price: the size doesn't reprice it
+      if (job.snowBillingMode === "SEASONAL" || (crew && job.snowBillingMode === "PER_EVENT")) { out.push("applied"); continue; } // a flat season price: the size doesn't reprice it; nor do the crew a per-storm one (the price book is per push)
       const now = currentCharge(job.lineItems), priced = snowCharge(prices, job.kind === "SNOW_PLAN", size, extraWalk);
       if (!priced) {
         await tx.job.update({ where: { id: job.id }, data: { sizeHoldAt: new Date(), pendingPrice: { size, extraWalk, base: 0, walk: 0, quote: true } satisfies Pending as unknown as Prisma.InputJsonValue } });
@@ -140,18 +140,21 @@ export async function confirmSize(user: Actor, propertyId: string, size: DriveSi
 }
 
 /** The client's answer: from the price-change page, or told to an owner (`by`). */
-export async function answerPrice(jobId: string, yes: boolean, by?: Actor) {
+export async function answerPrice(jobId: string, yes: boolean, by?: Actor, shown?: number) {
   await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Job" WHERE id = ${jobId} FOR NO KEY UPDATE`; // a yes and a no at once: the second finds it answered
     const job = await tx.job.findUniqueOrThrow({ where: { id: jobId }, include: { client: true, lineItems: true } });
     const p = job.pendingPrice as unknown as Pending | null;
     if (!job.sizeHoldAt || !p || p.quote) return;
+    if (yes && shown != null && shown !== p.base + p.walk) return; // the price changed since they were shown it: they see the new one
+    const was = await pricedNow(tx, job);
     const extra = addOns(job, await iceMeltPrice(tx, job.businessId)); // in the price they were shown
     if (yes) await applyCharge(tx, job, p.size as "STANDARD" | "LARGE", p);
     else {
       await tx.job.update({ where: { id: job.id }, data: { closedAt: new Date(), sizeHoldAt: null, pendingPrice: Prisma.DbNull } });
-      await tx.visit.updateMany({ where: { jobId: job.id, state: { in: OPEN_VISIT } }, data: { state: "CANCELLED" } });
+      await tx.visit.updateMany({ where: { jobId: job.id, state: { in: ["SCHEDULED", "EN_ROUTE"] } }, data: { state: "CANCELLED" } }); // one under way is being cleared at the price booked
     }
-    await logActivity(tx, { businessId: job.businessId, type: yes ? "job.price_accepted" : "job.price_declined", entityType: "Job", entityId: job.id, ...(by ? { actorType: "USER" as const, actorUserId: by.id, data: { byPhone: true } } : { actorType: "CLIENT" as const, actorClientId: job.clientId }), clientId: job.clientId, jobId: job.id });
+    await logActivity(tx, { businessId: job.businessId, type: yes ? "job.price_accepted" : "job.price_declined", entityType: "Job", entityId: job.id, ...(by ? { actorType: "USER" as const, actorUserId: by.id } : { actorType: "CLIENT" as const, actorClientId: job.clientId }), data: { was, ...(by ? { byPhone: true } : {}) } as unknown as Prisma.InputJsonValue, clientId: job.clientId, jobId: job.id });
     if (!by) for (const to of env.ownerEmails) {
       await enqueue(tx, { businessId: job.businessId, template: "owner.notice", to, priority: 2, dedupeKey: `price-answer:${job.id}:${yes}:${p.base + p.walk}:${to}`, props: {
         title: `${clientName(job.client)} ${yes ? "accepted" : "declined"} the new snow price`,
@@ -191,7 +194,7 @@ export async function crewSize(user: Actor, visitId: string, size: DriveSize): P
     await tell(`the crew found a ${SIZES[size].short.toLowerCase()} driveway`, `Booked as ${SIZES[booked].short}. ` + (res.includes("quote") ? "It’s held until you send a quote."
       : res.includes("asked") ? (reach ? `The new price went to the client by ${reach} to OK; the job waits for their answer.` : "The client has no email or texts to ask by: call them, then record their answer in Size check.")
       : after < before ? `The price is now ${dollars(after)} (it was ${dollars(before)}). Visits already paid this season are owed the difference as a credit: give it on the client’s page.`
-      : "The price stays as it is: the size is saved."));
+      : "The price stays as it is: the size is saved. If it should cost more, change it on the plan (the client has to agree first)."));
   }
   return { held };
 }

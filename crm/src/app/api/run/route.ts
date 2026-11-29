@@ -42,8 +42,9 @@ export async function POST(req: Request) {
     if (!a.data.size) return Response.json({ error: "Pick a size" }, { status: 400 });
     const res = await crewSize(user, v.id, a.data.size);
     // Waiting on the client: off the route until they answer, and to be started from the beginning when it's back.
-    if (res.held && (v.state === "EN_ROUTE" || v.state === "IN_PROGRESS")) await transitionVisit(user, v.id, "SCHEDULED");
-    return Response.json({ ok: true, ...res });
+    const held = res.held && !!(await db.job.findUniqueOrThrow({ where: { id: v.jobId } })).sizeHoldAt; // this stop's own job, not another at the address
+    if (held && (v.state === "EN_ROUTE" || v.state === "IN_PROGRESS")) await transitionVisit(user, v.id, "SCHEDULED");
+    return Response.json({ ok: true, ...res, held });
   }
   if (a.data.to === "RETURN") {
     try {

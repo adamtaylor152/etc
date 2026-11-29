@@ -38,7 +38,7 @@ export default async function PriceChangePage({ params }: PageProps<"/p/[token]"
           <p className="mt-3 text-sm text-ink-soft">{extra.words && `Both prices include ${extra.words}. `}Tax included. Pay after the job, as before.</p>
         </Card>
         <div className="space-y-2">
-          <form action={answer}><input type="hidden" name="t" value={token} /><input type="hidden" name="yes" value="1" /><Cta>Sounds good, keep me booked</Cta></form>
+          <form action={answer}><input type="hidden" name="t" value={token} /><input type="hidden" name="yes" value="1" /><input type="hidden" name="shown" value={p.base + p.walk} /><Cta>Sounds good, keep me booked</Cta></form>
           <form action={answer}><input type="hidden" name="t" value={token} /><input type="hidden" name="yes" value="0" /><Cta variant="secondary">No thanks, cancel (no charge)</Cta></form>
         </div>
       </div>
