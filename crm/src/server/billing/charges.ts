@@ -17,6 +17,7 @@ type JobForCharges = {
 type VisitForCharges = {
   iceMeltApplied: boolean | null; stormCharged?: boolean; overrides?: OverrideLine[] | null;
   depthCm?: number | null; isReturn?: boolean; returnPriceCents?: number | null;
+  carsCleared?: number | null; // cars the crew cleaned off; null = all the ones asked for
   isRedo?: boolean; // a free redo: nothing, not even ice melt, extras or this visit's own lines
 };
 /** This visit only (Visit.lineOverrides): charged instead of the job's per-visit lines. */
@@ -29,18 +30,40 @@ const line = (name: string, unitPriceCents: number, quantity = 1): ChargeLine =>
   ({ name, quantity, unitPriceCents, totalCents: lineTotal(quantity, unitPriceCents) });
 
 /** A one-off add-on the client put on this visit (VisitExtra). */
-export type ExtraForCharges = { serviceKey: string; name: string; unitPriceCents: number };
+export type ExtraForCharges = { serviceKey: string; name: string; unitPriceCents: number; quantity?: number };
 const ICE_MELT = "ice_melt";
+
+// Cleaning the snow off cars: priced per car, so the line's quantity is how many. The price comes from the price book's add-on
+// with this key; with none, or turned off, it isn't offered.
+export const CARS_KEY = "clean_off_cars";
+export const CARS_NAME = "Clean off cars";
+export const MAX_CARS = 10;
+export const isCars = (name: string) => name.toLowerCase().startsWith(CARS_NAME.toLowerCase());
+export const carsOn = (lines: { name: string; quantity: unknown }[]) => lines.filter((l) => isCars(l.name)).reduce((n, l) => n + Number(l.quantity), 0);
+/** How many cars the crew should clean off on this visit. Pure, unit-tested. */
+export function carsPlanned(job: { billingType: string; lineItems: { name: string; quantity: unknown; perVisit: boolean }[] },
+                            visit: { isRedo?: boolean; isReturn?: boolean; overrides?: OverrideLine[] | null }, extras: { serviceKey: string; quantity: number }[]) {
+  if (visit.isRedo) return 0;
+  const job_ = visit.isReturn || job.billingType === "FIXED_PRICE" ? 0 : carsOn(visit.overrides?.length ? visit.overrides : job.lineItems.filter((l) => l.perVisit));
+  return job_ || extras.filter((e) => e.serviceKey === CARS_KEY).reduce((n, e) => n + e.quantity, 0);
+}
+/** A car that wasn't there isn't billed. Never more than were asked for. */
+const cleared = (lines: ChargeLine[], n: number | null | undefined) => (n == null ? lines : lines.flatMap((l) => {
+  if (!isCars(l.name)) return [l];
+  const quantity = Math.min(l.quantity, n);
+  return quantity > 0 ? [line(l.name, l.unitPriceCents, quantity)] : [];
+}));
 
 export function chargesForVisit(job: JobForCharges, visit: VisitForCharges, iceMeltCents: number, extras: ExtraForCharges[] = []): ChargeLine[] {
   if (visit.isRedo) return [];
-  const out = jobCharges(job, visit, iceMeltCents);
+  const own = jobCharges(job, visit, iceMeltCents), out = cleared(own, visit.carsCleared);
   // Extras are billed with the visit they were added to, on top of whatever the job charges. Never twice: one the job
   // already charged on this visit is dropped, and ice melt the crew said they didn't put down isn't billed at all.
   for (const e of extras) {
-    const iceMelt = e.serviceKey === ICE_MELT;
-    if (out.some((l) => l.name === e.name || (iceMelt && l.name === "Ice melt")) || (iceMelt && visit.iceMeltApplied === false)) continue;
-    out.push(line(e.name, e.unitPriceCents));
+    const iceMelt = e.serviceKey === ICE_MELT, cars = e.serviceKey === CARS_KEY;
+    if (own.some((l) => l.name === e.name || (iceMelt && l.name === "Ice melt") || (cars && isCars(l.name))) || (iceMelt && visit.iceMeltApplied === false)) continue;
+    const quantity = Math.min(e.quantity ?? 1, cars ? visit.carsCleared ?? MAX_CARS : MAX_CARS);
+    if (quantity > 0) out.push(line(e.name, e.unitPriceCents, quantity));
   }
   return out;
 }
@@ -54,15 +77,16 @@ function jobCharges(job: JobForCharges, visit: VisitForCharges, iceMeltCents: nu
   if (job.kind === "SNOW_PLAN") {
     const mode = job.snowBillingMode ?? "PER_PUSH";
     const melt = (visit.iceMeltApplied ?? job.iceMelt) ? [line("Ice melt", iceMeltCents)] : [];
-    if (mode === "SEASONAL") return job.addonsIncluded ? [] : melt; // clearing (sidewalk included) is billed by instalments of the season price
+    const cars = job.lineItems.filter((l) => isCars(l.name)).map((l) => line(l.name, l.unitPriceCents, l.quantity));
+    if (mode === "SEASONAL") return job.addonsIncluded ? [] : [...melt, ...cars]; // clearing (sidewalk included) is billed by instalments of the season price
     // The extra sidewalk the client was quoted (corner lot / long walk) is part of every clearing they pay for.
     const walk = job.lineItems.filter((l) => l.name.startsWith(WALK_PREFIX)).map((l) => line(l.name, l.unitPriceCents, l.quantity));
     // Per event: one clearing charge per storm, on whichever push is done first (push 1 may have been skipped).
     // Depth tiers: deeper snow adds to the clearing price, and the charge says which band it was.
     const tier = tierFor(parseTiers(job.depthTiers), visit.depthCm);
     const clearing = (name: string) => line(tier ? `${name}, ${tier.label}` : name, (job.pricePerPushCents ?? 3000) + (tier?.addCents ?? 0));
-    if (mode === "PER_EVENT") return [...(visit.stormCharged ? [] : [clearing(STORM_CHARGE), ...walk]), ...melt];
-    return [clearing("Snow clearing (per push)"), ...walk, ...melt];
+    if (mode === "PER_EVENT") return [...(visit.stormCharged ? [] : [clearing(STORM_CHARGE), ...walk]), ...melt, ...cars];
+    return [clearing("Snow clearing (per push)"), ...walk, ...melt, ...cars];
   }
   if (job.billingType === "FIXED_PRICE") return []; // invoiced from the job total (once, or once a month when recurring), not per visit
   // Ice melt the crew said they didn't put down isn't billed, whether it came from the job's lines or this visit's own.
@@ -85,6 +109,6 @@ export function extrasOffered<T extends { key: string; name: string }>(
   addOns: T[], job: { billingType: "FIXED_PRICE" | "PER_VISIT"; iceMelt: boolean; lineItems: { name: string }[] }, has: { serviceKey: string }[],
 ): T[] {
   if (job.billingType !== "PER_VISIT") return []; // a fixed-price job is invoiced from its total, so an extra would never be billed
-  const charged = (name: string) => job.lineItems.some((l) => l.name === name);
-  return addOns.filter((a) => !has.some((h) => h.serviceKey === a.key) && !charged(a.name) && !(a.key === ICE_MELT && (job.iceMelt || charged("Ice melt"))));
+  const charged = (name: string) => job.lineItems.some((l) => l.name === name || (isCars(name) && isCars(l.name)));
+  return addOns.filter((a) => !has.some((h) => h.serviceKey === a.key) && !charged(a.name) && !(a.key === CARS_KEY && charged(CARS_NAME)) && !(a.key === ICE_MELT && (job.iceMelt || charged("Ice melt"))));
 }

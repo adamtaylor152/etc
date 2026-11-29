@@ -43,7 +43,7 @@ async function main() {
     const geo = await geocode(r.address);
     const b: Booking = {
       name: r.name, email: r.email, phone: r.phone ?? "", address: r.address, access: r.access ?? "", notes: r.notes ?? "",
-      plan: r.plan ?? "", payment: r.payment, date: r.date ?? "", services: JSON.parse(r.services), icemelt: !!r.icemelt,
+      plan: r.plan ?? "", payment: r.payment, date: r.date ?? "", services: JSON.parse(r.services), icemelt: !!r.icemelt, clearCars: 0,
       estimate: r.estimate, size: "", extraWalk: false, lat: geo?.lat ?? null, lng: geo?.lng ?? null, placeId: geo?.placeId ?? "", postalCode: geo?.postalCode ?? "",
     };
     const taken = await db.request.findUnique({ where: { businessId_number: { businessId: bid, number: r.id } } });

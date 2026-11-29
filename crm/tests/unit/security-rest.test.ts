@@ -98,8 +98,8 @@ describe("booking estimate from the price book", () => {
     expect(b.estimate).toBe("$63.50");
   });
   it("labels the form's choices with the same prices", () => {
-    expect(priceLabels(SEED_PRICES, false)).toEqual({ from: "from $30", planOff: "$5 off every time", large: " (+$15)", walk: "+$10", iceMelt: "+$5" });
-    expect(priceLabels(raised, true)).toEqual({ from: "from $32", planOff: "$8 off every time", large: " (+$16)", walk: "+$12.50", iceMelt: "+$6" });
+    expect(priceLabels(SEED_PRICES, false)).toEqual({ cars: null, from: "from $30", planOff: "$5 off every time", large: " (+$15)", walk: "+$10", iceMelt: "+$5" });
+    expect(priceLabels(raised, true)).toEqual({ cars: null, from: "from $32", planOff: "$8 off every time", large: " (+$16)", walk: "+$12.50", iceMelt: "+$6" });
     expect(priceLabels({ ...raised, push: raised.once }, false).planOff).toBeNull(); // no discount, no promise of one
   });
 });

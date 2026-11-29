@@ -25,7 +25,8 @@ import { RepeatFields } from "@/components/repeat-fields";
 import { PLAN_MODE, PlanBillingFields } from "@/components/plan-billing-fields";
 import { instalmentKey, instalmentSchedule, planBillingLocked } from "@/server/billing/instalments";
 import { describeRule, fromRRule } from "@/server/recurrence";
-import { currentCharge } from "@/server/ops/drive-size";
+import { carsOn, MAX_CARS } from "@/server/billing/charges";
+import { carsPrice, currentCharge } from "@/server/ops/drive-size";
 import { jobClose, planPause, planUpdate, visitAdd, visitDelete, visitSchedule, visitTransition } from "../../work-actions";
 import { recurringInvoicing, recurringPause, recurringUpdate } from "../../recurring-actions";
 import { RecurringBillingFields } from "@/components/recurring-billing-fields";
@@ -79,6 +80,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   // Snow plan billing: same lock rule as updatePlan; seasonal plans show their instalment schedule against the invoices made so far.
   const mode = job.snowBillingMode ?? "PER_PUSH";
   const tiers = parseTiers(job.depthTiers);
+  const carsCents = await carsPrice(db, job.businessId);
   const invoiceWord = (i: (typeof job.invoices)[number]) => INVOICE_LABEL[invoiceView({ ...i, dueOn: dateOnly(i.dueOn) }, today)]; // the same word the invoice itself carries
   const instalmentInvoices = job.invoices.filter((i) => i.instalmentKey);
   const billingLocked = planBillingLocked({ visitCharges: charges.length, instalmentInvoices: instalmentInvoices.length });
@@ -154,7 +156,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                     v.snowEvent && `${v.snowEvent.name}${v.pushNumber ? `, push ${v.pushNumber}` : ""}${v.isReturn ? ", return visit" : ""}`,
                     v.lineOverrides != null && "own price",
                     v.state === "SKIPPED" && v.skipNote,
-                    v.extras.length > 0 && `+ ${v.extras.map((e) => e.name).join(", ")}`,
+                    v.extras.length > 0 && `+ ${v.extras.map((e) => e.name + (e.quantity > 1 ? ` × ${e.quantity}` : "")).join(", ")}`,
                   ].filter(Boolean);
                   return (
                     <li key={v.id} className="py-3 text-sm">
@@ -226,6 +228,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                     <label className={check}><input type="checkbox" name="extraWalk" defaultChecked={currentCharge(job.lineItems).walk > 0} className="size-5" /> Extra sidewalk</label>
                   </div>
                 </div>
+                {(carsCents != null || carsOn(job.lineItems) > 0) && <Field label={carsCents != null ? `Cars to clean off (+${cad(carsCents)} each, every visit)` : "Cars to clean off"}><Input name="clearCars" type="number" inputMode="numeric" min={0} max={MAX_CARS} defaultValue={carsOn(job.lineItems)} className="sm:max-w-40" /></Field>}
                 <DepthTierFields tiers={tiers} />
                 {/* No billing fields once locked: the action then leaves the billing mode alone. */}
                 {billingLocked

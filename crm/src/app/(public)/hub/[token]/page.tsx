@@ -9,7 +9,8 @@ import { ConfirmButton } from "@/components/confirm-button";
 import { CopyField } from "@/components/public/copy-field";
 import { cta, Help, LinkProblem, PageTitle, tap, Tap, textLink, TickRow } from "@/components/public/kit";
 import { Badge, Card, inputCls, Notice } from "@/components/ui";
-import { extrasOffered } from "@/server/billing/charges";
+import { CARS_KEY, carsOn, extrasOffered, isCars, MAX_CARS } from "@/server/billing/charges";
+import { carsWords } from "@/server/booking/validate";
 import { invoiceView } from "@/server/billing/invoice";
 import { dateOnly, prettyDate, todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
@@ -54,6 +55,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
   ]);
   // Add-ons and their prices, straight from the price book.
   const [addOns, prices] = await Promise.all([addOnServices(c.businessId), snowPrices(db, c.businessId)]);
+  const carsCents = addOns.find((a) => a.key === CARS_KEY)?.unitPriceCents ?? null;
   const iceMeltCents = addOns.find((a) => a.key === "ice_melt")?.unitPriceCents ?? 500;
   const refCode = await referralCodeFor(c.id);
   const settings = parseSettings((await db.business.findUniqueOrThrow({ where: { id: c.businessId } })).settings);
@@ -138,7 +140,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
                   </div>
                   {v.extras.map((e) => (
                     <form key={e.id} action={hubVisitExtra} className="mt-2 flex min-h-11 items-center justify-between gap-3 rounded-lg bg-tint px-3.5">{hidden}<input type="hidden" name="removeId" value={e.id} />
-                      <span className="tabular-nums">+ {e.name} · {cad(e.unitPriceCents)}</span>
+                      <span className="tabular-nums">+ {e.name}{e.quantity > 1 && ` × ${e.quantity}`} · {cad(e.unitPriceCents * e.quantity)}</span>
                       {open && <button className="min-h-11 flex-none font-semibold text-blue hover:text-blue-deep" aria-label={`Remove ${e.name}`}>Remove</button>}
                     </form>
                   ))}
@@ -148,7 +150,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
                       <ul className="divide-y divide-line-soft rounded-lg border border-line">{offer.map((a) => (
                         <li key={a.id}><form action={hubVisitExtra} className="flex items-center justify-between gap-3 p-3">{hidden}<input type="hidden" name="visitId" value={v.id} /><input type="hidden" name="serviceId" value={a.id} />
                           <span className="min-w-0"><span className="block font-semibold">{a.name}</span>{a.description && <span className="block text-sm text-ink-soft">{a.description}</span>}</span>
-                          <Tap className="flex-none tabular-nums">Add · {cad(a.unitPriceCents!)}</Tap>
+                          <span className="flex flex-none items-center gap-2">{a.key === CARS_KEY && <CarsSelect name="quantity" from={1} value={1} />}<Tap className="flex-none tabular-nums">Add · {cad(a.unitPriceCents!)}{a.key === CARS_KEY && " a car"}</Tap></span>
                         </form></li>
                       ))}</ul>
                     </details>
@@ -156,7 +158,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
                 </li>
               );
             })}</ul>
-          ) : <p className="text-ink-soft">Nothing booked{plans.length ? "; we&apos;ll come when it snows" : " right now. When you need us, book a service below"}.</p>}
+          ) : <p className="text-ink-soft">Nothing booked{plans.length ? "; we’ll come when it snows" : " right now. When you need us, book a service below"}.</p>}
         </Card>
         {canRenew && (
           <Card title={`Renew your snow plan for ${renewTo!.name}?`}>
@@ -168,14 +170,14 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
           </Card>
         )}
         {plans.map((p) => {
-          const walk = currentCharge(p.lineItems).walk;
+          const walk = currentCharge(p.lineItems).walk, cars = carsOn(p.lineItems), carsLine = p.lineItems.find((l) => isCars(l.name));
           const per = p.snowBillingMode === "PER_EVENT" ? "per storm" : "per clearing";
           const tiers = p.snowBillingMode === "SEASONAL" ? [] : parseTiers(p.depthTiers);
           return (
           <Card key={p.id} title="Every-snowfall plan" actions={p.planPausedAt ? <Badge tone="amber">Paused</Badge> : <Badge tone="green">Active</Badge>}>
             <p>{p.property.formatted} · {p.season?.name} · we come when {p.triggerCm ?? p.season?.defaultTriggerCm ?? 2} cm or more falls · {p.snowBillingMode === "SEASONAL"
               ? `${cad(p.seasonalPriceCents ?? 0)} for the season${p.iceMelt ? (p.addonsIncluded ? ", ice melt included" : " + ice melt") : ""}`
-              : `${tiers.length ? "from " : ""}${cad(p.pricePerPushCents ?? 3000)} per ${p.snowBillingMode === "PER_EVENT" ? "storm" : "clearing"}${p.iceMelt ? " + ice melt" : ""}${walk ? " + extra sidewalk" : ""}`}.</p>
+              : `${tiers.length ? "from " : ""}${cad(p.pricePerPushCents ?? 3000)} per ${p.snowBillingMode === "PER_EVENT" ? "storm" : "clearing"}${p.iceMelt ? " + ice melt" : ""}${walk ? " + extra sidewalk" : ""}${cars ? ` + ${carsWords(cars)}` : ""}`}.</p>
             {tiers.length > 0 && <p className="mt-1 text-sm text-ink-soft">By snow depth: {describeTiers(tiers, p.pricePerPushCents ?? 3000, cad)}.</p>}
             {/* Add-ons are charged with each clearing, so not on a season-price plan, and not while a new price is waiting for an OK. */}
             {!p.sizeHoldAt && p.snowBillingMode !== "SEASONAL" && (
@@ -193,6 +195,12 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
                       </form>
                     </li>
                   ))}
+                  {(carsCents != null || cars > 0) && (
+                    <li><form action={hubPlanAddOn} className="flex items-center justify-between gap-3 py-2">{hidden}<input type="hidden" name="jobId" value={p.id} /><input type="hidden" name="addon" value="clearCars" /><input type="hidden" name="on" value="1" />
+                      <span className="min-w-0"><span className="block font-semibold">Clean off cars</span><span className="block text-sm text-ink-soft tabular-nums">{cars > 0 ? `${cars} on · ` : "+"}{cad(carsLine?.unitPriceCents ?? carsCents ?? 0)} a car, per visit</span></span>
+                      <span className="flex shrink-0 items-center gap-2"><CarsSelect name="cars" from={0} value={cars} /><Tap>Save</Tap></span>
+                    </form></li>
+                  )}
                 </ul>
               </>
             )}
@@ -296,5 +304,14 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
       </div>
       <Help phone={env.phone} email={env.helpEmail} />
     </>
+  );
+}
+
+/** How many cars. */
+function CarsSelect({ name, from, value }: { name: string; from: 0 | 1; value: number }) {
+  return (
+    <select name={name} defaultValue={value} aria-label="How many cars to clean off" className="min-h-11 rounded-lg border border-line bg-white px-2">
+      {Array.from({ length: MAX_CARS + 1 - from }, (_, i) => i + from).map((n) => <option key={n} value={n}>{n === 0 ? "None" : n === 1 ? "1 car" : `${n} cars`}</option>)}
+    </select>
   );
 }

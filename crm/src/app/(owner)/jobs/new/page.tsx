@@ -22,6 +22,8 @@ import { jobCreateFull } from "../../work2-actions";
 import { ClientPick } from "@/components/client-pick";
 import { LineItems } from "@/components/line-items";
 import { cad } from "@/server/money";
+import { MAX_CARS } from "@/server/billing/charges";
+import { carsPrice } from "@/server/ops/drive-size";
 import { iceMeltPrice } from "@/server/ops/visit-charges";
 import { team } from "@/server/schedule";
 
@@ -59,6 +61,7 @@ export default async function NewJob({ searchParams }: PageProps<"/jobs/new">) {
       ) : <p className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-950">This client has no property yet. <Link className="font-semibold underline underline-offset-2" href={`/clients/${client.id}/properties/new`}>Add one first</Link></p>}
     </Field>
   );
+  const carsCents = plan ? await carsPrice(db, bid) : null;
   // Shared by the one-off and recurring forms.
   const lineItems = (
     <LineItems services={services.map((sv) => ({ id: sv.id, name: sv.name, description: sv.description, unitPriceCents: sv.unitPriceCents }))}
@@ -92,6 +95,7 @@ export default async function NewJob({ searchParams }: PageProps<"/jobs/new">) {
               <Field label="Per push ($)"><Input name="price" type="number" inputMode="decimal" step="0.01" defaultValue={30} /></Field>
               <label className="flex min-h-10 items-center gap-2 text-sm font-semibold sm:mt-6"><input type="checkbox" name="iceMelt" className="size-5" /> Ice melt (+{cad(await iceMeltPrice(db, bid))})</label>
             </div>
+            {carsCents != null && <Field label={`Cars to clean off (+${cad(carsCents)} each, every visit)`}><Input name="clearCars" type="number" inputMode="numeric" min={0} max={MAX_CARS} defaultValue={0} className="sm:max-w-40" /></Field>}
             <DepthTierFields tiers={settings.depthTiers} />
             <PlanBillingFields firstDueOn={todayLocal()} />
             <FormActions cancel={cancel}><Button>Create plan</Button></FormActions>

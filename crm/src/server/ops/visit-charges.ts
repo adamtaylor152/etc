@@ -26,7 +26,7 @@ export async function rebuildCharges(tx: Tx, visitId: string) {
   // Read inside the caller's transaction, after it locked the visit row: an extra the client is adding right now is either in or refused.
   const extras = await tx.visitExtra.findMany({ where: { visitId }, orderBy: { createdAt: "asc" } });
   const lines = chargesForVisit(job, {
-    iceMeltApplied: v.iceMeltApplied, stormCharged, overrides: parseOverrides(v.lineOverrides),
+    iceMeltApplied: v.iceMeltApplied, carsCleared: v.carsCleared, stormCharged, overrides: parseOverrides(v.lineOverrides),
     depthCm: v.depthCm ?? v.snowEvent?.measuredCm ?? null, // depth for the tier: what the crew measured here, else the storm's
     isRedo: v.isRedo, isReturn: v.isReturn, returnPriceCents: v.returnPriceCents,
   }, await iceMeltPrice(tx, v.businessId), extras);

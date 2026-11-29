@@ -25,7 +25,7 @@ import { cad } from "@/server/money";
 import { clientName } from "@/server/queries";
 import { mapsLink, routeVisits } from "@/server/routing";
 import { visitLinesLock, visitStatus } from "@/server/status/job";
-import { parseOverrides } from "@/server/billing/charges";
+import { carsPlanned, parseOverrides } from "@/server/billing/charges";
 import { LineItems } from "@/components/line-items";
 import { visitLinesSet } from "../../recurring-actions";
 import { paymentRecord } from "../../billing-actions";
@@ -64,6 +64,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
   const open = ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(v.state);
   const notDone = v.state === "SKIPPED" ? "skipped" : v.state === "CANCELLED" ? "cancelled" : null;
   const hasIceMelt = v.job.iceMelt || v.job.lineItems.some((l) => l.name === "Ice melt");
+  const cars = carsPlanned(v.job, { ...v, overrides: parseOverrides(v.lineOverrides) }, v.extras);
   const invoice = await db.invoice.findFirst({ where: { businessId: bid, status: { not: "VOID" }, lineItems: { some: { visitId: v.id } } } });
   const owing = invoice ? invoice.totalCents - invoice.amountPaidCents : 0;
   const tel = v.job.client.phone ? `tel:${v.job.client.phone.replace(/[^\d+]/g, "")}` : null;
@@ -145,7 +146,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
         )}
         {v.extras.length > 0 && (
           <Card title="Extras the client added">
-            <ul className="divide-y divide-line-soft text-sm">{v.extras.map((e) => <li key={e.id} className="flex justify-between gap-2 py-2"><span className="font-semibold">{e.name}</span><span className="tabular-nums text-ink-soft">{cad(e.unitPriceCents)}</span></li>)}</ul>
+            <ul className="divide-y divide-line-soft text-sm">{v.extras.map((e) => <li key={e.id} className="flex justify-between gap-2 py-2"><span className="font-semibold">{e.name}{e.quantity > 1 && ` × ${e.quantity}`}</span><span className="tabular-nums text-ink-soft">{cad(e.unitPriceCents * e.quantity)}</span></li>)}</ul>
             <p className="mt-2 text-xs text-ink-soft">Added from their client page. {notDone ? `Not billed: this visit was ${notDone}.` : "Billed once, with this visit, when it’s marked done."}</p>
           </Card>
         )}
@@ -207,6 +208,11 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
                         <Input name="iceMeltBags" type="number" inputMode="decimal" min={0} max={999} step="0.01" defaultValue={v.iceMeltBags != null ? Number(v.iceMeltBags) : ""} />
                       </Field>
                     )}
+                    {cars > 0 && (
+                      <Field label={`Cars cleaned off (of ${cars})`} hint="Only these are charged">
+                        <Input name="carsCleared" type="number" inputMode="numeric" min={0} max={cars} defaultValue={v.carsCleared ?? cars} />
+                      </Field>
+                    )}
                     <Button className={big}><Check className="size-5" aria-hidden />Mark done</Button>
                   </form>
                 </li>
@@ -237,6 +243,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
               ["When", prettyDateTime(v.completedAt ?? v.skippedAt)],
               ["Depth", v.depthCm != null ? `${v.depthCm} cm` : null],
               ["Ice melt", v.state === "COMPLETED" && v.iceMeltApplied ? `Yes${v.iceMeltBags != null ? ` · ${Number(v.iceMeltBags)} bag${Number(v.iceMeltBags) === 1 ? "" : "s"}` : ""}` : null],
+              ["Cars cleaned off", v.state === "COMPLETED" && cars ? `${Math.min(cars, v.carsCleared ?? cars)} of ${cars}` : null],
               ["Time on site", v.state === "COMPLETED" && took != null ? `${took} min${usual != null ? ` (usually ${usual})` : ""}` : null],
               ["Reason", v.skipReason ? skipLabel(v.skipReason) : null],
               ["Note", v.skipNote],

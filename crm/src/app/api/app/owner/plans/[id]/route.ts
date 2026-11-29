@@ -40,7 +40,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/app/owner/plans
     else if (d.action === "invoicing") await setRecurringInvoicing(user, id, d.invoicing.when, d.invoicing.invoiceDay);
     else if (d.action === "plan") {
       await updatePlan(user, id, {
-        triggerCm: d.triggerCm, pricePerPushCents: d.pricePerPushCents, iceMelt: d.iceMelt, extraWalk: d.extraWalk,
+        triggerCm: d.triggerCm, pricePerPushCents: d.pricePerPushCents, iceMelt: d.iceMelt, extraWalk: d.extraWalk, clearCars: d.clearCars,
         billing: toPlanBilling(d.billing), depthTiers: toTiers(d.depthTiers),
       });
     } else await setPlanPaused(user, id, d.paused);

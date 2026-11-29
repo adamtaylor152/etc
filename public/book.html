@@ -51,7 +51,7 @@
 
   .card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 30px; margin-top: 18px; box-shadow: 0 20px 50px -30px rgba(20,33,61,.35); }
   fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
-  fieldset[hidden] { display: none; }
+  fieldset[hidden], .choice[hidden] { display: none; }
   label.field, div.field { display: block; font-weight: 600; margin-bottom: 18px; }
   label.field small { font-weight: 400; color: var(--ink-soft); }
   input[type=text], input[type=email], input[type=tel], input[type=date], input[type=file], textarea {
@@ -193,6 +193,7 @@
         </div>
         <label class="choice" id="walk-opt"><input type="checkbox" name="extraWalk" value="yes"><div><b>Corner lot or extra sidewalk</b><span>Long public sidewalk, side walk or back walkway</span></div><span class="price" id="p-walk">+$10</span></label>
         <label class="choice"><input type="checkbox" name="icemelt" value="yes"><div><b>Add ice melt</b><span>Pet-safe, works down to –31°C</span></div><span class="price" id="p-ice">+$5</span></label>
+        <label class="choice" id="cars-opt" hidden><div><b>Clean the snow off cars</b><span>Each visit. How many?</span><select name="clearCars" aria-label="How many cars to clean off" style="width:auto;min-height:44px;padding:8px 12px;margin-top:8px;display:block"></select></div><span class="price" id="p-cars"></span></label>
         <p class="muted" style="font-size:.9rem;margin:-6px 0 14px">Prices are for the size you pick. We check every driveway on the map before the first visit; if it's bigger, we'll send you the right price to OK first.</p>
       </div>
       <div class="choices">
@@ -307,7 +308,8 @@
   }
   // Prices in cents. These are the price book as first set up; when the CRM takes bookings, its /slots answer carries
   // the owner's current prices (the same ones its estimate and the job use) and they replace these.
-  let prices = { once: { STANDARD: 3500, LARGE: 5000 }, push: { STANDARD: 3000, LARGE: 4500 }, walk: 1000, iceMelt: 500 };
+  let prices = { once: { STANDARD: 3500, LARGE: 5000 }, push: { STANDARD: 3000, LARGE: 4500 }, walk: 1000, iceMelt: 500, cars: null }; // cars: per car; null = not offered
+  for (let i = 0; i <= 10; i++) form.clearCars.add(new Option(i ? `${i} car${i > 1 ? "s" : ""}` : "None", i));
   const dollars = c => `$${c % 100 ? (c / 100).toFixed(2) : c / 100}`;
   // Size prices follow the plan (one-time or every snowfall).
   function syncSize() {
@@ -315,6 +317,7 @@
     form.querySelectorAll("[data-size]").forEach(el => el.textContent = dollars(rate[el.dataset.size]));
     $("p-once").textContent = dollars(prices.once.STANDARD); $("p-push").textContent = dollars(prices.push.STANDARD);
     $("p-walk").textContent = "+" + dollars(prices.walk); $("p-ice").textContent = "+" + dollars(prices.iceMelt);
+    $("cars-opt").hidden = prices.cars == null; $("p-cars").textContent = prices.cars == null ? "" : `+${dollars(prices.cars)} a car`;
     const big = form.size.value === "Oversized";
     $("walk-opt").hidden = big;
     if (big) form.extraWalk.checked = false;
@@ -424,16 +427,16 @@
   function data() {
     const services = [...form.querySelectorAll("[name=services]:checked")].map(c => c.value);
     const shovel = services.includes("Snow shovelling");
-    const ice = shovel && form.icemelt.checked;
+    const ice = shovel && form.icemelt.checked, cars = shovel && prices.cars != null ? Number(form.clearCars.value) : 0;
     const size = form.size.value, big = shovel && size === "Oversized", walk = shovel && !big && form.extraWalk.checked;
-    const perVisit = shovel && !big ? (form.plan.value === "Every snowfall" ? prices.push : prices.once)[size === "Large" ? "LARGE" : "STANDARD"] + (ice ? prices.iceMelt : 0) + (walk ? prices.walk : 0) : 0; // cents, as the CRM's estimate()
+    const perVisit = shovel && !big ? (form.plan.value === "Every snowfall" ? prices.push : prices.once)[size === "Large" ? "LARGE" : "STANDARD"] + (ice ? prices.iceMelt : 0) + (walk ? prices.walk : 0) + cars * (prices.cars || 0) : 0; // cents, as the CRM's estimate()
     const quoted = services.filter(s => s !== "Snow shovelling" || big);
     return {
       raw: services,
       name: form.elements.name.value.trim(), email: form.email.value.trim(), phone: form.phone.value.trim(),
       address: form.address.value.trim(), access: form.access.value.trim(),
-      services: services.map(s => s === "Snow shovelling" ? `Snow shovelling (${form.plan.value}, ${size.toLowerCase()} driveway${walk ? ", + extra sidewalk" : ""}${ice ? ", + ice melt" : ""})` : s),
-      size, walk, shovel: shovel && !big, every: shovel && form.plan.value === "Every snowfall", perVisit, quoted,
+      services: services.map(s => s === "Snow shovelling" ? `Snow shovelling (${form.plan.value}, ${size.toLowerCase()} driveway${walk ? ", + extra sidewalk" : ""}${ice ? ", + ice melt" : ""}${cars ? `, + clean off ${cars} car${cars > 1 ? "s" : ""}` : ""})` : s),
+      size, walk, cars, shovel: shovel && !big, every: shovel && form.plan.value === "Every snowfall", perVisit, quoted,
       date: form.date.value, notes: form.notes.value.trim(), payment: form.payment.value,
     };
   }
@@ -476,7 +479,7 @@
     btn.disabled = true; btn.textContent = "Sending…"; $("error").textContent = "";
     const payload = JSON.stringify({
       name: d.name, email: d.email, phone: d.phone, address: d.address, access: d.access,
-      services: d.raw, plan: form.plan.value, icemelt: form.icemelt.checked, size: d.raw.includes("Snow shovelling") ? d.size : undefined, extraWalk: d.walk,
+      services: d.raw, plan: form.plan.value, icemelt: form.icemelt.checked, size: d.raw.includes("Snow shovelling") ? d.size : undefined, extraWalk: d.walk, clearCars: d.cars,
       date: d.date, notes: d.notes, payment: d.payment, website: form.website.value, smsOptIn: !!d.phone && form.smsOptIn.checked, offers: form.offers.checked, ...(geo || {}),
       slot: pickedSlot && d.quoted.length ? (pickedSlot.window ? { date: pickedSlot.date, window: pickedSlot.window } : { date: pickedSlot.date, start: pickedSlot.start }) : undefined,
       utm: new URLSearchParams(location.search).get("utm_source") || undefined, // which ad or post sent them (becomes the client's lead source)

@@ -1,4 +1,5 @@
 "use server";
+import { MAX_CARS } from "@/server/billing/charges";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { HubOrderResult } from "@/components/booking-form";
@@ -92,11 +93,12 @@ export async function hubOrder(token: string, raw: unknown): Promise<HubOrderRes
 export async function hubPlanAddOn(f: FormData) {
   const { token, client } = await hubClient(f);
   if (await tooFast(client.id)) redirect(back(token, "Too many changes at once. Try again in a few minutes."));
-  const p = z.object({ jobId: z.string().max(40), addon: z.enum(["iceMelt", "extraWalk"]), on: z.enum(["0", "1"]) }).safeParse(Object.fromEntries(f));
+  const p = z.object({ jobId: z.string().max(40), addon: z.enum(["iceMelt", "extraWalk", "clearCars"]), on: z.enum(["0", "1"]), cars: z.coerce.number().int().min(0).max(MAX_CARS).optional() }).safeParse(Object.fromEntries(f));
   if (!p.success) redirect(`/hub/${token}`);
-  const on = p.data.on === "1", what = p.data.addon === "iceMelt" ? "ice melt" : "extra sidewalk";
+  const cars = p.data.addon === "clearCars" ? p.data.cars ?? 0 : 0;
+  const on = p.data.addon === "clearCars" ? cars > 0 : p.data.on === "1", what = p.data.addon === "iceMelt" ? "ice melt" : p.data.addon === "extraWalk" ? "extra sidewalk" : `cleaning off cars${cars ? ` (${cars})` : ""}`;
   // updatePlan only finds this client's own open plan that isn't held for a price OK.
-  const job = await updatePlan({ businessId: client.businessId, clientId: client.id }, p.data.jobId, { [p.data.addon]: on }).catch(() => null);
+  const job = await updatePlan({ businessId: client.businessId, clientId: client.id }, p.data.jobId, p.data.addon === "clearCars" ? { clearCars: cars } : { [p.data.addon]: on }).catch(() => null);
   if (!job) redirect(back(token, "That plan can’t be changed online right now. Give us a call!"));
   await tellOwners(client.businessId, `${client.firstName} turned ${what} ${on ? "on" : "off"} on their snow plan`,
     `${clientName(client)} turned ${what} ${on ? "ON" : "OFF"} from their client page. It applies from the next visit.`, `/jobs/${job.id}`);
@@ -107,7 +109,7 @@ export async function hubPlanAddOn(f: FormData) {
 export async function hubVisitExtra(f: FormData) {
   const { token, client } = await hubClient(f);
   if (await tooFast(client.id)) redirect(back(token, "Too many changes at once. Try again in a few minutes."));
-  const p = z.union([z.object({ visitId: z.string().max(40), serviceId: z.string().max(40) }), z.object({ removeId: z.string().max(40) })]).safeParse(Object.fromEntries(f));
+  const p = z.union([z.object({ visitId: z.string().max(40), serviceId: z.string().max(40), quantity: z.coerce.number().int().min(1).max(MAX_CARS).optional() }), z.object({ removeId: z.string().max(40) })]).safeParse(Object.fromEntries(f));
   if (!p.success) redirect(`/hub/${token}`);
   let done: { title: string; body: string; visitId: string; flash: string };
   try {
@@ -115,8 +117,8 @@ export async function hubVisitExtra(f: FormData) {
       const e = await removeVisitExtra(client, p.data.removeId);
       done = { title: `${client.firstName} removed an extra: ${e.name}`, body: `${clientName(client)} took “${e.name}” off an upcoming visit from their client page.`, visitId: e.visitId, flash: `${e.name} removed` };
     } else {
-      const e = await addVisitExtra(client, p.data.visitId, p.data.serviceId);
-      done = { title: `${client.firstName} added an extra: ${e.name}`, body: `${clientName(client)} added “${e.name}” (${money(e.cents)}) to an upcoming visit from their client page. It’s billed when the visit is done.`, visitId: e.visit.id, flash: `${e.name} added` };
+      const e = await addVisitExtra(client, p.data.visitId, p.data.serviceId, p.data.quantity), name = e.name + (e.quantity > 1 ? ` × ${e.quantity}` : "");
+      done = { title: `${client.firstName} added an extra: ${name}`, body: `${clientName(client)} added “${name}” (${money(e.cents)}) to an upcoming visit from their client page. It’s billed when the visit is done.`, visitId: e.visit.id, flash: `${name} added` };
     }
   } catch (e) {
     if (e instanceof TransitionError) redirect(back(token, e.message));

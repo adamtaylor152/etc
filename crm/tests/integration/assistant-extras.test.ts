@@ -7,7 +7,9 @@ import { saveInsight } from "@/server/ops/call-summary";
 import { stormStatus } from "@/server/ops/storm-status";
 import { answerText } from "@/server/ops/text-assistant";
 import { receiveText } from "@/server/ops/texts";
+import { transitionVisit } from "@/server/ops/visits";
 import { callStart, tools } from "@/server/ops/voice";
+import { runStops } from "@/server/runner";
 
 vi.mock("@/server/forecast", async (orig) => ({ ...(await orig<typeof import("@/server/forecast")>()), forecast: async () => [] }));
 // Real road times: 10 minutes between any two points.
@@ -240,6 +242,20 @@ describe("snow size and add-ons", () => {
   const job = { services: ["Snow shovelling"], payment: "Cash", name: "Sam Roe" };
   const book = (bid: string, from: string, a: object) => tools.book(bid, from, { ...job, email: `${uid()}@example.com`, ...a });
 
+  it("takes every booking: many in a row, other addresses, and no email needed when they call", async () => {
+    const { id: bid } = await business();
+    await snow(bid);
+    const from = number(), a = { services: ["Snow shovelling"], payment: "e-Transfer", plan: "One-time visit" };
+    expect((await callStart(bid, from)).prices).toContain("ice melt $5,");
+    const other = await db.client.create({ data: { businessId: bid, firstName: "Old", lastName: "", email: "", phone: number(), source: "PHONE" } });
+    for (let n = 1; n <= 6; n++) expect(await tools.book(bid, from, { ...a, name: "Adam Poe", address: `${n}00 Main St SW` })).toMatchObject({ ok: true, confirmation: expect.stringMatching(/Not emailed/) });
+    const c = await db.client.findFirstOrThrow({ where: { businessId: bid, phone: from } });
+    expect(c.id).not.toBe(other.id); // another client with no email isn't them
+    expect(await db.request.count({ where: { clientId: c.id } })).toBe(6);
+    expect(await db.property.count({ where: { clientId: c.id } })).toBe(6);
+    expect(await tools.book(bid, from, { ...a, address: "11430 Main Street Southwest", email: "adam@example.com", cars: 3, corner_lot: false, icemelt: true })).toMatchObject({ ok: true, estimate: "$55", confirmation: "Emailed to adam@example.com." }); // the call that was refused
+  });
+
   it("books by how many cars fit, with the corner lot and ice melt", async () => {
     const { id: bid } = await business();
     await snow(bid);
@@ -294,5 +310,48 @@ describe("snow size and add-ons", () => {
     expect((await tools.add_on(bid, stranger, { add_on: "extra_walk", visit_id: visit.id })).error).toMatch(/can't be added/);
     expect((await tools.add_on(bid, stranger, { add_on: "ice_melt" })).error).toMatch(/No every-snowfall plan/);
     expect((await tools.add_on(bid, number(), { add_on: "ice_melt" })).error).toMatch(/isn't on file/);
+  });
+
+  it("offers cleaning snow off cars by the car, only while it's in the price book", async () => {
+    const { id: bid } = await business(), from = number();
+    await snow(bid);
+    const once = { plan: "One-time visit", address: "5 Elm St SW", cars: 2, clear_cars: 2 };
+    expect((await callStart(bid, from)).prices).not.toContain("cars $");
+    expect(JSON.stringify(await tools.services(bid, "x", {}))).not.toContain("clean the snow");
+    expect(await book(bid, number(), once)).toMatchObject({ ok: true, estimate: "$35" }); // not offered: nothing charged for it
+    const service = await db.service.create({ data: { businessId: bid, key: "clean_off_cars", name: "Clean off Cars", category: "SNOW", isAddon: true, bookable: false, unitPriceCents: 300, pricingMode: "FIXED" } });
+    expect((await callStart(bid, from)).prices).toContain("cleaning the snow off cars $3 for each car");
+    expect(JSON.stringify(await tools.services(bid, "x", {}))).toContain("for $3 a car? How many?");
+    expect(await book(bid, number(), { ...once, icemelt: true })).toMatchObject({ ok: true, estimate: "$46", booked: ["Snow shovelling (One-time visit, + ice melt, + clean off 2 cars)"] });
+    expect(await db.jobLineItem.findFirstOrThrow({ where: { job: { businessId: bid }, name: "Clean off cars" } })).toMatchObject({ totalCents: 600, perVisit: true });
+    expect(await db.request.findFirstOrThrow({ where: { businessId: bid, clearCars: 2 } })).toBeTruthy();
+    expect((await book(bid, number(), { ...once, clear_cars: 40 })).error).toMatch(/0 to 10/);
+
+    // A plan: booked with it, then changed, then off. It asks how many.
+    expect(await book(bid, from, { plan: "Every snowfall", address: "9 Oak St SW", cars: 2, clear_cars: "1", date: todayLocal() })).toMatchObject({ ok: true, estimate: "$33 / snowfall" });
+    const lines = async () => (await db.jobLineItem.findMany({ where: { job: { businessId: bid, kind: "SNOW_PLAN" }, name: "Clean off cars" } })).map((l) => [Number(l.quantity), l.totalCents]);
+    expect(await lines()).toEqual([[1, 300]]);
+    expect((await tools.add_on(bid, from, { add_on: "clean_off_cars" })).error).toMatch(/how many/);
+    expect(await tools.add_on(bid, from, { add_on: "clean_off_cars", cars: 3 })).toMatchObject({ ok: true, now: "Cleaning off 3 cars is on, +$9 each visit, from the next visit." });
+    expect((await tools.add_on(bid, from, { add_on: "clean_off_cars", cars: 3 })).say).toMatch(/already on/);
+    expect(await lines()).toEqual([[3, 900]]);
+
+    // Done with one car away: only the two that were there are billed.
+    const j = await db.job.findFirstOrThrow({ where: { businessId: bid, kind: "SNOW_PLAN" } });
+    const user = await db.user.create({ data: { businessId: bid, email: `${uid()}@example.com`, role: "OWNER" } });
+    const v = await db.visit.create({ data: { businessId: bid, jobId: j.id, propertyId: j.propertyId, scheduledDate: toDbDate(todayLocal()), source: "MANUAL" } });
+    expect((await runStops(bid, todayLocal(), "all")).find((s) => s.visitId === v.id)).toMatchObject({ cars: 3, extras: ["clean off 3 cars"] });
+    await transitionVisit(user, v.id, "COMPLETED", { carsCleared: 2 });
+    expect((await db.visitCharge.findMany({ where: { visitId: v.id, name: "Clean off cars" } })).map((c) => c.totalCents)).toEqual([600]);
+
+    // One visit only, by the car; and out of the price book, a plan can still drop it but nobody can add it.
+    const visit = await db.visit.findFirstOrThrow({ where: { businessId: bid, job: { kind: "ONE_OFF", lineItems: { none: { name: "Clean off cars" } } } }, include: { job: { include: { client: true } } } });
+    expect(await tools.add_on(bid, visit.job.client.phone!, { add_on: "clean_off_cars", visit_id: visit.id, cars: 2 })).toMatchObject({ ok: true, price: "+$6" });
+    expect(await db.visitExtra.findFirstOrThrow({ where: { visitId: visit.id } })).toMatchObject({ quantity: 2, unitPriceCents: 300 });
+    await db.service.update({ where: { id: service.id }, data: { active: false } });
+    expect((await tools.add_on(bid, from, { add_on: "clean_off_cars", cars: 5 })).error).toMatch(/price book/);
+    expect(await tools.add_on(bid, from, { add_on: "clean_off_cars", cars: 1 })).toMatchObject({ ok: true });
+    expect(await tools.add_on(bid, from, { add_on: "clean_off_cars", on: false })).toMatchObject({ ok: true });
+    expect(await lines()).toEqual([]);
   });
 });
