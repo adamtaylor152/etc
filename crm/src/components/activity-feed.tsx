@@ -22,7 +22,7 @@ export function parseTypes(raw: string | string[] | undefined): FeedType[] {
   return list.length ? list : [...FEED_TYPES];
 }
 
-export function ActivityFeed({ items, base, types, showClient = false, moreHref, hideChips = false, full = false }: { items: FeedItem[]; base: string; types: FeedType[]; showClient?: boolean; moreHref?: string; hideChips?: boolean; /** Show texts and changes whole. */ full?: boolean }) {
+export function ActivityFeed({ items, base, types, showClient = false, moreHref, hideChips = false, full = false, collapse = false }: { items: FeedItem[]; base: string; types: FeedType[]; showClient?: boolean; moreHref?: string; hideChips?: boolean; /** Show texts and changes whole. */ full?: boolean; /** One row, with a count, for the same thing logged several times in a row on a day. */ collapse?: boolean }) {
   const all = types.length === FEED_TYPES.length;
   const sep = base.includes("?") ? "&" : "?";
   const chip = (t: FeedType | "all") => {
@@ -36,10 +36,12 @@ export function ActivityFeed({ items, base, types, showClient = false, moreHref,
     );
   };
   // Group into days up front so each day is one list under its own heading.
-  const days: { label: string; items: FeedItem[] }[] = [];
+  const days: { label: string; items: (FeedItem & { times?: number })[] }[] = [];
+  const same = (a: FeedItem, b: FeedItem) => collapse && (a.type === "work" || a.type === "money") && a.type === b.type && a.title === b.title && a.by === b.by && a.detail === b.detail && a.href === b.href && (a.changes ?? []).join("\n") === (b.changes ?? []).join("\n");
   for (const it of items) {
-    const d = day(it.at);
-    if (days.at(-1)?.label === d) days.at(-1)!.items.push(it); else days.push({ label: d, items: [it] });
+    const d = day(it.at), today = days.at(-1)?.label === d ? days.at(-1)! : null, prev = today?.items.at(-1);
+    if (prev && same(prev, it)) prev.times = (prev.times ?? 1) + 1; // newest first: the row keeps the latest time
+    else if (today) today.items.push({ ...it }); else days.push({ label: d, items: [{ ...it }] });
   }
   return (
     <div>
@@ -61,6 +63,7 @@ export function ActivityFeed({ items, base, types, showClient = false, moreHref,
                     <div className="min-w-0 flex-1">
                       <p className="flex flex-wrap items-baseline gap-x-2">
                         <span className={`font-medium ${it.tone === "red" ? "text-red-700" : ""}`}>{it.title}</span>
+                        {it.times && <span className="text-xs font-medium tabular-nums text-ink-soft">{it.times} times</span>}
                         {it.by && <span className="text-xs text-ink-soft">{it.by}</span>}
                         {showClient && it.client && <span className="text-ink-soft">{it.client.name}</span>}
                       </p>

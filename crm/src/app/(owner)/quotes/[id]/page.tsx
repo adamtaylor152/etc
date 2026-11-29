@@ -48,7 +48,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
   const options = quoteOptions(q.options);
   const chosen = options.find((o) => o.key === q.chosenOption);
   const valued = options.find((o) => o.key === valuedOption(options, q.lineItems, q, q.chosenOption));
-  const groups = [{ option: null, lines: q.lineItems.filter((l) => !l.optionKey) }, ...options.map((o) => ({ option: o, lines: q.lineItems.filter((l) => l.optionKey === o.key) }))];
+  const common = q.lineItems.filter((l) => !l.optionKey);
   // Shown elsewhere on this page: a line's own photo, and drawn signatures (the Signatures card).
   const elsewhere = new Set([...q.lineItems.flatMap((l) => l.photoId ?? []), ...signatures.map((s) => s.attachmentId)]);
   const shown = new Set(photos.map((p) => p.id)); // not deleted
@@ -87,6 +87,22 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
       {valued && !chosen && <p className="text-right text-xs text-ink-soft">Valued at “{valued.name}” until the client chooses an option.</p>}
     </dl>
   );
+  const lineRow = (l: (typeof q.lineItems)[number], boxed: boolean) => {
+    const out = (answered && l.isOptional && !l.isSelected) || (chosen && l.optionKey && l.optionKey !== chosen.key);
+    return (
+      <tr key={l.id} className={out ? "text-ink-soft" : ""}>
+        <td className={`py-2.5 pr-3 ${boxed ? "pl-3" : ""}`}>
+          {l.photoId && shown.has(l.photoId) && <a href={`/api/media/${l.photoId}/lg`} target="_blank" rel="noreferrer" className="float-right ml-2"><img src={`/api/media/${l.photoId}/sm`} alt={`Photo: ${l.name}`} loading="lazy" className="size-12 rounded-lg border border-line object-cover" /></a>}
+          <span className={out ? "line-through" : "font-medium"}>{l.name}</span>
+          {l.isOptional && <span className="ml-1.5 text-xs text-ink-soft">Optional{l.isSelected ? (answered ? ", chosen" : ", in the total") : answered ? ", not chosen" : ", not in the total"}</span>}
+          {l.description && <span className="block text-xs text-ink-soft">{l.description}</span>}
+          {Number(l.quantity) !== 1 && <span className="block text-xs text-ink-soft tabular-nums sm:hidden">{Number(l.quantity)} × {cad(l.unitPriceCents)}</span>}
+        </td>
+        <td className="hidden whitespace-nowrap px-3 py-2.5 text-right align-top text-ink-soft sm:table-cell">{Number(l.quantity) !== 1 && `${Number(l.quantity)} × ${cad(l.unitPriceCents)}`}</td>
+        <td className={`whitespace-nowrap py-2.5 pl-3 text-right align-top ${boxed ? "pr-3" : ""} ${out ? "line-through" : "font-semibold"}`}>{cad(l.totalCents)}</td>
+      </tr>
+    );
+  };
   const approvedBy = q.approvedByName?.replace(/^Approved by /, "").replace("phone/in person", "phone or in person"); // the owner's own approval is stored as a sentence
   return (
     <>
@@ -183,36 +199,27 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
             </Card>
           ) : (
             <Card title="What we quoted">
-              <table className="w-full text-sm">
-                <thead><tr className="border-b border-line text-left text-xs font-medium text-ink-soft"><th className="py-2 pr-3 font-medium">Item</th><th className="hidden px-3 text-right font-medium sm:table-cell">Qty × price</th><th className="pl-3 text-right font-medium">Amount</th></tr></thead>
-                <tbody className="divide-y divide-line-soft">
-                  {groups.flatMap(({ option: o, lines }) => [
-                    o && (
-                      <tr key={o.key} className={`bg-tint/60 ${chosen && chosen !== o ? "text-ink-soft" : ""}`}>
-                        <td colSpan={2} className="px-2 py-2 font-semibold max-sm:hidden"><span className="flex flex-wrap items-center gap-2">{o.name}{o.recommended && <Badge tone="blue">Recommended</Badge>}{chosen === o && <Badge tone="green">Client chose this</Badge>}</span></td>
-                        <td className="px-2 py-2 font-semibold sm:hidden"><span className="flex flex-wrap items-center gap-2">{o.name}{o.recommended && <Badge tone="blue">Recommended</Badge>}{chosen === o && <Badge tone="green">Client chose this</Badge>}</span></td>
-                        <td className="whitespace-nowrap py-2 pl-2 text-right font-semibold">{cad(optionTotals(q.lineItems, q, biz, o.key).totalCents)}</td>
-                      </tr>
-                    ),
-                    ...lines.map((l) => {
-                      const out = (answered && l.isOptional && !l.isSelected) || (chosen && l.optionKey && l.optionKey !== chosen.key);
-                      return (
-                        <tr key={l.id} className={out ? "text-ink-soft" : ""}>
-                          <td className={`py-2.5 pr-3 ${o ? "pl-2" : ""}`}>
-                            {l.photoId && shown.has(l.photoId) && <a href={`/api/media/${l.photoId}/lg`} target="_blank" rel="noreferrer" className="float-right ml-2"><img src={`/api/media/${l.photoId}/sm`} alt={`Photo: ${l.name}`} loading="lazy" className="size-12 rounded-lg border border-line object-cover" /></a>}
-                            <span className={out ? "line-through" : "font-medium"}>{l.name}</span>
-                            {l.isOptional && <span className="ml-1.5 text-xs text-ink-soft">Optional{l.isSelected ? (answered ? ", chosen" : ", in the total") : answered ? ", not chosen" : ", not in the total"}</span>}
-                            {l.description && <span className="block text-xs text-ink-soft">{l.description}</span>}
-                            {Number(l.quantity) !== 1 && <span className="block text-xs text-ink-soft tabular-nums sm:hidden">{Number(l.quantity)} × {cad(l.unitPriceCents)}</span>}
-                          </td>
-                          <td className="hidden whitespace-nowrap px-3 py-2.5 text-right align-top text-ink-soft sm:table-cell">{Number(l.quantity) !== 1 && `${Number(l.quantity)} × ${cad(l.unitPriceCents)}`}</td>
-                          <td className={`whitespace-nowrap py-2.5 pl-3 text-right align-top ${out ? "line-through" : "font-semibold"}`}>{cad(l.totalCents)}</td>
-                        </tr>
-                      );
-                    }),
-                  ])}
-                </tbody>
-              </table>
+              {/* The lines every option shares, then each option in a box of its own with what the client would pay for it. */}
+              {(common.length > 0 || !options.length) && (
+                <table className="w-full text-sm">
+                  <thead><tr className="border-b border-line text-left text-xs font-medium text-ink-soft"><th className="py-2 pr-3 font-medium">{options.length ? "In every option" : "Item"}</th><th className="hidden px-3 text-right font-medium sm:table-cell">Qty × price</th><th className="pl-3 text-right font-medium">Amount</th></tr></thead>
+                  <tbody className="divide-y divide-line-soft">{common.map((l) => lineRow(l, false))}</tbody>
+                </table>
+              )}
+              {options.length > 0 && (
+                <div className="mt-4 space-y-3">
+                  {options.map((o) => (
+                    <section key={o.key} aria-label={o.name} className={`overflow-hidden rounded-lg border ${chosen === o ? "border-emerald-300" : "border-line"} ${chosen && chosen !== o ? "text-ink-soft" : ""}`}>
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-tint px-3 py-2.5 text-sm">
+                        <h3 className="flex flex-wrap items-center gap-2 font-semibold">{o.name}{o.recommended && <Badge tone="blue">Recommended</Badge>}{chosen === o && <Badge tone="green">Client chose this</Badge>}</h3>
+                        <p className="ml-auto text-right"><span className="text-xs text-ink-soft">Total with this option </span><span className="font-display text-base font-semibold tabular-nums">{cad(optionTotals(q.lineItems, q, biz, o.key).totalCents)}</span></p>
+                      </div>
+                      <table className="w-full text-sm"><tbody className="divide-y divide-line-soft">{q.lineItems.filter((l) => l.optionKey === o.key).map((l) => lineRow(l, true))}</tbody></table>
+                      {!q.lineItems.some((l) => l.optionKey === o.key) && <p className="px-3 py-2.5 text-sm text-ink-soft">No lines of its own.</p>}
+                    </section>
+                  ))}
+                </div>
+              )}
               <div className="mt-4">{totals}</div>
               {q.message && <div className="mt-5 border-t border-line-soft pt-4"><h3 className="mb-1 text-xs font-medium text-ink-soft">Message to the client</h3><p className="max-w-[70ch] whitespace-pre-line text-sm">{q.message}</p></div>}
             </Card>

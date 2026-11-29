@@ -117,7 +117,7 @@ export default async function Reports({ searchParams }: PageProps<"/reports">) {
         <Card title="Money in by community"><Bars rows={top(byCommunity)} empty="No payments in this period." /><More note={cut(byCommunity.size, "communities")} href={`/reports/payments?${ranged}`} /></Card>
         <Card title={`Storms · ${season?.name ?? "no season"}`}>
           {storms.length ? (
-            <div className="overflow-x-auto">
+            <div className="scroll-cue overflow-x-auto">
               <table className="w-full text-sm">
                 <thead><tr className="border-b border-line text-left text-xs font-medium text-ink-soft"><th scope="col" className="pb-2 font-medium">Storm</th><th scope="col" className="pb-2 pl-3 text-right font-medium">Snow (cm)</th><th scope="col" className="pb-2 pl-3 text-right font-medium">Visits done</th><th scope="col" className="pb-2 pl-3 text-right font-medium">Invoiced</th></tr></thead>
                 <tbody className="divide-y divide-line-soft">

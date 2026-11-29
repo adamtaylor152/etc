@@ -28,7 +28,7 @@ export async function RecordPanel({ businessId, target, clientId, path }: { busi
       <NotesCard notes={notes} target={target} path={path} />
       <ConversationCard scope={{ businessId, ...target }} clientId={clientId} path={path} />
       <Card title="History">
-        <ActivityFeed items={feed} base={path} types={["work", "money"]} hideChips full />
+        <ActivityFeed items={feed} base={path} types={["work", "money"]} hideChips full collapse />
       </Card>
     </div>
   );

@@ -58,6 +58,11 @@ export default async function PriceBook({ searchParams }: PageProps<"/settings/p
   // Rows stay in the order pickers and the booking page use (the arrows behind Reorder change it), so the category is a column,
   // not a group; archived services sit together at the end under their own heading.
   const category = (sv: Service) => CATEGORIES[sv.category as keyof typeof CATEGORIES] ?? sv.category;
+  // "Show" narrows the one list to a category (or the archived ones) with CSS alone: nothing reloads, and a row being
+  // edited keeps what was typed. Reorder is about the whole list, so while it is ticked every service shows.
+  const group = (sv: Service) => (sv.active ? sv.category : "ARCHIVED");
+  const shows = [...Object.entries(CATEGORIES), ["ARCHIVED", "Archived"]].map(([k, label]) => ({ k, label, n: services.filter((sv) => group(sv) === k).length })).filter((g) => g.n > 0);
+  const showCss = shows.map(({ k }) => `.price-book:not(:has([name=reorder]:checked)):has([name=show][value="${k}"]:checked) li[data-show]:not([data-show="${k}"]){display:none}`).join("");
   return (
     <div className="max-w-5xl">
       <DetailHeader back={{ href: "/settings", label: "Settings" }} title="Price book" sub="Products and services for quotes, jobs and invoices. Bookable ones are the list on the online booking page. Prices include tax; existing jobs keep the price they were booked at."
@@ -65,9 +70,19 @@ export default async function PriceBook({ searchParams }: PageProps<"/settings/p
       <Saved when={!!sp.saved} />
       <div className="space-y-5">
         {services.length === 0 ? <Empty action={<a href="#new" className={btn("secondary")}>Add your first service</a>}>No services yet. Add what you sell and it shows up in quote, job and invoice line pickers.</Empty> : (
-          <section className="group/book overflow-hidden rounded-xl border border-line bg-white shadow-card" aria-label="Services">
-            {/* The arrows show while this is ticked (CSS :has). Moving a row reloads the list around it, so it stays ticked. */}
-            <div className="flex justify-end border-b border-line px-3 py-2"><label className={chip}><input type="checkbox" name="reorder" autoComplete="off" className="size-4" />Reorder</label></div>
+          <section className="price-book group/book overflow-hidden rounded-xl border border-line bg-white shadow-card" aria-label="Services">
+            <style>{showCss}</style>
+            {/* The arrows show while Reorder is ticked (CSS :has). Moving a row reloads the list around it, so it stays ticked. */}
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line px-3 py-2">
+              {shows.length > 1 && (
+                <div role="radiogroup" aria-label="Show" className="flex flex-wrap gap-1.5 group-has-[[name=reorder]:checked]/book:hidden">
+                  <label className={chip}><input type="radio" name="show" value="" defaultChecked autoComplete="off" className="sr-only" />All<span className="font-medium tabular-nums opacity-70">{services.length}</span></label>
+                  {shows.map((g) => <label key={g.k} className={chip}><input type="radio" name="show" value={g.k} autoComplete="off" className="sr-only" />{g.label}<span className="font-medium tabular-nums opacity-70">{g.n}</span></label>)}
+                </div>
+              )}
+              <p className="hidden text-sm text-ink-soft group-has-[[name=reorder]:checked]/book:block">Every service, in the order pickers and the booking page list them.</p>
+              <label className={`${chip} ml-auto`}><input type="checkbox" name="reorder" autoComplete="off" className="size-4" />Reorder</label>
+            </div>
             <div className={`hidden border-b border-line py-2 pl-4 group-has-[[name=reorder]:checked]/book:pl-[5.75rem] pr-[6.25rem] text-xs font-medium text-ink-soft ${COLS} sm:hidden! 2xl:grid!`}>
               <span>Service</span><span>Category</span><span className="text-right">Usual time</span><span className="text-right">Our cost</span><span className="text-right">Price</span><span>Unit</span><span />
             </div>
@@ -76,7 +91,7 @@ export default async function PriceBook({ searchParams }: PageProps<"/settings/p
                 const firstArchived = !sv.active && (i === 0 || services[i - 1].active);
                 const price = sv.unitPriceCents != null ? cad(sv.unitPriceCents) : null;
                 return (
-                  <li key={sv.id} className="border-b border-line-soft last:border-b-0">
+                  <li key={sv.id} data-show={group(sv)} className="border-b border-line-soft last:border-b-0">
                     {firstArchived && <h2 className="border-b border-line-soft bg-tint px-4 py-2 text-xs font-medium text-ink-soft">Archived: kept on past quotes, jobs and invoices, hidden from pickers and booking</h2>}
                     <div className="group/row relative">
                       {sv.active && (

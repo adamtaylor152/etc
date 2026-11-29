@@ -22,6 +22,7 @@ export default async function ScheduleSettings({ searchParams }: PageProps<"/set
   const area = await db.serviceCommunity.findMany({ where: { businessId: await businessId(), active: true }, include: { community: true }, orderBy: { sortOrder: "asc" } });
   return (
     <SettingsBody title="Schedule & reminders" sub="Whether and when visit reminders go out, and the arrival windows clients can pick." sp={sp}>
+      {/* Two forms, two saves: each button says which card it saves ("Save reminders" here, "Save timing and windows" below). */}
       <AutomationForm title="Reminders" keys={["visitReminders", "reminderMorningOf"]} settings={settings} back="/settings/schedule" />
       <Card title="Timing and arrival windows">
               <KeepForm action={saveSchedule} className="space-y-5">
@@ -52,7 +53,7 @@ export default async function ScheduleSettings({ searchParams }: PageProps<"/set
                   </div>
                   <p className="text-xs text-ink-soft">Clear a name to remove that window. Times already booked keep their own start and end.</p>
                 </div>
-                <FormActions><Button>Save reminders &amp; windows</Button></FormActions>
+                <FormActions><Button>Save timing and windows</Button></FormActions>
               </KeepForm>
       </Card>
       <Card>

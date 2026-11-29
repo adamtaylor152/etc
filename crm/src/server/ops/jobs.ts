@@ -13,6 +13,7 @@ import { db, type Tx } from "../db";
 import { logActivity, nextNumber } from "../records";
 import { seasonFor } from "../booking/create";
 import { carsPrice, currentCharge, setWalkLine, snowPrices, setCarsLine } from "./drive-size";
+import { pricedNow } from "./visit-charges";
 import { jobEditLocks } from "../status/job";
 import { OPEN_VISIT, TransitionError } from "../status/visit";
 import { draftMissedInstalments } from "./invoices";
@@ -152,7 +153,11 @@ export async function updatePlan(by: Actor | { businessId: string; clientId: str
     ...(cols.depthTiers !== undefined && JSON.stringify(job.depthTiers ?? []) !== JSON.stringify(depthTiers ?? []) ? [{ field: "Deep-snow prices", from: "", to: "changed" }] : []),
   ];
   const walkChanged = extraWalk != null && extraWalk !== currentCharge(job.lineItems).walk > 0;
+  const priceChanged = (rest.pricePerPushCents != null && rest.pricePerPushCents !== job.pricePerPushCents) || walkChanged;
   await db.$transaction(async (tx) => {
+    // What it charged until now, kept as a client's yes to a new price keeps it: a Done tapped before this and sent after
+    // (a phone with no signal) is priced as it was when tapped (terms 3.6; priceForDone reads it).
+    const was = priceChanged ? await pricedNow(tx, job) : undefined;
     await tx.job.update({ where: { id: job.id }, data: { ...rest, ...cols } });
     // Visits already on a storm's route carry the plan's answer: the ones still to do follow the change.
     if (rest.iceMelt != null && rest.iceMelt !== job.iceMelt) await tx.visit.updateMany({ where: { jobId: job.id, state: { in: OPEN_VISIT }, isReturn: false, isRedo: false }, data: { iceMeltApplied: rest.iceMelt || null } });
@@ -170,7 +175,7 @@ export async function updatePlan(by: Actor | { businessId: string; clientId: str
       await setCarsLine(tx, job.id, clearCars, carsNow > 0 ? job.lineItems.find((l) => isCars(l.name))!.unitPriceCents : now);
     }
     await logActivity(tx, {
-      businessId: by.businessId, type: "plan.updated", entityType: "Job", entityId: job.id, clientId: job.clientId, jobId: job.id, data: { ...rest, ...(extraWalk != null ? { extraWalk } : {}), ...(clearCars != null ? { clearCars } : {}), ...(billing ?? {}), ...(depthTiers && !client ? { depthTiers } : {}), changes },
+      businessId: by.businessId, type: "plan.updated", entityType: "Job", entityId: job.id, clientId: job.clientId, jobId: job.id, data: { ...rest, ...(extraWalk != null ? { extraWalk } : {}), ...(clearCars != null ? { clearCars } : {}), ...(billing ?? {}), ...(depthTiers && !client ? { depthTiers } : {}), changes, ...(was ? { was } : {}) } as unknown as Prisma.InputJsonValue,
       ...(client ? { actorType: "CLIENT" as const, actorClientId: client } : { actorType: "USER" as const, actorUserId: (by as Actor).id }),
     });
   });

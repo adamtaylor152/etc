@@ -46,6 +46,12 @@ export function QuoteLinesEditor({ lines, services = [], options = [], quoteId }
     setStatus("Photo added. Save the quote to keep it.");
   }
   const label = (k: string) => names[k]?.trim() || `Option ${k.toUpperCase()}`;
+  // What a group's lines come to (optional extras count while pre-ticked), before any discount.
+  const counted = (g: string) => rows.filter((r) => r.option === g && r.name.trim() && (!r.optional || r.selected)).reduce((n, r) => n + lineCents(r.qty, r.price), 0);
+  const money = (c: number) => (c / 100).toLocaleString("en-CA", { style: "currency", currency: "CAD" });
+  // The groups on screen: with options, "every option" then each one named or in use; else one list with no headings.
+  const groups: (string | null)[] = withOptions ? ["", ...OPTION_KEYS.filter((k) => names[k]?.trim() || rows.some((r) => r.option === k))] : [null];
+  const add = (option = "") => { const key = nextKey.current++; setRows((all) => [...all, { key, ...blank, option }]); };
   const tick = "flex min-h-7 items-center gap-1.5 text-[13px]";
   return (
     <div className="@container">
@@ -68,8 +74,17 @@ export function QuoteLinesEditor({ lines, services = [], options = [], quoteId }
         </fieldset>
       )}
       <LineColumns />
+      {/* With options, each is its own group with its own total. One flat list of keyed rows all the same, so a line moved
+          to another option keeps its place in the form (line_N) and whatever is being typed in it. */}
       <div className="divide-y divide-line-soft">
-        {rows.map((r, i) => (
+        {groups.flatMap((g) => [
+          g != null && (
+            <div key={`group-${g}`} role="group" aria-label={g ? label(g) : "Every option"} className="flex flex-wrap items-baseline justify-between gap-x-3 rounded-lg border-0! bg-tint px-3 py-2 text-sm not-first:mt-4">
+              <span className="font-semibold">{g ? label(g) : "In every option"}{recommended === g && g && <span className="ml-2 text-xs font-medium text-blue-deep">Recommended</span>}</span>
+              <span className="tabular-nums text-ink-soft">{g ? <>Option total <b className="font-semibold text-navy">{money(counted("") + counted(g))}</b></> : money(counted(""))}</span>
+            </div>
+          ),
+          ...rows.map((r, i) => (g != null && r.option !== g ? null : (
           <div key={r.key} className={`${lineGrid} py-3`}>
             <div className="col-span-4 space-y-1.5 @xl:col-span-1">
               <div className="flex gap-1.5">
@@ -105,9 +120,12 @@ export function QuoteLinesEditor({ lines, services = [], options = [], quoteId }
               ))}
             </div>
           </div>
-        ))}
+          ))),
+          g != null && rows.length < MAX && <div key={`add-${g}`} className="border-0! pb-1"><AddLine onClick={() => add(g)} /></div>,
+        ])}
       </div>
-      <div className="border-t border-line pt-3">{rows.length < MAX ? <AddLine onClick={() => { const key = nextKey.current++; setRows((all) => [...all, { key, ...blank }]); }} /> : <p className="text-sm text-ink-soft">That’s the most lines one quote can have.</p>}</div>
+      {groups[0] == null && <div className="border-t border-line pt-3">{rows.length < MAX && <AddLine onClick={() => add()} />}</div>}
+      {rows.length >= MAX && <p className="border-t border-line pt-3 text-sm text-ink-soft">That’s the most lines one quote can have.</p>}
       {status && <p className="mt-2 text-sm font-medium text-ink-soft" role="status" aria-live="polite">{status}</p>}
       <p className="mt-2 max-w-[70ch] text-xs text-ink-soft">A line with no name is left out. Optional extras are ones the client can add when approving (pre-ticked = recommended).{quoteId && " A line’s photo shows beside it on the client’s quote."}</p>
     </div>
