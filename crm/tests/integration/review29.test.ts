@@ -63,7 +63,7 @@ const send = async (body: object) => (await import("@/app/api/run/route")).POST(
 const kinds = (vs: { job: { kind: string } }[]) => vs.map((v) => v.job.kind);
 
 describe("M1: the same booking sent again with a corrected phone number or way to pay", () => {
-  it("corrects the first booking: one request, one job, one stop, and the client's phone is the new one", async () => {
+  it("corrects the first booking: one request, one job, one stop (review 30: the client record is only changed for someone signed in)", async () => {
     const s = await setup(), raw = (phone: string) => ({ ...s.meta, sendEmails: true, raw: { phone } });
     const first = await createBooking({ ...booking(s.email, "One-time visit"), phone: "403-555-0100" }, raw("403-555-0100"));
     const phoned = await createBooking({ ...booking(s.email, "One-time visit"), phone: "403-555-0199" }, raw("403-555-0199"));
@@ -72,7 +72,7 @@ describe("M1: the same booking sent again with a corrected phone number or way t
     expect(await db.job.count({ where: { businessId: s.bid } })).toBe(1);
     expect(await db.visit.count({ where: { businessId: s.bid } })).toBe(1);
     const r = await db.request.findUniqueOrThrow({ where: { id: first.requestId }, include: { client: true } });
-    expect([(r.rawPayload as { phone: string }).phone, r.preferredPayment, r.client.phone, r.client.preferredPayment]).toEqual(["403-555-0199", "ETRANSFER", "403-555-0199", "ETRANSFER"]);
+    expect([(r.rawPayload as { phone: string }).phone, r.preferredPayment, r.client.phone, r.client.preferredPayment]).toEqual(["403-555-0199", "ETRANSFER", "403-555-0100", "CASH"]);
     expect((await s.notices()).map((x) => x.body)).toEqual([expect.stringContaining("Phone: 403-555-0199 (was 403-555-0100)"), expect.stringContaining("Payment: ETRANSFER (was CASH)")]);
     // The next storm puts one stop on the one driveway: $35, not $70.
     await startNewStorm(s.owner, { forecastCm: 10 }, 10);

@@ -62,7 +62,7 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     if (to === "SCHEDULED" && v.charges.some((c) => c.invoiceLineItemId)) throw new TransitionError("Already invoiced: void the invoice line first");
     // A storm stop taken off the route goes back only where it wouldn't be a second one (storms.ts, ONE CLEARING).
     if (to === "SCHEDULED" && (v.state === "CANCELLED" || v.state === "SKIPPED") && await inTheWay(tx, await tx.visit.findUniqueOrThrow({ where: { id: visitId }, select: STOP }))) {
-      throw new TransitionError("Another stop already covers this address for this storm (or this job has one to do on another storm). Cancel that one first, or add a return visit");
+      throw new TransitionError("Another stop already covers this address for this storm (or this job already has a storm stop to do). Cancel that one first, or add a return visit");
     }
     // Any un-invoiced charges are rebuilt from scratch, so completing twice never double-bills (and a cancelled visit bills nothing).
     if (v.state === "CANCELLED" && v.job.closedAt && !v.redoReopenedJob) throw new TransitionError("This job is closed: reopen the job first");

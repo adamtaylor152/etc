@@ -31,7 +31,7 @@ const line = (name: string, unitPriceCents: number, quantity = 1): ChargeLine =>
 
 /** A one-off add-on the client put on this visit (VisitExtra). */
 export type ExtraForCharges = { serviceKey: string; name: string; unitPriceCents: number; quantity?: number };
-const ICE_MELT = "ice_melt";
+export const ICE_MELT = "ice_melt";
 
 // Cleaning the snow off cars: priced per car, so the line's quantity is how many. The price comes from the price book's add-on
 // with this key; with none, or turned off, it isn't offered.

@@ -2,7 +2,7 @@
 // commit, keeping the Python site's rule: a mail outage never loses a booking.
 import type { ClientSource, PaymentMethod, Prisma } from "@/generated/prisma/client";
 import { communityFor } from "../communities";
-import { prettyDate, todayLocal, toDbDate } from "../dates";
+import { dateOnly, prettyDate, todayLocal, toDbDate } from "../dates";
 import { db, type Tx } from "../db";
 import { env } from "../env";
 import { enqueue, kickOutbox } from "../email/outbox";
@@ -90,6 +90,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
     // Knowing an email is not being that client: a public booking that lands on an existing client still makes its
     // request (and shovelling job), but changes nothing we already hold about them or their property.
     const byEmailOnly = !clientCreated && !meta.clientId && meta.source !== "IMPORT";
+    const signedIn = !!meta.clientId && meta.source === "CLIENT_HUB"; // their own page, opened with their link
     if (!client) {
       client = await tx.client.create({
         data: {
@@ -152,19 +153,21 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
       ];
       if (changes.length) {
         await tx.request.update({ where: { id: twin.id }, data: { preferredPayment: pay, ...(was && typeof was === "object" && typeof sentPhone === "string" ? { rawPayload: { ...was, phone: sentPhone } as Prisma.InputJsonValue } : {}) } });
-        // The client's own record too, when it is theirs to change: they are signed in or known by their number, or that
-        // first booking made the record minutes ago. (Knowing an email is not being that client, as above.)
-        const own = !byEmailOnly || client.createdAt.getTime() > Date.now() - RESEND_MS;
+        // The client's own record too, only when they are signed in. Anyone can send a client's email, address and
+        // service to the public form again: that corrects this request (and the owner hears), never the client.
+        const own = signedIn;
         if (own) await tx.client.update({ where: { id: client.id }, data: { preferredPayment: pay, ...(changes[0].field === "Phone" && b.phone ? { phone: b.phone } : {}) } });
         await logActivity(tx, { businessId, type: "booking.corrected", entityType: "Request", entityId: twin.id, actorType: "CLIENT", actorClientId: client.id, clientId: client.id, jobId: made?.jobId ?? undefined, data: { changes } });
         // The owners' email about it went with what was sent first.
         if (meta.sendEmails !== false) for (const to of env.ownerEmails) await enqueue(tx, {
           businessId, template: "owner.notice", to, priority: 2, dedupeKey: `request:${twin.id}:corrected:${changes.map((c) => c.to).join(":")}:${to}`,
-          props: { title: `Booking #${twin.number}: ${b.name} sent a correction`, body: `${changes.map((c) => `${c.field}: ${c.to} (was ${c.from || "none"})`).join(". ")}. The booking itself is unchanged.${own ? "" : " Their client record was left as it was: the form only knew their email."}`, path: `/requests/${twin.id}` },
+          props: { title: `Booking #${twin.number}: ${b.name} sent a correction`, body: `${changes.map((c) => `${c.field}: ${c.to} (was ${c.from || "none"})`).join(". ")}. The booking itself is unchanged.${own ? "" : " Their client record was left as it was: they weren’t signed in."}`, path: `/requests/${twin.id}` },
         });
       }
-      const again = quoted.length && meta.sendEmails !== false ? await mintToken(tx, businessId, "PHOTO_UPLOAD", { requestId: twin.id }) : null;
-      return { requestId: twin.id, number: twin.number, clientId: client.id, clientCreated, jobId: made?.jobId ?? null, replaced: 0, uploadUrl: again ? `${env.appUrl}/u/${again}` : null };
+      // The answer is the confirmation again. A photo-upload link only for someone signed in: the first answer gave it to
+      // the browser that booked, and this one may be another.
+      const again = signedIn && quoted.length && meta.sendEmails !== false ? await mintToken(tx, businessId, "PHOTO_UPLOAD", { requestId: twin.id }) : null;
+      return { requestId: twin.id, number: twin.number, clientId: client.id, clientCreated, jobId: made?.jobId ?? null, replaced: 0, uploadUrl: again ? `${env.appUrl}/u/${again}` : null, twin: true };
     }
     const number = meta.number ?? (await nextNumber(tx, businessId, "REQUEST"));
     const request = await tx.request.create({
@@ -211,7 +214,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
         if (!open) booked = job.id;
         // The plan covers the next snowfall there: a one-time shovel still waiting for it would be a second visit and a second charge.
         // One booked for a day of its own stays. Closed the way the office closes a job, so reopening brings the visit back.
-        replaced = await supersede(tx, businessId, { clientId: client.id, propertyId: property.id }, () => job.id, client.id);
+        replaced = await supersede(tx, businessId, { clientId: client.id, propertyId: property.id }, () => ({ jobId: job.id }), client.id);
         // They already have this plan: booking again doesn't change it, so the owner hears what was asked for on top.
         const asked = open ? [b.icemelt && !open.iceMelt && "ice melt", b.clearCars > carsOn(open.lineItems) && carsAddOn(b.clearCars)].filter(Boolean) : [];
         if (asked.length && meta.sendEmails !== false) for (const to of env.ownerEmails) await enqueue(tx, {
@@ -276,8 +279,15 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
     }
     // A link for the "send us photos" step on book.html's done screen.
     const uploadToken = quoted.length && meta.sendEmails !== false ? await mintToken(tx, businessId, "PHOTO_UPLOAD", { requestId: request.id }) : null;
-    return { requestId: request.id, number, clientId: client.id, clientCreated, jobId, replaced, uploadUrl: uploadToken ? `${env.appUrl}/u/${uploadToken}` : null };
+    return { requestId: request.id, number, clientId: client.id, clientCreated, jobId, replaced, uploadUrl: uploadToken ? `${env.appUrl}/u/${uploadToken}` : null, twin: false };
   });
+  // The same booking sent again: the first one stands, and may still be having its route looked at. Its emails are that
+  // one's to let go (they may yet be changed to say tomorrow), and this answer says the day its visit has now.
+  if (result.twin) {
+    const v = result.jobId ? await db.visit.findFirst({ where: { jobId: result.jobId, state: "SCHEDULED", isRedo: false, isReturn: false, scheduledDate: { gt: toDbDate(today) } }, orderBy: { createdAt: "desc" }, select: { id: true, scheduledDate: true } }) : null;
+    const behind = v && await db.activityEvent.count({ where: { entityType: "Visit", entityId: v.id, type: "visit.behind_crew" } });
+    return { ...result, tomorrow: behind ? dateOnly(v.scheduledDate) : null, waits: false };
+  }
 
   // The public form, the client hub and the phone assistant all book through here. The emails written before the route was
   // looked at are still waiting (sendAfter, above): `say` puts the new day in them, and only then are they let go.
