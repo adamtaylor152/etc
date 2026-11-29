@@ -4,7 +4,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { addDays, todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { followUpMissed } from "@/server/ops/calls";
-import { callStart, recordCall, tools } from "@/server/ops/voice";
+import { callStart, recordCall, sayNumber, tools } from "@/server/ops/voice";
 import { parseSettings } from "@/server/settings";
 import type { Prisma } from "@/generated/prisma/client";
 
@@ -30,18 +30,19 @@ describe("phone assistant tools", () => {
     expect(client.source).toBe("PHONE");
 
     const start = await callStart(bid, caller);
-    expect(start).toMatchObject({ first_name: "Voice", caller_status: "existing client", addresses: `${tag} Everwillow Park SW` });
+    expect(start).toMatchObject({ first_name: "Voice", caller_status: "existing client", addresses: `${sayNumber(tag)} Everwillow Park Southwest` }); // read aloud
     expect(start.greeting).toMatch(/^Hi Voice\./);
-    expect(await tools.my_account(bid, caller, {})).toMatchObject({ name: `Voice ${tag}`, balance: "$0", addresses: [`${tag} Everwillow Park SW`] });
+    expect(await tools.my_account(bid, caller, {})).toMatchObject({ name: `Voice ${tag}`, balance: "$0", addresses: [`${tag} Everwillow Park Southwest`] });
+    expect(await tools.my_account(bid, caller, {}, "v3:call")).toMatchObject({ addresses: [`${sayNumber(tag)} Everwillow Park Southwest`] });
 
     // Booking again for "Everwillow Pk" lands on the saved property (no duplicate), no name or email needed.
     const day = addDays(todayLocal(), 2);
-    expect(await tools.book(bid, caller, { ...base, address: `${tag} everwillow pk`, date: day })).toMatchObject({ ok: true, where: `${tag} Everwillow Park SW`, when: day });
+    expect(await tools.book(bid, caller, { ...base, address: `${sayNumber(tag)} everwillow park southwest`, date: day })).toMatchObject({ ok: true, where: `${tag} Everwillow Park Southwest`, when: day });
     expect(await db.visit.count({ where: { job: { clientId: client.id }, scheduledDate: toDbDate(day) } })).toBe(1); // the day they asked for
     expect(await db.property.count({ where: { clientId: client.id } })).toBe(1);
     expect((await tools.my_account(bid, caller, {})).visits).toHaveLength(2);
     await db.property.create({ data: { businessId: bid, clientId: client.id, formatted: `${tag} Everwillow Green SW, Calgary`, normalized: `${tag} everwillow green sw calgary` } });
-    expect((await tools.book(bid, caller, { ...base, address: `${tag} Everwillow` })).error).toMatch(/Everwillow Park SW or .*Everwillow Green SW/);
+    expect((await tools.book(bid, caller, { ...base, address: `${tag} Everwillow` })).error).toMatch(/Everwillow Park Southwest or .*Everwillow Green Southwest/);
 
     // Same client calling from another phone: found by address, then everything takes the account.
     expect(await tools.my_account(bid, other, {})).toHaveProperty("error");

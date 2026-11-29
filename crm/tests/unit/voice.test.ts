@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterDial, bigStormAfter, callStatus, greeting, snowOutlook, sameAddress } from "@/server/ops/voice";
+import { afterDial, bigStormAfter, callStatus, greeting, sayAddress, sayNumber, sameAddress, snowOutlook, writtenNumber } from "@/server/ops/voice";
 import { noAnswerDoc } from "@/server/ops/softphone";
 
 describe("phone assistant call flow", () => {
@@ -26,6 +26,25 @@ describe("phone assistant call flow", () => {
     expect(sameAddress("123 Country Hills", "123 Country Hills Blvd NW")).toBe(true);
     expect(sameAddress("123 Main St NE", "123 Main St NW")).toBe(false); // both say a quadrant: it must agree
     expect(sameAddress("123 Main St", "123 Main St NW")).toBe(true);
+  });
+  it("says addresses the way people in Calgary do", () => {
+    const said: Record<string, string> = { 7: "seven", 12: "twelve", 21: "twenty-one", 100: "one hundred", 105: "one oh five", 128: "one twenty-eight", 255: "two fifty-five", 640: "six forty", 1000: "one thousand", 1200: "twelve hundred", 1204: "twelve oh four", 2815: "twenty-eight fifteen", 4040: "forty forty", 10128: "one oh one twenty-eight", 12345: "one twenty-three forty-five", 12300: "one twenty-three hundred" };
+    for (const [n, w] of Object.entries(said)) { expect(sayNumber(n)).toBe(w); expect(writtenNumber(`${w} Everwillow Park Southwest`)).toBe(`${n} Everwillow Park Southwest`); } // said, and saved as it's written
+    for (let n = 1; n < 100_000; n += n < 3000 ? 1 : 37) expect(writtenNumber(`${sayNumber(String(n))} Elm Street`)).toBe(`${n} Elm Street`);
+
+    expect(sayAddress("128 Everwillow Pk SW, Calgary, AB", true)).toBe("one twenty-eight Everwillow Park Southwest");
+    expect(sayAddress("128 Everwillow Pk SW, Calgary, AB", false)).toBe("128 Everwillow Park Southwest"); // in a text
+    expect(sayAddress("640 17 Ave NW, Calgary", true)).toBe("six forty 17th Avenue Northwest");
+    expect(sayAddress("21 1 St NE", true)).toBe("twenty-one 1st Street Northeast");
+    expect(sayAddress("1204B Elbow Dr. S.E.", true)).toBe("twelve oh four B Elbow Drive Southeast");
+    expect(sayAddress("204-128 Main St SW", true)).toBe("two oh four, one twenty-eight Main Street Southwest");
+    expect(sayAddress("5 St Andrews Pl SW", true)).toBe("five St Andrews Place Southwest");
+    expect(sayAddress("9 Evergreen Southwest", true)).toBe("nine Evergreen Southwest");
+    for (const w of ["128 Everwillow Pk SW", "640 17 Ave NW", "21 1 St NE", "105 Elbow Dr SE", "10128 Elm St NE"]) {
+      expect(sameAddress(sayAddress(w, true), w)).toBe(true); // what it says comes back to the same place
+      expect(sayAddress(w, true)).not.toMatch(/\b(SW|NW|SE|NE)\b/);
+    }
+    for (const [x, y] of [["1 2 8 Everwillow Park", "128 Everwillow Park"], ["one twenty eight Everwillow Park", "128 Everwillow Park"], ["twenty eight Elm St", "28 Elm St"], ["12 Main St", "12 Main St"], ["Oh Canada Way", "Oh Canada Way"], ["Elm Street", "Elm Street"], ["", ""], ["Seven", "Seven"]]) expect(writtenNumber(x)).toBe(y);
   });
   it("greets known callers by name with the snow heads-up, and asks new ones if they're a client", () => {
     const known = greeting({ firstName: "AJ", snow: { first: "2026-11-29", big: null }, today: "2026-11-28", city: "Calgary" });

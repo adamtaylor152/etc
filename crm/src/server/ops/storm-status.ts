@@ -26,7 +26,7 @@ export function stormWords(o: { total: number; done: number; mine: Mine[] }) {
 }
 
 /** The storm being worked, in words, for this client (or just the progress for anyone else). Null when there isn't one. */
-export async function stormStatus(businessId: string, clientId: string | null, now = new Date()): Promise<string | null> {
+export async function stormStatus(businessId: string, clientId: string | null, now = new Date(), place = (formatted: string) => formatted.split(",")[0]): Promise<string | null> {
   const ev = await db.snowEvent.findFirst({ where: { businessId, status: "ACTIVE" }, orderBy: { activatedAt: "desc" } });
   if (!ev) return null;
   const { visits } = await routeVisits(businessId, { state: { not: "CANCELLED" }, snowEventId: ev.id });
@@ -52,7 +52,7 @@ export async function stormStatus(businessId: string, clientId: string | null, n
         window = { from: new Date(from), to: new Date(from + Math.max(HOUR, Math.ceil((STOP_BUFFER * serviceMin * 60_000) / q) * q)) };
       }
     }
-    mine.push({ where: v.property.formatted.split(",")[0], state: v.state, ahead: todo.filter((x) => x.id !== v.id).length, window });
+    mine.push({ where: place(v.property.formatted), state: v.state, ahead: todo.filter((x) => x.id !== v.id).length, window });
   }
   return stormWords({ total: round.length, done: round.filter((v) => !OPEN.has(v.state)).length, mine });
 }
