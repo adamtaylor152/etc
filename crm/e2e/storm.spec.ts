@@ -6,6 +6,7 @@ test.use({ storageState: STATE.owner, viewport: { width: 390, height: 844 } });
 
 test("with a storm going, /snow leads with it and a second one has to be ticked", async ({ page }) => {
   await sql(`update "SnowEvent" set status = 'CANCELLED' where status = 'ACTIVE'`); // the unit tests may have left one going on this throwaway database
+  const before = (await sql<{ id: string }>(`select id from "SnowEvent"`)).map((x) => x.id);
   await page.goto("/snow");
   await page.getByLabel("How much snow (cm)?").fill("10");
   await page.getByRole("button", { name: "Start storm" }).click();
@@ -28,7 +29,9 @@ test("with a storm going, /snow leads with it and a second one has to be ticked"
     await expect(page.getByRole("alert").filter({ hasText: "is still going" })).toBeVisible();
     expect(await sql(`select id from "SnowEvent" where status = 'ACTIVE'`)).toHaveLength(1);
   } finally {
-    await sql(`update "SnowEvent" set status = 'CANCELLED' where id = $1`, [id]); // other tests share the database
-    await sql(`update "Visit" set state = 'CANCELLED' where "snowEventId" = $1 and state = 'SCHEDULED'`, [id]);
+    // Every storm this test made, a second one that should not have started too: other tests share the database.
+    const mine = (await sql<{ id: string }>(`select id from "SnowEvent"`)).map((x) => x.id).filter((x) => !before.includes(x));
+    await sql(`update "SnowEvent" set status = 'CANCELLED' where id = any($1)`, [mine]);
+    await sql(`update "Visit" set state = 'CANCELLED' where "snowEventId" = any($1) and state = 'SCHEDULED'`, [mine]);
   }
 });

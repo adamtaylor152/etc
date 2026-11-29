@@ -50,7 +50,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
   const [returnFor, setReturnFor] = useState<string | null>(null); // the done stop a return visit is being added after
   const [showList, setShowList] = useState(false);
   const [msg, setMsg] = useState("");
-  const [skipNote, setSkipNote] = useState("");
+  const [note, setNote] = useState({ stop: "", text: "" }); // a note belongs to the stop it was typed for
   const [last, setLast] = useState<{ to: "COMPLETED" | "SKIPPED"; address: string } | null>(null); // the stop just finished, shown as feedback
   const cam = useRef<HTMLInputElement>(null);
   const camKind = useRef<"BEFORE" | "AFTER">("AFTER");
@@ -129,7 +129,6 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
       if (up && up.state === "SCHEDULED") { localStorage.setItem(QKEY, JSON.stringify([...queue(), { id: crypto.randomUUID(), visitId: up.visitId, to: "EN_ROUTE" as const }])); setStops(next.map((x) => (x.visitId === up.visitId ? { ...x, state: "EN_ROUTE" } : x))); }
     }
     setDepth(""); setIceMelt(false); setBags("");
-    if (to === "COMPLETED" || to === "SKIPPED") setSkipNote(""); // a note belongs to the stop it was typed for
     await countPending();
     void flush();
   }
@@ -231,11 +230,11 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
           <details key={cur.visitId} className="group mt-3">
             <summary className="flex min-h-12 list-none items-center justify-center gap-2 rounded-xl text-base font-medium text-white/75 hover:bg-white/5 hover:text-white focus-visible:outline-sky"><SkipForward className="size-4" aria-hidden />Skip this stop<ChevronDown className="size-4 transition group-open:rotate-180" aria-hidden /></summary>
             <p className="mt-2 text-sm text-white/70">Pick why. The office sees the reason and your note.</p>
-            <input value={skipNote} onChange={(e) => setSkipNote(e.target.value)} maxLength={500} placeholder="Note for the office (optional)" aria-label="Note for the office (optional)" className="mt-2 min-h-12 w-full rounded-xl border border-white/25 bg-white px-3 text-base text-night focus-visible:outline-sky" />
+            <input value={note.stop === cur.visitId ? note.text : ""} onChange={(e) => setNote({ stop: cur.visitId, text: e.target.value })} maxLength={500} placeholder="Note for the office (optional)" aria-label="Note for the office (optional)" className="mt-2 min-h-12 w-full rounded-xl border border-white/25 bg-white px-3 text-base text-night focus-visible:outline-sky" />
             <div className="mt-2 grid grid-cols-2 gap-2">
               {/* "Other" is the crew's way to say the job is bigger than its price: that wording stays theirs. */}
               {([["ALREADY_CLEARED", SKIP_LABEL.ALREADY_CLEARED], ["BLOCKED_BY_CAR", SKIP_LABEL.BLOCKED_BY_CAR], ["NO_ACCESS", SKIP_LABEL.NO_ACCESS], ["CLIENT_CANCELLED", SKIP_LABEL.CLIENT_CANCELLED], ["OTHER", "Too big for the price"]] as const).filter(([k]) => k !== "ALREADY_CLEARED" || cur.snow).map(([k, l]) => (
-                <button type="button" key={k} onClick={() => { act(cur, "SKIPPED", { skipReason: k, ...(skipNote.trim() ? { skipNote: skipNote.trim() } : {}) }); }} className={`${tile} text-center leading-tight last:odd:col-span-2`}>{l}</button>
+                <button type="button" key={k} onClick={() => { act(cur, "SKIPPED", { skipReason: k, ...(note.stop === cur.visitId && note.text.trim() ? { skipNote: note.text.trim() } : {}) }); }} className={`${tile} text-center leading-tight last:odd:col-span-2`}>{l}</button>
               ))}
             </div>
           </details>
