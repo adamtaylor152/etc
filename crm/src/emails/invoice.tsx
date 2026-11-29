@@ -1,9 +1,10 @@
-import { Closing, Intro, BLUE, BODY_FONT, Button, EtcEmail, Eyebrow, FONT, Footer, H1, Header, INK_SOFT, LINE, NAVY, P, Table, TINT, firstName } from "./ui";
+import { Closing, Intro, BLUE, BODY_FONT, Button, EtcEmail, Eyebrow, FONT, Footer, H1, Header, INK_SOFT, LINE, NAVY, P, Table, TINT, Tips, firstName, type TipButton } from "./ui";
 
 export type InvoiceEmailData = {
   name: string; number: number; subject: string; issued: string; due: string; lines: { name: string; date: string; amount: string }[];
   total: string; discount: string | null; message: string | null; paid: string | null; balance: string; taxNote: string | null; payUrl: string; etransferEmail: string; etransferRef: string;
   cardEnabled: boolean; site: string; phone: string;
+  tips?: TipButton[]; // empty or missing: no tips on this one
   autoPay?: { card: string; on: string; retry: boolean } | null; // set while the saved card is going to be charged: "Visa ending 4242", "Thu, Dec 4"
 };
 
@@ -82,6 +83,7 @@ export function InvoiceSent({ d, reminder }: { d: InvoiceEmailData; reminder?: 1
         </td>
       </tr>
       <tr><td className="px" style={{ padding: "0 40px" }}><Lines d={d} /></td></tr>
+      {!reminder && !!d.tips?.length && <tr><td className="px" style={{ padding: "18px 40px 0" }}><Tips tips={d.tips} other={`${d.payUrl}#tip`} /></td></tr>}
       <HowToPay d={d} />
       <Footer site={d.site} phone={d.phone} reason="You're getting this because etc. did a job for you." />
     </EtcEmail>

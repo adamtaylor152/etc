@@ -285,6 +285,7 @@ model User {
   createdAt   DateTime  @default(now())
   sessions    Session[]
   visitAssignments VisitAssignee[]
+  tipShares        TipShare[]
   taskAssignments  TaskAssignee[]
   timeEntries      TimeEntry[]
   pushSubscriptions PushSubscription[]
@@ -881,6 +882,7 @@ model Invoice {
   remindersSent           Int           @default(0)
   lastReminderAt          DateTime?
   stripeCheckoutSessionId String?
+  tipChosenCents          Int? // the tip the client picked on the invoice page: an e-Transfer of balance + this is a tip, not an overpayment
   tapPaymentIntentId      String? // the Tap to Pay intent being collected for this invoice (src/server/ops/tap.ts startTap)
   createdAt               DateTime      @default(now())
 
@@ -970,7 +972,7 @@ model Payment {
   amountCents             Int
   feeCents                Int?
   refundedCents           Int           @default(0)
-  tipCents                Int? // card tip on top of amountCents: never part of the invoice balance or GST
+  tipCents                Int? // tip on top of amountCents: never part of the invoice balance or GST
   tipRefundedCents        Int           @default(0) // how much of the tip went back (refunds in Stripe come off the tip first)
   receivedAt              DateTime      @default(now())
   reference               String?
@@ -978,6 +980,7 @@ model Payment {
   stripePaymentIntentId   String?       @unique
   stripeCheckoutSessionId String?
   recordedById            String?
+  tipShares               TipShare[]
   unmatchedPaymentId      String?
   unmatchedPayment        UnmatchedPayment? @relation(fields: [unmatchedPaymentId], references: [id])
   createdAt               DateTime      @default(now())
@@ -1230,6 +1233,22 @@ model CallLog {
 
   @@index([businessId, clientId, startedAt])
   @@index([assistantCallId])
+}
+
+// Who a payment's tip goes to: the crew assigned to the work, worked out when the tip came in and kept, so a later
+// assignment change never moves money (src/server/ops/tips.ts). Net of refunds: refunding the tip brings them down.
+model TipShare {
+  id         String   @id @default(cuid())
+  businessId String
+  paymentId  String
+  payment    Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  cents      Int
+  createdAt  DateTime @default(now())
+
+  @@unique([paymentId, userId])
+  @@index([businessId, userId])
 }
 
 model VisitAssignee {

@@ -50,14 +50,34 @@ export function sessionTip(metadata: Record<string, string> | null | undefined, 
   return t < amountTotalCents ? t : 0;
 }
 
-export const TIP_PERCENTS = [10, 15, 20] as const;
+export const TIP_PERCENTS = [15, 25, 35] as const;
 export const MAX_TIP_CENTS = 50_000;
-/** Tip for a choice on the pay page: "10" | "15" | "20" (percent of the invoice total) or "custom" (dollars typed). Anything else is no tip. */
+/** The tips to suggest on an invoice: each percent of its total, rounded to the whole dollar (at least $1). Two that round to the same amount show once. */
+export function tipOptions(invoiceTotalCents: number): { pct: number; cents: number }[] {
+  if (invoiceTotalCents <= 0) return [];
+  const all = TIP_PERCENTS.map((pct) => ({ pct, cents: Math.min(MAX_TIP_CENTS, Math.max(100, Math.round((invoiceTotalCents * pct) / 10_000) * 100)) }));
+  return all.filter((o, i) => i === 0 || o.cents > all[i - 1].cents);
+}
+/** Tip for a choice: "15" | "25" | "35" (percent of the invoice total, rounded) or "custom" (dollars typed). Anything else is no tip. */
 export function tipCents(invoiceTotalCents: number, choice: string, customDollars?: string | number | null): number {
   if (choice === "custom") {
     const c = Math.round(Number(customDollars) * 100);
     return Number.isFinite(c) && c > 0 ? Math.min(c, MAX_TIP_CENTS) : 0;
   }
-  const pct = TIP_PERCENTS.find((p) => String(p) === choice);
-  return pct ? Math.min(Math.round((invoiceTotalCents * pct) / 100), MAX_TIP_CENTS) : 0;
+  return TIP_PERCENTS.some((p) => String(p) === choice) ? tipOptions(invoiceTotalCents).findLast((o) => o.pct <= Number(choice))?.cents ?? 0 : 0;
+}
+
+/** The extra on an e-Transfer that is a tip rather than an overpayment: the tip the client picked, or one we suggested. */
+export const etransferTips = (inv: { totalCents: number; tipChosenCents: number | null; kind: string }, tipsEnabled: boolean) =>
+  tipsEnabled && inv.kind === "STANDARD" ? [...(inv.tipChosenCents ? [inv.tipChosenCents] : []), ...tipOptions(inv.totalCents).map((o) => o.cents)] : [];
+
+/** Share `cents` by weight, to the cent: everyone gets their whole cents, leftover cents go to the largest remainders (then list order). */
+export function splitCents(cents: number, weights: number[]): number[] {
+  const sum = weights.reduce((a, b) => a + b, 0);
+  if (sum <= 0) return weights.map(() => 0);
+  const raw = weights.map((w) => (cents * w) / sum);
+  const out = raw.map(Math.floor);
+  const order = raw.map((r, i) => ({ i, rest: r - out[i] })).sort((a, b) => b.rest - a.rest || a.i - b.i);
+  for (let left = cents - out.reduce((a, b) => a + b, 0), k = 0; left > 0; left--, k++) out[order[k].i]++;
+  return out;
 }

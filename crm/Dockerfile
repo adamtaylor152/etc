@@ -19,7 +19,7 @@ RUN npm init -y >/dev/null && npm i --omit=dev --no-audit --no-fund \
 
 FROM node:24-slim AS run
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/* \
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ffmpeg && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 app && mkdir -p /data/uploads && chown -R app /data
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 UPLOAD_DIR=/data/uploads
 COPY --from=build --chown=app /app/.next/standalone ./

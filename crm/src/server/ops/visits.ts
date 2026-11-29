@@ -5,14 +5,14 @@ import { Prisma, type SkipReason, type VisitState } from "@/generated/prisma/cli
 import { extrasOffered, STORM_CHARGE, type OverrideLine } from "../billing/charges";
 import { visitLinesLock } from "../status/job";
 import { dateOnly, todayLocal, toDbDate } from "../dates";
-import { invoiceUnbilled, issueInvoice } from "./invoices";
+import { billingEmailFor, invoiceFixedJob, invoiceUnbilled, issueInvoice, sendInvoice } from "./invoices";
 import { rebuildCharges, rebuildStormCharges } from "./visit-charges";
 import { db } from "../db";
 import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
 import { env } from "../env";
 import { logActivity } from "../records";
 import { getSettings } from "../settings";
-import { assertTransition, skipNotice, TransitionError } from "../status/visit";
+import { assertTransition, OPEN_VISIT, skipNotice, TransitionError } from "../status/visit";
 import { alertAssigned, withAssignAlert, type Assigned } from "./assign-alerts";
 import { returnVisitPrice } from "../snow/tiers";
 
@@ -64,14 +64,20 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
 
     if (to === "COMPLETED") {
       const lines = (await rebuildCharges(tx, visitId)) ?? [];
-      // Billed per visit (one-off jobs): invoice it now so the "all done" email can carry a pay link.
-      if (lines.length && v.job.invoiceSchedule === "AFTER_EACH_VISIT") {
+      const settings = await getSettings(tx, user.businessId);
+      // Invoiced now, so the "all done" email can carry it: a job billed per visit, or a one-off fixed price whose last
+      // visit this was (not yet invoiced, and only when invoices on Done are on).
+      const perVisit = lines.length > 0 && v.job.invoiceSchedule === "AFTER_EACH_VISIT";
+      const fixed = settings.autoSendVisitInvoices && !v.isRedo && v.job.kind === "ONE_OFF" && v.job.billingType === "FIXED_PRICE" && v.job.lineItems.some((l) => l.totalCents > 0)
+        && !(await tx.visit.count({ where: { jobId: v.jobId, state: { in: OPEN_VISIT } } })) && !(await tx.invoice.count({ where: { jobId: v.jobId, status: { not: "VOID" } } }));
+      let issuedId: string | null = null;
+      if (perVisit || fixed) {
         // A savepoint: if a deposit or credit is taken by a payment at this very moment, the invoice waits for the billing
         // run (the charges stay unbilled) and the crew's Done still goes through.
         await tx.$executeRawUnsafe("SAVEPOINT visit_invoice");
         try {
-          const inv = await invoiceUnbilled(user, { clientId: v.job.clientId, visitId }, tx);
-          if ((await getSettings(tx, user.businessId)).autoSendVisitInvoices) await issueInvoice(tx, inv.id); // same rules as Send: settles a zero balance, stamps auto-pay
+          const inv = fixed ? await invoiceFixedJob(user, v.jobId, tx) : await invoiceUnbilled(user, { clientId: v.job.clientId, visitId }, tx);
+          if (settings.autoSendVisitInvoices && (await issueInvoice(tx, inv.id)).status === "AWAITING_PAYMENT") issuedId = inv.id; // same rules as Send: settles a zero balance, stamps auto-pay
           await tx.$executeRawUnsafe("RELEASE SAVEPOINT visit_invoice");
         } catch (e) {
           if (!(e instanceof TransitionError)) throw e;
@@ -79,16 +85,20 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
           await logActivity(tx, { businessId: user.businessId, type: "invoice.deferred", entityType: "Visit", entityId: visitId, actorType: user.id ? "USER" : "SYSTEM", actorUserId: user.id ?? undefined, clientId: v.job.clientId, jobId: v.jobId, data: { reason: "A deposit or credit was in use at that moment; the next billing run will invoice it." } });
         }
       }
-      // "All done" email with before/after photos. Waits 5 minutes so photos taken right after tapping Done make it in;
+      // "All done" email: the before & after video, the charges and a pay button, in place of the invoice email. Waits 5 minutes so photos taken right after tapping Done make it in;
       // the dedupe key means reopening and completing again never sends it twice.
-      const settings = await getSettings(tx, user.businessId);
       const client = await tx.client.findUniqueOrThrow({ where: { id: v.job.clientId } });
+      let carrier: { status: string } | null = null;
       if (settings.visitDoneEmail && client.email && !client.emailBouncedAt) {
-        await enqueue(tx, {
-          businessId: user.businessId, template: "visit.done", to: client.email, replyTo: env.helpEmail, priority: 5, props: { visitId },
+        carrier = await enqueue(tx, {
+          businessId: user.businessId, template: "visit.done", to: client.email, replyTo: env.helpEmail, priority: issuedId ? 3 : 5, props: { visitId },
           dedupeKey: `visit:${visitId}:done`, sendAfter: new Date(Date.now() + 5 * 60_000), clientId: client.id, entityType: "Visit", entityId: visitId,
         });
       }
+      // Nobody would otherwise be sent this invoice: "all done" is off (or already went, before a reopen), or invoices go to
+      // a billing contact who doesn't get "all done". Then the invoice goes out as its own email.
+      const billTo = issuedId ? (await billingEmailFor(tx, client)).trim() : "";
+      if (issuedId && billTo && !(carrier?.status === "QUEUED" && billTo.toLowerCase() === client.email.trim().toLowerCase()) && !(client.emailBouncedAt && billTo.toLowerCase() === client.email.trim().toLowerCase())) await sendInvoice(user, issuedId, tx);
     }
     if ((to === "EN_ROUTE" || to === "COMPLETED") && (await getSettings(tx, user.businessId)).smsUpdates) {
       const client = await tx.client.findUniqueOrThrow({ where: { id: v.job.clientId } });
