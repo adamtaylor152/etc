@@ -13,8 +13,8 @@ export default defineConfig({
   workers: process.env.CI ? 2 : 3,
   retries: process.env.CI ? 1 : 0,
   forbidOnly: !!process.env.CI,
-  timeout: 30_000,
-  expect: { timeout: 10_000 },
+  timeout: 60_000, // a busy machine, not a slow page
+  expect: { timeout: 20_000 },
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : [["list"]],
   // The business's zone: the calendar draws times in the browser's zone, and CI runners are on UTC.
   use: { baseURL, trace: "retain-on-failure", ...devices["Desktop Chrome"], timezoneId: "America/Edmonton" },

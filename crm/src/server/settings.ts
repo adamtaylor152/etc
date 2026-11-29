@@ -1,4 +1,4 @@
-// Business.settings JSON, typed with defaults. Every automation switch lives here (Settings → Automations).
+// Business.settings JSON, typed with defaults. Every automation switch lives here (Settings).
 import { MAX_A, MAX_FACTS, MAX_Q, STARTING_FACTS } from "./assistant-facts";
 import { z } from "zod";
 import { brandColorError } from "./brand";
@@ -98,7 +98,7 @@ export async function getSettings(db: Db, businessId: string): Promise<Settings>
   return parseSettings(b.settings);
 }
 
-/** The on/off settings (shown as checkboxes in Settings → Automations). */
+/** The on/off settings (switches on the settings pages). */
 export type ToggleKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
 /** Toggles that come with a "days after sending" number (shown beside the switch). */
 export const SETTING_DAYS = { quoteFollowUp: "quoteFollowUpDays", quoteFollowUp2: "quoteFollowUp2Days", lateFee: "lateFeeDays" } as const satisfies Partial<Record<ToggleKey, keyof Settings>>;
@@ -110,7 +110,7 @@ export const SETTING_LABELS: Record<ToggleKey, [string, string]> = {
   snowAlert: ["Snow alert to owners", "Emails you when the forecast meets a plan trigger in the next 36 hours."],
   allowPartialPayments: ["Partial payments", "New invoices let clients pay part of the balance online (you can change it per invoice)."],
   tipsEnabled: ["Tips", "Clients can add a tip (15%, 25% or 35%, rounded to the dollar, or their own amount) on the invoice page, from the emails and when tapping a card. Split between the crew assigned to the job; kept apart from the invoice and from GST."],
-  reviewRequests: ["Google review requests", "Asks clients how the job went, then sends happy ones to Google (needs your review link). How often: Marketing."],
+  reviewRequests: ["Google review requests", "Asks clients how the job went, then sends happy ones to Google (needs your review link). How often: Settings, Reviews & referrals."],
   dailyDigest: ["6 a.m. daily digest", "Today’s visits, late work, unbilled charges and failed emails."],
   quoteFollowUp: ["Quote follow-up", "A reminder if the client hasn’t answered, by email or text (however the quote was last sent)."],
   quoteFollowUp2: ["Second quote follow-up", "One more reminder later on. Both stop once the client answers or the quote expires."],
@@ -120,17 +120,17 @@ export const SETTING_LABELS: Record<ToggleKey, [string, string]> = {
   reminderMorningOf: ["Morning-of reminder", "A second reminder at 7 a.m. on the day of the visit."],
   callAlerts: ["Call notices", "Owners’ devices with notifications on get one when the business number rings, with who it is. Works once the number runs through the CRM."],
   assignmentAlerts: ["Assignment alerts to the team", "Emails the person you assign or move work for (and texts them, if their team record has a phone): what, where, when and a link to their route. Never prices."],
-  reviewFollowUp: ["Review request reminder", "One reminder a few days later if they haven’t rated (days and who gets asked: Marketing)."],
-  missedCallText: ["Missed-call text-back", "Texts a caller nobody answered (“Sorry we missed you”), once per number per day, and adds a call-back task. Hours: Marketing. Needs Telnyx keys."],
+  reviewFollowUp: ["Review request reminder", "One reminder a few days later if they haven’t rated (days and who gets asked: Settings, Reviews & referrals)."],
+  missedCallText: ["Missed-call text-back", "Texts a caller nobody answered (“Sorry we missed you”), once per number per day, and adds a call-back task. Hours: Settings, Calls. Needs Telnyx keys."],
   droppedBookingText: ["Finish-your-booking text", "Texts a booking link to a caller whose booking with the phone assistant was cut off, once per number per day. Needs Telnyx keys."],
   textAssistant: ["Assistant answers texts", "The phone assistant answers client texts with the same tools, signed “etc. assistant”. It stays out for 4 hours after someone on the team replies. You still get every text. Needs Telnyx keys."],
-  skipNotice: ["“We couldn’t do your visit” notice", "Tells the client, by text and email, when a visit is skipped for a reason they can fix (car in the way, couldn’t get in). Reasons: Marketing."],
+  skipNotice: ["“We couldn’t do your visit” notice", "Tells the client, by text and email, when a visit is skipped for a reason they can fix (car in the way, couldn’t get in). Reasons: Settings, Client updates."],
   lateFee: ["Late fee", "Adds one late fee to an invoice that is still unpaid well past its due date. Once per invoice; never on deposits, refunded invoices, or while a saved card is still being tried. You get a notice each time."],
   smsUpdates: ["Text updates", "Texts “on the way”, “all done” (with photos link) and storm days to clients who said yes to texts. Needs Telnyx keys."],
   autoPay: ["Saved cards & auto-pay", "Clients can save a card on their page and choose to have invoices charged to it automatically. A failed charge emails them and is retried after 3 and 7 days. Needs Stripe keys."],
 };
 
-// The automation switches, grouped by what they affect (Settings → Automations, on the web and in the phone app).
+// The automation switches, grouped by what they affect (the phone app’s Settings; the web has a page per area).
 const AUTOMATION_GROUPS: { title: string; keys: ToggleKey[] }[] = [
   { title: "Visits", keys: ["visitReminders", "reminderMorningOf", "clientReschedule", "clientRedo", "onMyWayEmail", "visitDoneEmail", "smsUpdates", "skipNotice", "stormHeadsUp"] },
   { title: "Quotes", keys: ["quoteFollowUp", "quoteFollowUp2"] },

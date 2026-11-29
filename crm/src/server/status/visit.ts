@@ -42,7 +42,10 @@ export function skipNotice(reason: string | null | undefined, on?: readonly stri
   return n && (!on || on.includes(reason!)) ? n : null;
 }
 
-export class TransitionError extends Error {}
+/** A refusal in plain words. `field`: the form field it is about. `confirm`: it goes ahead if they say yes to this. */
+export class TransitionError extends Error {
+  constructor(message: string, readonly field?: string, readonly confirm?: string) { super(message); }
+}
 
 export function canTransition(from: VisitState, to: VisitState) {
   return NEXT[from].includes(to);

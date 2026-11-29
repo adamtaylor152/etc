@@ -1,6 +1,6 @@
 "use client";
 // The phone in the top bar and the card that pops up when the business number rings: who it is, answer, hold, transfer.
-import { ArrowRightLeft, MicOff, Mic, Pause, Phone as PhoneIcon, PhoneIncoming, PhoneOff, Play, X } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, ChevronUp, MicOff, Mic, Pause, Phone as PhoneIcon, PhoneIncoming, PhoneOff, Play, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import { createPortal } from "react-dom";
@@ -105,9 +105,18 @@ function status(c: LiveCall) {
 function CallCard({ c, onClose }: { c: LiveCall; onClose: () => void }) {
   const p = usePhone();
   const [moving, setMoving] = useState(false);
+  const [small, setSmall] = useState(false); // one line, so the page under it can be used
   const rings = p.ringing === c.id && (c.offered || c.returning || (c.state === "RINGING" && c.direction === "IN"));
   const control = c.mine && c.here && c.state === "ACTIVE" && !c.returning;
-  const k = c.card;
+  const k = c.card, oops = c.mine && p.error;
+  // It rings, and nothing here can answer: why, and what to do about it. (Only phones that were on when it started ring.)
+  const deaf = !rings && !c.mine && p.power !== "on" && (c.offered || (c.state === "RINGING" && c.direction === "IN"));
+  if (small && !rings && !c.returning && !oops) return (
+    <section aria-label={`Call with ${k.name}`} className={`flex items-center gap-1 rounded-xl border bg-white pl-4 pr-1 shadow-xl ${c.state === "RINGING" ? "border-emerald-500" : "border-line"}`}>
+      <div className="flex min-w-0 flex-1 gap-1.5 text-sm"><span className="min-w-0 truncate font-semibold">{k.name}</span><span className="max-w-[60%] shrink-0 truncate text-ink-soft">{p.muted && c.mine && c.here ? "Muted" : status(c)}{c.state === "ACTIVE" && <> · <Clock since={c.since} /></>}</span></div>
+      <button type="button" onClick={() => setSmall(false)} aria-label="Show the call" aria-expanded={false} className="grid size-12 shrink-0 place-items-center rounded-full hover:bg-tint"><ChevronUp className="size-5" aria-hidden /></button>
+    </section>
+  );
   return (
     <section aria-label={`Call with ${k.name}`} className={`rounded-xl border bg-white p-4 shadow-xl ${c.state === "RINGING" ? "border-emerald-500" : "border-line"}`}>
       <div className="flex items-start justify-between gap-2">
@@ -116,7 +125,10 @@ function CallCard({ c, onClose }: { c: LiveCall; onClose: () => void }) {
           <p className="truncate text-lg font-semibold">{k.href ? <Link href={k.href} className="hover:underline">{k.name}</Link> : k.name}</p>
           {k.known ? <p className="text-sm text-ink-soft tabular-nums">{k.number}</p> : <p className="text-sm text-ink-soft">Not a client we know</p>}
         </div>
-        {!c.mine && !rings && !c.offered && <button type="button" onClick={onClose} aria-label="Close" className="-mr-2 -mt-2 grid size-11 place-items-center rounded-full hover:bg-tint"><X className="size-5" aria-hidden /></button>}
+        <div className="-mr-2 -mt-2 flex shrink-0">
+          {!rings && !c.returning && <button type="button" onClick={() => setSmall(true)} aria-label="Make the call small" aria-expanded className="grid size-11 place-items-center rounded-full hover:bg-tint"><ChevronDown className="size-5" aria-hidden /></button>}
+          {!c.mine && !rings && !c.offered && <button type="button" onClick={onClose} aria-label="Close" className="grid size-11 place-items-center rounded-full hover:bg-tint"><X className="size-5" aria-hidden /></button>}
+        </div>
       </div>
       {k.known && (
         <ul className="mt-2 space-y-0.5 text-sm">
@@ -126,6 +138,12 @@ function CallCard({ c, onClose }: { c: LiveCall; onClose: () => void }) {
           {k.owing && <li className="font-semibold text-red-700">Owes {k.owing}</li>}
         </ul>
       )}
+      {deaf && (p.power === "other-tab" ? <p className="mt-3 text-sm text-ink-soft">Answer it in the tab where the phone is on.</p> : (
+        <>
+          <button type="button" disabled={p.power === "starting"} onClick={() => void turnOn()} className={btn("primary", `${wide} mt-3`)}><PhoneIcon className="size-4" aria-hidden />{p.power === "starting" ? "Connecting…" : "Turn on the phone"}</button>
+          <p className="mt-2 text-sm text-ink-soft">{p.power === "blocked" || p.power === "failed" ? POWER[p.power] : "The phone is off in this browser, so this call doesn’t ring here. Turn it on for the next one."}</p>
+        </>
+      ))}
       {rings && (
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button type="button" onClick={pickUp} className={btn("primary")}><PhoneIcon className="size-4" aria-hidden />Answer</button>
@@ -158,7 +176,7 @@ function CallCard({ c, onClose }: { c: LiveCall; onClose: () => void }) {
         </div>
       )}
       {c.mine && !c.here && c.state === "ACTIVE" && <p className="mt-2 text-sm text-ink-soft">On your other device.</p>}
-      {p.error && c.mine && <p role="alert" className="mt-2 text-sm text-red-700">{p.error}</p>}
+      {oops && <p role="alert" className="mt-2 text-sm text-red-700">{p.error}</p>}
     </section>
   );
 }

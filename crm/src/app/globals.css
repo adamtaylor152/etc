@@ -93,6 +93,9 @@ table, .tabular-nums, [data-money], time { font-variant-numeric: tabular-nums; }
   :where(.bg-white, .bg-frost):not(a, button, summary, input, select, textarea) { --focus: var(--color-blue); }
 }
 
+/* The field a save was refused on (KeepForm). Outside the layers: it wins over a field's own border and fill. */
+:is(input, select, textarea)[aria-invalid="true"] { border-color: #dc2626; background-color: #fef2f2; }
+
 /* Things you can press answer the press. */
 :where(a, button, summary, [role="menuitem"]) { transition: background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .08s ease; }
 :where(button, [role="button"]):not(:disabled):active { transform: translateY(1px); }

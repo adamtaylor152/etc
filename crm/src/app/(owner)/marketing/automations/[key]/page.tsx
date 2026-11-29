@@ -90,7 +90,7 @@ export default async function AutomationPage({ params, searchParams }: PageProps
             <div className="max-w-2xl"><Field label="Subject"><Input name="subject" defaultValue={c.subject ?? ""} /></Field></div>
             <CampaignBlocks initial={c.blocks as Block[]} />
             {key === "RENEWAL" && <p className="text-xs text-ink-soft">Keep {RENEW_LINK} as the button’s link: it becomes each client’s own page, where “Renew my plan” is one tap.</p>}
-            {!biz.mailingAddress && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-950">Add your business mailing address in <Link href="/settings#business" className="underline">Settings</Link> before switching this on (Canada’s anti-spam law requires it).</p>}
+            {!biz.mailingAddress && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-950">Add your business mailing address in <Link href="/settings/business" className="underline">Settings</Link> before switching this on (Canada’s anti-spam law requires it).</p>}
             <div><Button variant="secondary" name="next" value="save">Save email</Button></div>
           </div>
         </Card>

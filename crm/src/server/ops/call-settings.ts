@@ -50,3 +50,12 @@ export const TOOL_NEEDS: Record<string, (typeof AI_CAN)[number]> = { book: "book
 export const notAllowed = (s: Pick<Settings, "aiOff">, tool: string) =>
   TOOL_NEEDS[tool] && s.aiOff.includes(TOOL_NEEDS[tool]) ? { error: "You can't do that on calls or texts right now. Offer request_callback instead." } : null;
 export const callerName = (c: Parameters<typeof clientName>[0] | null) => (c ? clientName(c) : "a new caller");
+
+/** One person's own phone, from their page: rings for business calls or not. */
+export async function setPersonRings(user: Owner, userId: string, on: boolean) {
+  const u = await db.user.findFirst({ where: { id: userId, businessId: user.businessId, active: true }, select: { phone: true } });
+  if (!u) throw new TransitionError("They aren't active");
+  if (on && !toE164(u.phone)) throw new TransitionError("Add a Canadian or US phone number first");
+  const ids = (await getSettings(db, user.businessId)).callUserIds.filter((x) => x !== userId);
+  return patchSettings(user, { callUserIds: on ? [...ids, userId] : ids });
+}

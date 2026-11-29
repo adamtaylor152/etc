@@ -74,7 +74,7 @@ export default async function FindTime({ searchParams }: PageProps<"/schedule/fi
                 );
               })}
             </ul>
-          ) : <div className="p-4 sm:p-5"><Empty action={<Link href="/settings/team#hours" className="text-sm font-semibold text-blue hover:text-blue-deep">Check working hours</Link>}>No open slots in that window. Try a longer look-ahead or a shorter visit.</Empty></div>}
+          ) : <div className="p-4 sm:p-5"><Empty action={<Link href="/settings/team" className="text-sm font-semibold text-blue hover:text-blue-deep">Check working hours</Link>}>No open slots in that window. Try a longer look-ahead or a shorter visit.</Empty></div>}
         </section>
       ) : <Empty>{candidates.length ? "Choose a visit and you will get the best open times for it: who is free, and how close they already are." : "There are no upcoming or unscheduled visits to book."}</Empty>}
     </>

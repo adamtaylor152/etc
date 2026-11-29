@@ -1,9 +1,10 @@
 // Settings › Phone assistant: the questions and answers the assistant may use on calls and in texts.
 import Link from "next/link";
 import { DetailHeader } from "@/components/detail-header";
+import { AutomationForm } from "@/components/settings/automation-form";
 import { KeepForm } from "@/components/keep-form";
-import { Saved, SwitchRow } from "@/components/settings/fields";
-import { Button, Card, Field, FormActions, Input, Notice, Textarea } from "@/components/ui";
+import { rowToggle, Saved, SwitchRow } from "@/components/settings/fields";
+import { Button, Card, Field, FormActions, Input, Notice, Tabs, Textarea } from "@/components/ui";
 import { MAX_A, MAX_FACTS, MAX_Q } from "@/server/assistant-facts";
 import { requireOwner } from "@/server/auth";
 import { business } from "@/server/db";
@@ -18,13 +19,16 @@ export default async function AssistantSettings({ searchParams }: PageProps<"/se
   await requireOwner();
   const sp = await searchParams;
   const s = parseSettings((await business()).settings), facts = s.assistantFacts;
+  const answers = sp.tab === "answers";
   const rows = [...facts, ...Array.from({ length: Math.min(4, MAX_FACTS - facts.length) }, () => ({ q: "", a: "" }))];
   return (
     <>
       <DetailHeader back={{ href: "/settings", label: "Settings" }} title="Phone assistant" sub="How the assistant answers, and what it can tell callers and people who text. If an answer isn't here, it offers a call back instead of guessing." />
+      <Tabs active={answers ? "Questions and answers" : "How it answers"} items={[{ href: "/settings/assistant", label: "How it answers" }, { href: "/settings/assistant?tab=answers", label: "Questions and answers", count: facts.length }]} />
       <Saved when={!!sp.saved} />
       <div className="max-w-3xl space-y-4">
         {!voiceEnabled() && <Notice tone="warn">The assistant isn’t set up yet, so nothing here has an effect. See the setup guide.</Notice>}
+        {!answers && <>
         <Card title="How it answers">
           <KeepForm key={JSON.stringify([s.aiAnswers, s.aiGreetKnown, s.aiGreetNew, s.aiSnow, s.aiExtra, s.aiOff])} action={saveHow} className="scroll-mt-24 space-y-4">
             <SwitchRow name="on" defaultChecked={s.aiAnswers === "on"} label="The assistant answers calls" description={<>When nobody picks up, if that’s what <Link href="/settings/calls" className="font-semibold text-blue-deep underline">Calls</Link> says. Off: callers hear your message.</>} />
@@ -40,20 +44,29 @@ export default async function AssistantSettings({ searchParams }: PageProps<"/se
             <FormActions><Button>Save</Button></FormActions>
           </KeepForm>
         </Card>
+          <AutomationForm title="Texts" keys={["textAssistant", "droppedBookingText"]} settings={s} back="/settings/assistant" />
+        </>}
+        {answers && (
         <Card title="Questions and answers">
           <p className="mb-4 text-sm text-ink-soft">Prices come from your price book, and visits and balances from each client, so leave those out. Anyone who calls can hear these.</p>
-          <KeepForm key={JSON.stringify(facts)} action={saveFacts} className="space-y-4 scroll-mt-24">{/* saved: start again from what was saved */}
+          <KeepForm key={JSON.stringify(facts)} action={saveFacts} className="space-y-2 scroll-mt-24">{/* saved: start again from what was saved */}
             {rows.map((f, i) => (
-              <fieldset key={i} className="space-y-2 border-t border-line-soft pt-4 first:border-t-0 first:pt-0">
+              <details key={i} open={!f.q && i === facts.length} className="group rounded-lg border border-line">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 px-3 py-2 text-sm font-semibold hover:bg-tint">
+                  <span className={`min-w-0 flex-1 ${f.q ? "" : "text-ink-soft"}`}>{f.q || "Add an answer"}</span><span className={rowToggle}><span className="group-open:hidden">{f.q ? "Edit" : "Open"}</span><span className="hidden group-open:inline">Close</span></span>
+                </summary>
+                <fieldset className="space-y-2 border-t border-line-soft p-3">
                 <legend className="sr-only">Answer {i + 1}</legend>
                 <Field label="Question"><Input name="q" defaultValue={f.q} maxLength={MAX_Q} placeholder="Add a question" /></Field>
                 <Field label="Answer"><Textarea name="a" defaultValue={f.a} maxLength={MAX_A} rows={2} className="field-sizing-content" placeholder="What the assistant should say" /></Field>
-              </fieldset>
+                </fieldset>
+              </details>
             ))}
             <p className="text-xs text-ink-soft">Clear both boxes to remove one. Save to get more empty rows. Up to {MAX_FACTS}.</p>
-            <FormActions><Button>Save answers</Button></FormActions>
+            <FormActions className="sticky bottom-0 z-10 max-sm:bottom-16 bg-white pb-3"><Button>Save answers</Button></FormActions>
           </KeepForm>
         </Card>
+        )}
       </div>
     </>
   );

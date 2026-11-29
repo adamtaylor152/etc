@@ -7,6 +7,7 @@ import { useRef, useState } from "react";
 import { OPTION_KEYS, type QuoteOption } from "@/server/status/quote";
 import { Camera } from "lucide-react";
 import { AddLine, LineColumns, LineTotal, PriceBookPick, RemoveLine, lineCents, lineGrid, lineMini, lineSub, type Service } from "./line-items";
+import { FieldError } from "./keep-form";
 import { shrink } from "./photo-uploader";
 import { inputCls } from "./ui";
 
@@ -81,6 +82,7 @@ export function QuoteLinesEditor({ lines, services = [], options = [], quoteId }
             <label className="block"><span className={lineMini}>Unit price</span><input name={`line_${i}_price`} type="number" step="0.01" min="0" value={r.price} onChange={(e) => set(r.key, { price: e.target.value })} placeholder="$" className={`${inputCls} tabular-nums`} aria-label="Unit price" /></label>
             <LineTotal cents={lineCents(r.qty, r.price)} />
             <RemoveLine onClick={() => setRows((all) => (all.length > 1 ? all.filter((x) => x.key !== r.key) : [{ key: nextKey.current++, ...blank }]))} />
+            <div className="col-span-full empty:hidden"><FieldError name={`line_${i}_price`} /></div>
             <div className="col-span-full flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px]">
               <label className={tick} title="The client can add this when approving"><input type="checkbox" name={`line_${i}_optional`} checked={r.optional} onChange={(e) => set(r.key, { optional: e.target.checked })} className="size-4" />Optional extra</label>
               {/* Only means something on an optional line, but always posts: hidden, not left out. */}

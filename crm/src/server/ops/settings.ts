@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { toDbDate } from "../dates";
 import { db } from "../db";
+import { parsed } from "../refused";
 import { SETTING_DAYS, SETTING_LABELS, SettingsSchema, type Settings, type ToggleKey } from "../settings";
 import { tiersFromRows } from "../snow/tiers";
 import { TransitionError } from "../status/visit";
@@ -18,13 +19,16 @@ export type BusinessDetails = {
 };
 const TEXT = ["legalName", "phone", "helpEmail", "etransferEmail", "website", "googleReviewUrl", "mailingAddress", "depotAddress"] as const;
 
+const degrees = (what: string, max: number) => { const m = `${what} is a number from -${max} to ${max}`; return z.coerce.number(m).min(-max, m).max(max, m); };
+const Depot = z.object({ depotLat: degrees("Latitude", 90).nullish(), depotLng: degrees("Longitude", 180).nullish() });
+const NAME = "Give the business a name, up to 80 characters";
+
+/** Refused (TransitionError, on its field): no name or one too long, a latitude or longitude that isn't one. */
 export async function saveBusinessDetails(user: Owner, d: BusinessDetails) {
   const opt = (v: string | null | undefined) => (v === undefined ? undefined : v?.trim() || null);
-  const num = (v: string | null | undefined) => (v === undefined ? undefined : v?.trim() ? z.coerce.number().min(-180).max(180).parse(v.trim()) : null);
   const data: Prisma.BusinessUpdateInput = Object.fromEntries(TEXT.map((k) => [k, opt(d[k])]));
-  if (d.name !== undefined) data.name = z.string().min(1).max(80).parse(d.name.trim());
-  data.depotLat = num(d.depotLat);
-  data.depotLng = num(d.depotLng);
+  if (d.name !== undefined) data.name = parsed(z.object({ name: z.string().trim().min(1, NAME).max(80, NAME) }), d).name;
+  Object.assign(data, parsed(Depot, { depotLat: opt(d.depotLat), depotLng: opt(d.depotLng) }));
   await db.business.update({ where: { id: user.businessId }, data });
 }
 
@@ -46,13 +50,14 @@ export async function saveAutomations(user: Owner, input: {
 }
 
 export const TERMS = ["DUE_ON_RECEIPT", "NET_7", "NET_15", "NET_30"] as const;
+const RATE = "The GST rate is a number from 0 to 30";
 export const TaxInput = z.object({
-  taxRegistered: z.boolean(), taxNumber: z.string().trim().max(40).nullable(), taxRatePct: z.number().min(0).max(30), pricesIncludeTax: z.boolean(), terms: z.enum(TERMS),
+  taxRegistered: z.boolean(), taxNumber: z.string().trim().max(40, "Keep the GST number to 40 characters").nullable(), taxRatePct: z.number(RATE).min(0, RATE).max(30, RATE), pricesIncludeTax: z.boolean(), terms: z.enum(TERMS),
 });
 
-/** GST registration, rate and number, whether prices include it, and the default payment terms. */
+/** GST registration, rate (anything outside 0 to 30 is refused) and number, whether prices include it, and the default payment terms. */
 export async function saveTax(user: Owner, t: z.infer<typeof TaxInput>) {
-  const d = TaxInput.parse(t);
+  const d = parsed(TaxInput, t, { taxRatePct: "taxRate" });
   await db.business.update({
     where: { id: user.businessId },
     data: { taxRegistered: d.taxRegistered, taxNumber: d.taxNumber || null, taxRateBps: Math.round(d.taxRatePct * 100), pricesIncludeTax: d.pricesIncludeTax, defaultPaymentTerms: d.terms },
@@ -60,11 +65,11 @@ export async function saveTax(user: Owner, t: z.infer<typeof TaxInput>) {
 }
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-export const SeasonInput = z.object({ id: z.string().nullable().optional(), name: z.string().trim().min(1).max(60), startsOn: day, endsOn: day, defaultTriggerCm: z.number().int().min(0).max(50) });
+export const SeasonInput = z.object({ id: z.string().nullable().optional(), name: z.string().trim().min(1, "Give the season a name").max(60, "Keep the name to 60 characters"), startsOn: day, endsOn: day, defaultTriggerCm: z.number().int("The trigger is a whole number of centimetres").min(0, "The trigger is from 0 to 50 cm").max(50, "The trigger is from 0 to 50 cm") });
 
 /** Adds a snow season, or (with an id of this business's) updates one. Ends before it starts: TransitionError. */
 export async function saveSeason(user: Owner, s: z.infer<typeof SeasonInput>) {
-  const d = SeasonInput.parse(s);
+  const d = parsed(SeasonInput, s);
   if (d.endsOn < d.startsOn) throw new TransitionError("The season ends before it starts");
   const data = { name: d.name, startsOn: toDbDate(d.startsOn), endsOn: toDbDate(d.endsOn), defaultTriggerCm: d.defaultTriggerCm };
   if (d.id) await db.season.updateMany({ where: { id: d.id, businessId: user.businessId }, data });
@@ -101,8 +106,11 @@ export const saveQuickReplies = (user: Owner, replies: string[]) => {
 };
 
 /** What the phone assistant may say. Blank rows are dropped; a half-filled one is refused. An empty list is allowed: it then answers nothing. */
-export const saveAssistantFacts = (user: Owner, qs: string[], as: string[]) =>
-  patchSettings(user, { assistantFacts: qs.map((q, i) => ({ q: q.trim(), a: (as[i] ?? "").trim() })).filter((f) => f.q || f.a) });
+export const saveAssistantFacts = async (user: Owner, qs: string[], as: string[]) => {
+  const half = qs.findIndex((q, i) => !!q.trim() !== !!(as[i] ?? "").trim());
+  if (half >= 0) throw new TransitionError(qs[half].trim() ? `“${qs[half].trim().slice(0, 80)}” needs an answer` : `The answer “${as[half].trim().slice(0, 60)}…” needs a question`);
+  return patchSettings(user, { assistantFacts: qs.map((q, i) => ({ q: q.trim(), a: (as[i] ?? "").trim() })).filter((f) => f.q || f.a) });
+};
 
 /** Snow pricing: the depth tiers a new plan starts from (blank rows dropped), and what a billable return visit costs. */
 export async function saveSnowPricing(user: Owner, d: { cms: string[]; adds: string[]; returnVisitPct: string | number | undefined }) {

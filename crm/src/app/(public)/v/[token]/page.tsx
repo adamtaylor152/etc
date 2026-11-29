@@ -8,7 +8,7 @@ import { dateOnly, prettyDate, prettyDateTime } from "@/server/dates";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { signedMediaPath } from "@/server/media";
-import { loadForRedo, redoRefusal } from "@/server/ops/redo";
+import { loadForRedo, OPEN_REDO, redoRefusal } from "@/server/ops/redo";
 import { getSettings } from "@/server/settings";
 import { peekToken } from "@/server/tokens";
 
@@ -24,7 +24,9 @@ export default async function VisitReport({ params }: PageProps<"/v/[token]">) {
   });
   const video = await beforeAfter(v, v.attachments.filter((a) => a.mediaType === "IMAGE" && (a.kind === "BEFORE" || a.kind === "AFTER")), { make: false });
   const again = await loadForRedo({ id: v.id });
-  const redo = (await getSettings(db, v.businessId)).clientRedo && again && (!redoRefusal(again, "client") || again.redos.some((r) => r.state === "SCHEDULED"));
+  const booked = again?.redos.find((r) => OPEN_REDO.includes(r.state));
+  const redo = booked ? `Your redo: ${booked.scheduledDate ? prettyDate(dateOnly(booked.scheduledDate)) : "we’ll be in touch with a time"}`
+    : (await getSettings(db, v.businessId)).clientRedo && again && !redoRefusal(again, "client") ? "Not happy? Book a free redo" : null;
   const group = (k: string) => v.attachments.filter((a) => a.kind === k);
   const sig = await db.signature.findFirst({ where: { visitId: v.id, kind: "VISIT" }, orderBy: { signedAt: "desc" } });
   const vc = await db.visitChecklist.findUnique({ where: { visitId: v.id } });
@@ -64,7 +66,7 @@ export default async function VisitReport({ params }: PageProps<"/v/[token]">) {
         ))}
         {sig && <Card title="Signed off"><div className="flex items-center gap-3"><img src={signedMediaPath(sig.attachmentId, "sm", 30)} alt={`Signature of ${sig.signerName}`} className="h-14 w-36 shrink-0 rounded-lg border border-line bg-white object-contain" /><span>{sig.signerName}<span className="block text-sm text-ink-soft">{sig.statement}</span></span></div></Card>}
       </div>
-      {redo && <p className="mt-5"><a href={`/redo/${encodeURIComponent(token)}`} className={tap()}>Not happy? Book a free redo</a></p>}
+      {redo && <p className="mt-5"><a href={`/redo/${encodeURIComponent(token)}`} className={tap()}>{redo}</a></p>}
       <Help phone={env.phone} email={env.helpEmail} />
     </>
   );

@@ -39,11 +39,11 @@ const dayOf = (i: CalItem) => (i.allDay ? i.start.slice(0, 10) : ymd(new Date(i.
 const orderKey = (i: CalItem) => `${dayOf(i)}${i.allDay ? "0" : `1${i.start}`}`;
 const stateOf = (i: CalItem) => (i.done ? "done" : i.warnings?.length ? "warn" : i.late ? "late" : i.rescheduleAsked ? "ask" : i.confirmed ? "ok" : "");
 
-export function ScheduleCalendar({ items, unscheduled, team, initialDate }: { items: CalItem[]; unscheduled: CalItem[]; team: Person[]; initialDate: string }) {
+export function ScheduleCalendar({ items, unscheduled, team, colors, initialDate, initialPerson = "" }: { items: CalItem[]; unscheduled: CalItem[]; team: Person[]; /** What nobody is assigned to, by type. */ colors: Record<Kind, string>; initialDate: string; initialPerson?: string }) {
   const router = useRouter();
   const drawer = useRef<HTMLDivElement>(null);
   const [kinds, setKinds] = useState<Kind[]>(["visit", "task", "event", "assessment"]);
-  const [person, setPerson] = useState<string>("");
+  const [person, setPerson] = useState<string>(initialPerson);
   const [status, setStatus] = useState<"" | "open" | "done" | "late">("");
   const [pop, setPop] = useState<Pop | null>(null);
   // null = not chosen yet: open beside the calendar on a wide screen, closed behind its button where it would stack below.
@@ -176,7 +176,9 @@ export function ScheduleCalendar({ items, unscheduled, team, initialDate }: { it
             </p>
           )}
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line-soft pt-3 text-xs text-ink-soft">
-            {team.map((p) => <span key={p.id} className="inline-flex items-center gap-1.5"><span className="h-3 w-1 rounded-full" style={{ background: p.color }} aria-hidden />{p.name}</span>)}
+            {[...team.map((p) => [p.name, p.color]), ["Unassigned visit", colors.visit], ["Unassigned task", colors.task], ["Unassigned event", colors.event], ["Assessment", colors.assessment]].map(([name, color]) => (
+              <span key={name} className="inline-flex items-center gap-1.5"><span className="h-3 w-1 rounded-full" style={{ background: color }} aria-hidden />{name}</span>
+            ))}
             <span className="inline-flex items-center gap-1"><Check className="size-3.5" strokeWidth={2} aria-hidden />Done</span>
             <span className="inline-flex items-center gap-1"><TriangleAlert className="size-3.5 text-amber-700" strokeWidth={1.75} aria-hidden />Conflict</span>
             <span className="inline-flex items-center gap-1"><Clock className="size-3.5 text-red-700" strokeWidth={1.75} aria-hidden />Overdue</span>

@@ -50,7 +50,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
   const [returnFor, setReturnFor] = useState<string | null>(null); // the done stop a return visit is being added after
   const [showList, setShowList] = useState(false);
   const [msg, setMsg] = useState("");
-  const [skipNote, setSkipNote] = useState("");
+  const [note, setNote] = useState({ stop: "", text: "" }); // a note belongs to the stop it was typed for
   const [last, setLast] = useState<{ to: "COMPLETED" | "SKIPPED"; address: string } | null>(null); // the stop just finished, shown as feedback
   const cam = useRef<HTMLInputElement>(null);
   const camKind = useRef<"BEFORE" | "AFTER">("AFTER");
@@ -154,7 +154,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
      <div className="min-w-0 space-y-3">
       <div>
         <div className="mb-1.5 flex items-center justify-between gap-3 text-sm tabular-nums text-white/70">
-          <span>{cur ? `Stop ${n(done + 1)} of ${n(stops.length)}` : `All ${n(stops.length)} done`}{cur && <span className="text-white/60"> · {n(done)} finished</span>}</span>
+          <span>{cur ? `${n(open.length)} stop${open.length === 1 ? "" : "s"} left` : `All ${n(stops.length)} done`}{cur && <span className="text-white/60"> · {n(done)} finished</span>}</span>
           <span role="status" className={`inline-flex items-center gap-1.5 ${online ? "" : "font-semibold text-amber-300"}`}>
             {online ? <span className={`size-2 rounded-full ${pending > 0 ? "bg-sky" : "bg-emerald-400"}`} aria-hidden /> : <WifiOff className="size-4" aria-hidden />}
             {online ? (pending > 0 ? `Sending ${n(pending)} saved update${pending === 1 ? "" : "s"}…` : "Online") : pending > 0 ? `No signal · ${n(pending)} saved on this phone` : "No signal · saves on this phone"}
@@ -173,7 +173,7 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
       {msg && <p className="rounded-xl border border-white/20 bg-white/10 px-3 py-2.5 text-sm font-medium" aria-live="polite">{msg}</p>}
 
       {cur ? (
-        <section className="rounded-2xl border border-white/10 bg-navy p-4" aria-label={`Stop ${n(done + 1)} of ${n(stops.length)}`}>
+        <section className="rounded-2xl border border-white/10 bg-navy p-4" aria-label="Current stop">
           <div className="flex items-start justify-between gap-2 text-sm font-medium text-sky">
             <p>{[cur.time, cur.communityName].filter(Boolean).join(" · ") || "Next stop"}</p>
             {stateWord(cur.state) && <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-sky/20 px-2.5 py-0.5 text-xs font-semibold"><span className="size-1.5 rounded-full bg-sky" aria-hidden />{stateWord(cur.state)}</span>}
@@ -226,14 +226,15 @@ export function RouteRunner({ date, initial }: { date: string; initial: RunStop[
               className="flex min-h-16 w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 text-xl font-semibold text-night hover:bg-emerald-300 active:bg-emerald-500 focus-visible:outline-white"><Check className="size-6" aria-hidden />Done</button>
           </div>
 
-          <details className="group mt-3">
+          {/* Its own per stop: left open, it must not be waiting under the thumb on the next one. */}
+          <details key={cur.visitId} className="group mt-3">
             <summary className="flex min-h-12 list-none items-center justify-center gap-2 rounded-xl text-base font-medium text-white/75 hover:bg-white/5 hover:text-white focus-visible:outline-sky"><SkipForward className="size-4" aria-hidden />Skip this stop<ChevronDown className="size-4 transition group-open:rotate-180" aria-hidden /></summary>
             <p className="mt-2 text-sm text-white/70">Pick why. The office sees the reason and your note.</p>
-            <input value={skipNote} onChange={(e) => setSkipNote(e.target.value)} maxLength={500} placeholder="Note for the office (optional)" aria-label="Note for the office (optional)" className="mt-2 min-h-12 w-full rounded-xl border border-white/25 bg-white px-3 text-base text-night focus-visible:outline-sky" />
+            <input value={note.stop === cur.visitId ? note.text : ""} onChange={(e) => setNote({ stop: cur.visitId, text: e.target.value })} maxLength={500} placeholder="Note for the office (optional)" aria-label="Note for the office (optional)" className="mt-2 min-h-12 w-full rounded-xl border border-white/25 bg-white px-3 text-base text-night focus-visible:outline-sky" />
             <div className="mt-2 grid grid-cols-2 gap-2">
               {/* "Other" is the crew's way to say the job is bigger than its price: that wording stays theirs. */}
               {([["ALREADY_CLEARED", SKIP_LABEL.ALREADY_CLEARED], ["BLOCKED_BY_CAR", SKIP_LABEL.BLOCKED_BY_CAR], ["NO_ACCESS", SKIP_LABEL.NO_ACCESS], ["CLIENT_CANCELLED", SKIP_LABEL.CLIENT_CANCELLED], ["OTHER", "Too big for the price"]] as const).filter(([k]) => k !== "ALREADY_CLEARED" || cur.snow).map(([k, l]) => (
-                <button type="button" key={k} onClick={() => { act(cur, "SKIPPED", { skipReason: k, ...(skipNote.trim() ? { skipNote: skipNote.trim() } : {}) }); setSkipNote(""); }} className={`${tile} text-center leading-tight last:odd:col-span-2`}>{l}</button>
+                <button type="button" key={k} onClick={() => { act(cur, "SKIPPED", { skipReason: k, ...(note.stop === cur.visitId && note.text.trim() ? { skipNote: note.text.trim() } : {}) }); }} className={`${tile} text-center leading-tight last:odd:col-span-2`}>{l}</button>
               ))}
             </div>
           </details>

@@ -5,7 +5,7 @@
 // they are, and sends the order through a token-checked server action that runs the same booking pipeline.
 // Layout: one page of numbered steps (what, when, where/who, anything else), each its own card, then a short
 // "check and send" summary above the one button. Every field stays mounted, so the payload is the same as ever.
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { CircleCheck, ImagePlus } from "lucide-react";
 import { AddressField } from "./address-field";
 import { FilePicker } from "./file-picker";
@@ -68,7 +68,7 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
   const [state, setState] = useState<{ status: "idle" | "sending" | "done" | "error"; msg?: string; at?: "services"; upload?: string; estimate?: string; id?: number; sent?: number; unsent?: number; lines?: string[]; next?: string }>({ status: "idle" });
   const shovel = picked.includes("Snow shovelling");
   const quoted = picked.some((s) => s !== "Snow shovelling") || (shovel && (known ?? size) === "Oversized"); // same rule as the server
-  const assess = picked.some((s) => s !== "Snow shovelling"); // these get an on-site look first (same rule as the server)
+  const looks = picked.filter((s) => s !== "Snow shovelling"), assess = looks.length > 0; // these get an on-site look first (same rule as the server)
   // The same sum as the server's estimate, for what is picked right now. A size we already hold brings its own extra sidewalk.
   const snow = estimate({ services: ["Snow shovelling"], plan, icemelt, size: known ?? size, extraWalk: known ? place!.extraWalk : extraWalk && size !== "Oversized" }, prices);
   const days = (slots?.days ?? []).filter((d) => d.windows.length);
@@ -126,7 +126,7 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
         <p className="mt-2 text-ink-soft">{state.next ?? "A confirmation is on its way, and Silas will be in touch to lock in a time."}</p>
         <dl className="mt-4 rounded-lg bg-tint p-4">
           {state.lines && state.lines.length > 0 && <div className="mb-3 border-b border-line pb-3"><dt className="text-sm font-medium text-ink-soft">What you booked</dt><dd><ul className="mt-1 space-y-0.5">{state.lines.map((l) => <li key={l}>{l}</li>)}</ul></dd></div>}
-          <div className="flex items-baseline justify-between gap-4"><dt className="font-semibold">Estimate<span className="block text-sm font-normal text-ink-soft">Tax included</span></dt><dd className="text-right font-display text-xl font-semibold tabular-nums">{state.estimate}</dd></div>
+          <div className="flex items-baseline justify-between gap-4">{state.estimate === "Quote" ? <><dt className="font-semibold">Price</dt><dd className="text-right font-semibold">We’ll send a price</dd></> : <><dt className="font-semibold">Estimate<span className="block text-sm font-normal text-ink-soft">Tax included</span></dt><dd className="text-right font-display text-xl font-semibold tabular-nums">{state.estimate}</dd></>}</div>
         </dl>
         {!!state.sent && <p className="mt-3 text-ink-soft">Got your {state.sent} photo{state.sent === 1 ? "" : "s"}, thanks.</p>}
         {!!state.unsent && <p role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 font-medium text-amber-950">{state.unsent} photo{state.unsent === 1 ? "" : "s"} didn’t send. Use the button below to try again.</p>}
@@ -170,51 +170,56 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
     </Step>
   );
 
+  // Opens under the snow row, wherever that is in the list (the grid packs the next service beside the row).
+  const snowOptions = (
+    <div className="space-y-4 rounded-lg bg-tint p-4 sm:col-span-2">
+      <fieldset>
+        <legend className="mb-2 font-display text-[1.05rem] font-semibold">Snow shovelling: how often?</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {["One-time visit", "Every snowfall"].map((p) => (
+            <label key={p} className={choice}><input type="radio" name="plan" checked={plan === p} onChange={() => setPlan(p)} className="size-5 shrink-0" />
+              <span><span className="font-semibold">{p}</span>{p === "Every snowfall" && words.planOff && <span className="block text-sm text-ink-soft">{words.planOff}</span>}</span></label>
+          ))}
+        </div>
+      </fieldset>
+      {!known && (
+        <fieldset>
+          <legend className="mb-2 font-semibold">How big is the driveway?</legend>
+          <div className="space-y-2">
+            {SIZE_OPTIONS.map(([v, d]) => (
+              <label key={v} className={choice}><input type="radio" name="size" value={v} checked={size === v} onChange={() => setSize(v)} className="size-5 shrink-0" /> <span><span className="font-semibold">{v}</span> <span className="block text-sm text-ink-soft">{d}{v === "Large" && words.large}</span></span></label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      <fieldset>
+        <legend className="mb-2 font-semibold">Add-ons</legend>
+        <div className="space-y-2">
+          {!known && <label className={choice}><input type="checkbox" name="extraWalk" checked={extraWalk} onChange={(e) => setExtraWalk(e.target.checked)} className="size-5 shrink-0" /> <span className="flex-1">Corner lot or extra sidewalk</span><span className="shrink-0 font-semibold tabular-nums">{words.walk}</span></label>}
+          <label className={choice}><input type="checkbox" name="icemelt" checked={icemelt} onChange={(e) => setIcemelt(e.target.checked)} className="size-5 shrink-0" /> <span className="flex-1">Add ice melt</span><span className="shrink-0 font-semibold tabular-nums">{words.iceMelt}</span></label>
+        </div>
+      </fieldset>
+      {!known && <p className="text-sm text-ink-soft">Prices are for the size you pick. We check every driveway on the map before the first visit; if it’s bigger, we’ll send you the right price to OK first.</p>}
+    </div>
+  );
+
   return (
     <form onSubmit={submit} className="grid gap-5">
       <Step id="book-what" n={at.what} of={steps} title="What do you need?" hint="Tick everything you&rsquo;d like done.">
         {needService && <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 font-medium text-red-900">{state.msg}</p>}
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid gap-2 sm:grid-flow-dense sm:grid-cols-2">
           {services.map((s) => (
-            <label key={s.label} className={`${choice} items-start py-3`}>
-              <input type="checkbox" checked={picked.includes(s.label)} className="mt-0.5 size-5 shrink-0"
-                onChange={(e) => setPicked((p) => (e.target.checked ? [...p, s.label] : p.filter((x) => x !== s.label)))} />
-              <span className="min-w-0 flex-1"><span className="font-semibold">{s.label}</span>{s.description && <span className="block text-sm text-ink-soft">{s.description}</span>}</span>
-              <span className={`shrink-0 tabular-nums ${s.price ? "font-semibold" : "text-ink-soft"}`}>{s.price ?? "Quote"}</span>
-            </label>
+            <Fragment key={s.label}>
+              <label className={`${choice} items-start py-3`}>
+                <input type="checkbox" checked={picked.includes(s.label)} className="mt-0.5 size-5 shrink-0"
+                  onChange={(e) => setPicked((p) => (e.target.checked ? [...p, s.label] : p.filter((x) => x !== s.label)))} />
+                <span className="min-w-0 flex-1"><span className="font-semibold">{s.label}</span>{s.description && <span className="block text-sm text-ink-soft">{s.description}</span>}</span>
+                <span className={`shrink-0 tabular-nums ${s.price ? "font-semibold" : "text-ink-soft"}`}>{s.price ?? "Quote"}</span>
+              </label>
+              {s.label === "Snow shovelling" && shovel && snowOptions}
+            </Fragment>
           ))}
         </div>
-        {shovel && (
-          <div className="mt-4 space-y-4 rounded-lg bg-tint p-4">
-            <fieldset>
-              <legend className="mb-2 font-display text-[1.05rem] font-semibold">Snow shovelling: how often?</legend>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {["One-time visit", "Every snowfall"].map((p) => (
-                  <label key={p} className={choice}><input type="radio" name="plan" checked={plan === p} onChange={() => setPlan(p)} className="size-5 shrink-0" />
-                    <span><span className="font-semibold">{p}</span>{p === "Every snowfall" && words.planOff && <span className="block text-sm text-ink-soft">{words.planOff}</span>}</span></label>
-                ))}
-              </div>
-            </fieldset>
-            {!known && (
-              <fieldset>
-                <legend className="mb-2 font-semibold">How big is the driveway?</legend>
-                <div className="space-y-2">
-                  {SIZE_OPTIONS.map(([v, d]) => (
-                    <label key={v} className={choice}><input type="radio" name="size" value={v} checked={size === v} onChange={() => setSize(v)} className="size-5 shrink-0" /> <span><span className="font-semibold">{v}</span> <span className="block text-sm text-ink-soft">{d}{v === "Large" && words.large}</span></span></label>
-                  ))}
-                </div>
-              </fieldset>
-            )}
-            <fieldset>
-              <legend className="mb-2 font-semibold">Add-ons</legend>
-              <div className="space-y-2">
-                {!known && <label className={choice}><input type="checkbox" name="extraWalk" checked={extraWalk} onChange={(e) => setExtraWalk(e.target.checked)} className="size-5 shrink-0" /> <span className="flex-1">Corner lot or extra sidewalk</span><span className="shrink-0 font-semibold tabular-nums">{words.walk}</span></label>}
-                <label className={choice}><input type="checkbox" name="icemelt" checked={icemelt} onChange={(e) => setIcemelt(e.target.checked)} className="size-5 shrink-0" /> <span className="flex-1">Add ice melt</span><span className="shrink-0 font-semibold tabular-nums">{words.iceMelt}</span></label>
-              </div>
-            </fieldset>
-            {!known && <p className="text-sm text-ink-soft">Prices are for the size you pick. We check every driveway on the map before the first visit; if it’s bigger, we’ll send you the right price to OK first.</p>}
-          </div>
-        )}
       </Step>
       {hasWhen && (
         <Step n={at.when} of={steps} title="When?">
@@ -222,7 +227,7 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
             {showTimes && (
               <fieldset className="min-w-0">
                 <legend className="font-semibold">When can we come take a look? <span className="font-normal text-ink-soft">(optional)</span></legend>
-                <p className="mb-3 text-ink-soft">We’ll come by, see the job and give you a price.</p>
+                <p className="mb-3 text-ink-soft">{shovel ? `For ${looks.length > 2 ? "the other work" : looks.join(" and ").toLowerCase()}: we’ll` : "We’ll"} come by, see the job and give you a price.</p>
                 <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-5 sm:px-5 [&::-webkit-scrollbar]:hidden">
                   {days.map((d) => <button key={d.date} type="button" aria-pressed={d.date === day.date} aria-label={dayName(d.date)} onClick={() => { setDayPick(d.date); setSlot(null); }}
                     className={`flex min-h-[68px] w-[4.5rem] flex-none flex-col items-center justify-center rounded-lg border leading-tight ${d.date === day.date ? "border-blue bg-blue/5" : "border-line bg-white hover:border-ink-faint/60"}`}>
@@ -242,7 +247,7 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
                 </div>
               </fieldset>
             )}
-            {showDate && <label className="block"><span className={labelCls}>Preferred date <span className="font-normal text-ink-soft">(optional)</span></span><input name="date" type="date" className={field} /></label>}
+            {showDate && <label className="block"><span className={labelCls}>{shovel && assess ? "Preferred date for the snow visit" : "Preferred date"} <span className="font-normal text-ink-soft">(optional)</span></span>{shovel && assess && <span className="mb-2 block text-ink-soft">When we come to shovel. Leave it blank for as soon as possible.</span>}<input name="date" type="date" className={field} /></label>}
           </div>
         </Step>
       )}
