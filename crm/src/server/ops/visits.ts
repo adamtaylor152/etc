@@ -1,12 +1,13 @@
 // Visit operations: the field flow (on my way -> arrived -> done / skip), scheduling and reopening.
-import { PRICE_BILLED } from "./visit-invoice";
+import { cad } from "../money";
+import { visitInvoice, type DoneProps } from "./visit-invoice";
 import { assertChecklistDone } from "./checklists";
 import { assertSigned } from "./signatures";
 import { Prisma, type SkipReason, type VisitState } from "@/generated/prisma/client";
 import { extrasOffered, STORM_CHARGE, type OverrideLine } from "../billing/charges";
 import { visitLinesLock } from "../status/job";
 import { dateOnly, todayLocal, toDbDate } from "../dates";
-import { billingEmailFor, invoiceFixedJob, invoiceUnbilled, issueInvoice, sendInvoice } from "./invoices";
+import { billingEmailFor, invoiceFixedJob, invoiceUnbilled, issueInvoice, sendInvoice, lockDone, voidInvoice } from "./invoices";
 import { rebuildCharges, rebuildStormCharges } from "./visit-charges";
 import { db } from "../db";
 import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
@@ -40,7 +41,7 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
 
     if (to === "SCHEDULED" && v.charges.some((c) => c.invoiceLineItemId)) throw new TransitionError("Already invoiced: void the invoice line first");
     // Any un-invoiced charges are rebuilt from scratch, so completing twice never double-bills (and a cancelled visit bills nothing).
-    if (v.state === "CANCELLED" && v.job.closedAt) throw new TransitionError("This job is closed: reopen the job first");
+    if (v.state === "CANCELLED" && v.job.closedAt && !v.redoReopenedJob) throw new TransitionError("This job is closed: reopen the job first");
     if (to === "SCHEDULED" || to === "COMPLETED" || to === "CANCELLED") await tx.visitCharge.deleteMany({ where: { visitId, invoiceLineItemId: null } });
 
     const data: Parameters<typeof tx.visit.update>[0]["data"] = { state: to };
@@ -71,9 +72,19 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
       // visit this was (not yet invoiced, and only when invoices on Done are on).
       const perVisit = lines.length > 0 && v.job.invoiceSchedule === "AFTER_EACH_VISIT";
       // Two people finishing its last two visits at once: the second waits here, then sees the first one done.
-      if (v.job.kind === "ONE_OFF" && v.job.billingType === "FIXED_PRICE") await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`done:${v.jobId}`}))`;
-      const fixed = settings.autoSendVisitInvoices && !v.isRedo && v.job.kind === "ONE_OFF" && v.job.billingType === "FIXED_PRICE" && v.job.lineItems.some((l) => l.totalCents > 0)
-        && !(await tx.visit.count({ where: { jobId: v.jobId, isRedo: false, state: { in: OPEN_VISIT } } })) && !(await tx.invoice.count({ where: { jobId: v.jobId, ...PRICE_BILLED } }));
+      if (v.job.kind === "ONE_OFF" && v.job.billingType === "FIXED_PRICE") await lockDone(tx, v.jobId);
+      const last = settings.autoSendVisitInvoices && !v.isRedo && v.job.kind === "ONE_OFF" && v.job.billingType === "FIXED_PRICE"
+        && !(await tx.visit.count({ where: { jobId: v.jobId, isRedo: false, state: { in: OPEN_VISIT } } }));
+      const others = last ? await tx.invoice.findMany({ where: { jobId: v.jobId, status: { not: "VOID" } }, select: { id: true, kind: true, lineItems: { select: { totalCents: true } } } }) : [];
+      const price = v.job.totalCents ?? v.job.lineItems.reduce((n, l) => n + l.totalCents, 0);
+      const fixed = last && !others.length && v.job.lineItems.some((l) => l.totalCents > 0);
+      // Some other invoice is on the job already, so the price isn't billed on its own: if those don't come to it, say so.
+      if (others.length && others.filter((i) => i.kind === "STANDARD").flatMap((i) => i.lineItems).reduce((n, l) => n + Math.max(0, l.totalCents), 0) < price) {
+        for (const to of env.ownerEmails) await enqueue(tx, {
+          businessId: user.businessId, template: "owner.notice", to, priority: 4, dedupeKey: `job:${v.jobId}:under-billed:${to}`,
+          props: { title: `Job #${v.job.number} is done: check what was billed`, body: `Its price is ${cad(price)}, and the invoices already on it come to less, so nothing more was billed by itself.`, path: `/jobs/${v.jobId}` },
+        });
+      }
       let issuedId: string | null = null;
       if (perVisit || fixed) {
         // A savepoint: if a deposit or credit is taken by a payment at this very moment, the invoice waits for the billing
@@ -95,7 +106,7 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
       let carrier: { status: string } | null = null;
       if (settings.visitDoneEmail && client.email && !client.emailBouncedAt) {
         carrier = await enqueue(tx, {
-          businessId: user.businessId, template: "visit.done", to: client.email, replyTo: env.helpEmail, priority: issuedId ? 3 : 5, props: { visitId },
+          businessId: user.businessId, template: "visit.done", to: client.email, replyTo: env.helpEmail, priority: issuedId ? 3 : 5, props: { visitId, invoiceId: issuedId ?? (await visitInvoice(tx, user.businessId, v))?.id ?? null, auto: fixed && !!issuedId },
           dedupeKey: `visit:${visitId}:done`, sendAfter: new Date(Date.now() + 5 * 60_000), clientId: client.id, entityType: "Visit", entityId: visitId,
         });
       }
@@ -126,8 +137,18 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     // by the same channels and rules as "all done" (text if they opted in and text updates are on; email unless it bounced).
     // Held 3 minutes so a mis-tap can be undone: reopening the visit removes whatever hasn't gone yet.
     // "All done" the same: it would go out for a visit that isn't, and without the invoice it was to carry.
-    const skipKeys = [`visit:${visitId}:skipped`, `visit:${visitId}:sms-skipped`, `visit:${visitId}:done`, `visit:${visitId}:sms-done`];
-    if (to === "SCHEDULED") await tx.emailMessage.deleteMany({ where: { businessId: user.businessId, dedupeKey: { in: skipKeys }, status: "QUEUED" } });
+    const skipKeys = [`visit:${visitId}:skipped`, `visit:${visitId}:sms-skipped`, `visit:${visitId}:sms-done`];
+    if (to === "SCHEDULED") {
+      const mail = await tx.emailMessage.findFirst({ where: { businessId: user.businessId, dedupeKey: `visit:${visitId}:done`, status: "QUEUED" } });
+      const held = mail && (await tx.emailMessage.deleteMany({ where: { id: mail.id, status: "QUEUED" } })).count ? (mail.props as DoneProps) : null;
+      await tx.emailMessage.deleteMany({ where: { businessId: user.businessId, dedupeKey: { in: skipKeys }, status: "QUEUED" } });
+      // That email was to carry an invoice nobody has seen. Made by Done: taken back, and the next Done makes a new one.
+      // The owner's own: it goes out by itself.
+      const inv = held?.invoiceId ? await tx.invoice.findFirst({ where: { id: held.invoiceId, status: "AWAITING_PAYMENT", amountPaidCents: 0, payments: { none: {} } } }) : null;
+      if (inv && !(await tx.activityEvent.count({ where: { entityType: "Invoice", entityId: inv.id, type: "invoice.sent" } }))) {
+        if (held!.auto) await voidInvoice(user, inv.id, "The visit was reopened before this was sent", tx); else await sendInvoice(user, inv.id, tx);
+      }
+    }
     if (to === "SKIPPED") {
       const settings = await getSettings(tx, user.businessId);
       if (settings.skipNotice && skipNotice(updated.skipReason, settings.skipNoticeReasons)) {

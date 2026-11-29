@@ -1,5 +1,4 @@
 // Billing run: everything done but not yet invoiced -> drafts -> review -> send the ticked ones.
-import { PRICE_BILLED } from "@/server/ops/visit-invoice";
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -30,7 +29,7 @@ export default async function Billing({ searchParams }: PageProps<"/billing">) {
     db.invoice.findMany({ where: { businessId: bid, status: "DRAFT" }, include: { client: true }, orderBy: { number: "asc" } }),
     // Fixed-price jobs with every visit done and no invoice yet.
     db.job.findMany({
-      where: { businessId: bid, billingType: "FIXED_PRICE", kind: { not: "RECURRING" }, closedAt: null, invoices: { none: PRICE_BILLED }, visits: { some: {}, every: { state: { in: ["COMPLETED", "SKIPPED", "CANCELLED"] } } } },
+      where: { businessId: bid, billingType: "FIXED_PRICE", kind: { not: "RECURRING" }, closedAt: null, invoices: { none: { status: { not: "VOID" } } }, visits: { some: {}, every: { state: { in: ["COMPLETED", "SKIPPED", "CANCELLED"] } } } },
       include: { client: true },
     }),
   ]);

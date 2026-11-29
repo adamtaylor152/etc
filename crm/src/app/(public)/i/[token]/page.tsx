@@ -112,7 +112,7 @@ export default async function PublicInvoice({ params, searchParams }: PageProps<
         {owing && (
           <div id="pay" className="no-print scroll-mt-4">
             <Card title="How to pay">
-              <InvoicePay token={token} balanceCents={balance} allowPartial={inv.allowPartial} etransfer={etransfer} etransferRef={inv.etransferRef} offerSave={!!cards && !card} tipOn={tips ? inv.totalCents : undefined} tip={tip} />
+              <InvoicePay tipSaved={tip === inv.tipChosenCents} token={token} balanceCents={balance} allowPartial={inv.allowPartial} etransfer={etransfer} etransferRef={inv.etransferRef} offerSave={!!cards && !card} tipOn={tips ? inv.totalCents : undefined} tip={tip} />
             </Card>
           </div>
         )}

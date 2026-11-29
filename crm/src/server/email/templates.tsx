@@ -8,7 +8,7 @@ import { autoPayPending, cardLabel, declineText } from "../billing/autopay";
 import { HubLink, OwnerNotice, PlanRenewal, PriceChange, QuoteApproved, QuoteSent, type QuoteEmailData } from "@/emails/quote";
 import { DailyDigest, ReviewRequest, VisitScheduled } from "@/emails/schedule";
 import { OnMyWay, OwnerSnowAlert, StormHeadsUp, VisitSkipped } from "@/emails/snow";
-import { visitInvoice } from "../ops/visit-invoice";
+import { carriedInvoice, type DoneProps } from "../ops/visit-invoice";
 import { skipNotice } from "../status/visit";
 import { OwnerPhotosUploaded, PhotoUploadRequest, VisitDone } from "@/emails/visit";
 import { beforeAfter, PHOTOS } from "../before-after";
@@ -93,7 +93,7 @@ const onSite = (from: Date | null, to: Date | null) => {
   return m < 2 || m > 12 * 60 ? null : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
 };
 
-const visitDone: Template<{ visitId: string }> = {
+const visitDone: Template<DoneProps> = {
   subject: () => "All done! Your before & after from etc.",
   async render(p, ctx) {
     const v = await db.visit.findUniqueOrThrow({
@@ -101,7 +101,7 @@ const visitDone: Template<{ visitId: string }> = {
       include: { job: { include: { client: true } }, property: true, attachments: PHOTOS },
     });
     const report = await mintToken(db, ctx.businessId, "VISIT_REPORT", { visitId: v.id, clientId: v.job.clientId });
-    const inv = await visitInvoice(db, ctx.businessId, v);
+    const inv = await carriedInvoice(db, ctx.businessId, p, v);
     const video = await beforeAfter(v, v.attachments);
     const snow = v.job.kind === "SNOW_PLAN" || v.job.title.startsWith("Snow"), mins = onSite(v.arrivedAt, v.completedAt);
     return (
@@ -122,7 +122,7 @@ const visitDone: Template<{ visitId: string }> = {
     );
   },
   attachments: async (p, ctx) => {
-    const inv = await visitInvoice(db, ctx.businessId, await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, select: { id: true, jobId: true, isRedo: true } }));
+    const inv = await carriedInvoice(db, ctx.businessId, p, await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, select: { id: true, jobId: true, isRedo: true } }));
     return inv ? [await invoicePdf(inv.id, ctx.businessId)] : [];
   },
 };
