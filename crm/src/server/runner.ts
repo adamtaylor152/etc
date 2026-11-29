@@ -78,11 +78,7 @@ export async function runStops(businessId: string, date: string, userId: string 
   const who = await db.visitAssignee.findMany({ where: { visitId: { in: visits.map((v) => v.id) }, user: { active: true } }, include: { user: { select: { name: true, email: true } } } });
   const started = await startedBy(businessId, visits);
   const crew = await crewFieldsFor(businessId, visits.map((v) => ({ clientId: v.job.client.id, property: v.property })));
-  const needs = new Map<string, string>();
-  for (const v of visits.filter((x) => OPEN_VISIT.includes(x.state) && (x.job.checklistTemplateId || x.job.requireSignature))) {
-    const left = await beforeDone(businessId, v.id, v.job.requireSignature);
-    if (left) needs.set(v.id, left);
-  }
+  const needs = await beforeDone(businessId, visits.filter((x) => OPEN_VISIT.includes(x.state) && (x.job.checklistTemplateId || x.job.requireSignature)));
   return visits.map((v, i): RunStop => ({
     visitId: v.id, client: clientName(v.job.client), phone: v.job.client.phone, address: v.property.formatted.replace(/, Calgary.*$/, ""),
     lat: v.property.lat, lng: v.property.lng, access: [v.property.accessNotes, ...crew[i]].filter(Boolean).join(" · ") || null, gate: v.property.gateCode, pets: v.property.petNotes, hazards: v.property.hazards,
@@ -114,7 +110,7 @@ export async function crewFieldsFor(businessId: string, stops: { clientId: strin
 export async function dayLines(businessId: string, userId: string, date: string) {
   const mine = { businessId, assignees: { some: { userId } } };
   const [visits, tasks] = await Promise.all([
-    db.visit.findMany({ where: { ...mine, scheduledDate: toDbDate(date), state: { notIn: ["CANCELLED", "SKIPPED"] } }, include: { job: { select: { kind: true, title: true } }, property: { select: { formatted: true } } }, orderBy: [{ startAt: "asc" }, { routeSort: "asc" }] }),
+    db.visit.findMany({ where: { ...mine, AND: [onDay(date)], state: { notIn: ["CANCELLED", "SKIPPED"] } }, include: { job: { select: { kind: true, title: true } }, property: { select: { formatted: true } } }, orderBy: [{ startAt: "asc" }, { routeSort: "asc" }] }),
     db.task.findMany({ where: { ...mine, date: toDbDate(date), completedAt: null }, orderBy: { startAt: "asc" } }),
   ]);
   const props = new Map((await db.property.findMany({ where: { businessId, id: { in: tasks.map((t) => t.propertyId).filter((x): x is string => !!x) } }, select: { id: true, formatted: true } })).map((p) => [p.id, p.formatted]));

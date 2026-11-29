@@ -1,4 +1,5 @@
 // One person: how they are doing today, and their profile, hours, phone and access, each on its own tab.
+import { onDay } from "@/server/routing";
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -66,7 +67,7 @@ export default async function PersonPage({ params, searchParams }: PageProps<"/s
     db.timeEntry.findFirst({ where: { businessId: bid, userId: id, endedAt: null }, orderBy: { startedAt: "desc" } }),
     weekMinutes(bid, id),
     tipsByPerson(bid, monday, addDays(monday, 6), id),
-    db.visit.findMany({ where: { businessId: bid, scheduledDate: toDbDate(today), state: { not: "CANCELLED" }, assignees: { some: { userId: id } } }, include: { property: { select: { formatted: true } }, job: { select: { title: true, client: true } } }, orderBy: [{ startAt: "asc" }, { createdAt: "asc" }] }),
+    db.visit.findMany({ where: { businessId: bid, AND: [onDay(today)], state: { not: "CANCELLED" }, assignees: { some: { userId: id } } }, include: { property: { select: { formatted: true } }, job: { select: { title: true, client: true } } }, orderBy: [{ startAt: "asc" }, { createdAt: "asc" }] }),
     db.task.count({ where: { businessId: bid, completedAt: null, assignees: { some: { userId: id } } } }),
     db.softphone.findMany({ where: { businessId: bid, userId: id }, orderBy: { seenAt: "desc" } }),
     db.pushSubscription.count({ where: { userId: id } }),

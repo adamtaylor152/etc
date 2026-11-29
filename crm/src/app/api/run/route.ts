@@ -8,7 +8,7 @@ import { crewSize } from "@/server/ops/drive-size";
 import { todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
 import { skippedByPerson, addReturnVisit, transitionVisit } from "@/server/ops/visits";
-import { runStops, visitScope } from "@/server/runner";
+import { startedBy, runStops, visitScope } from "@/server/runner";
 import { TransitionError } from "@/server/status/visit";
 
 export async function GET(req: Request) {
@@ -72,7 +72,9 @@ export async function POST(req: Request) {
   if (v.state === to || v.state === "SKIPPED" || v.state === "CANCELLED" || (ORDER.indexOf(v.state) >= ORDER.indexOf(to) && to !== "SKIPPED")) {
     // Someone else got there first: said, not swallowed.
     const by = v.state === "COMPLETED" && v.completedById && v.completedById !== user.id ? await db.user.findUnique({ where: { id: v.completedById }, select: { name: true, email: true } }) : null;
-    return Response.json({ ok: true, state: v.state, noop: true, ...(by ? { by: by.name || by.email.split("@")[0] } : {}) });
+    const there = v.state === "IN_PROGRESS" ? (await startedBy(user.businessId, [v])).get(v.id) : null;
+    const on = there && there !== user.id ? await db.user.findUnique({ where: { id: there }, select: { name: true, email: true } }) : null;
+    return Response.json({ ok: true, state: v.state, noop: true, ...(on ? { on: on.name || on.email.split("@")[0] } : {}), ...(by ? { by: by.name || by.email.split("@")[0] } : {}) });
   }
   try {
     await transitionVisit(user, v.id, to, {

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bell, BellOff, ChevronDown, LogOut, Menu, MessageSquare, Plus, Settings, X } from "lucide-react";
-import { usePush } from "@/components/sw-register";
+import { WarnUnsent, usePush } from "@/components/sw-register";
 import { Phone } from "@/components/phone-dock/phone";
 import { figure } from "@/components/ui";
 import { CREATE, NAV, isActive } from "./nav";
@@ -89,7 +89,7 @@ function Sidebar({ counts, onNavigate }: { counts: { unread: number; toMatch: nu
   );
 }
 
-function AccountMenu({ email, name, signOut, pushKey }: { email: string; name: string | null; signOut: (f: FormData) => Promise<void>; pushKey: string | null }) {
+function AccountMenu({ email, name, me, signOut, pushKey }: { email: string; name: string | null; me: string; signOut: (f: FormData) => Promise<void>; pushKey: string | null }) {
   const { open, setOpen, ref } = usePopover();
   const push = usePush(pushKey);
   return (
@@ -110,14 +110,14 @@ function AccountMenu({ email, name, signOut, pushKey }: { email: string; name: s
               <span>{push.label}<span className="block text-xs font-normal text-ink-soft">On this device</span></span>
             </button>
           )}
-          <form action={signOut}><button role="menuitem" className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm font-semibold hover:bg-tint max-sm:min-h-11"><LogOut className="size-4" aria-hidden />Sign out</button></form>
+          <form action={signOut}><WarnUnsent me={me} /><button role="menuitem" className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm font-semibold hover:bg-tint max-sm:min-h-11"><LogOut className="size-4" aria-hidden />Sign out</button></form>
         </div>
       )}
     </div>
   );
 }
 
-export function AppShell({ children, counts, email, name, signOut, pushKey, phone }: { children: ReactNode; counts: { unread: number; toMatch: number }; email: string; name: string | null; signOut: (f: FormData) => Promise<void>; pushKey: string | null; phone: boolean }) {
+export function AppShell({ children, counts, email, name, me, signOut, pushKey, phone }: { children: ReactNode; counts: { unread: number; toMatch: number }; email: string; me: string; name: string | null; signOut: (f: FormData) => Promise<void>; pushKey: string | null; phone: boolean }) {
   const [drawer, setDrawer] = useState<string | null>(null); // the path the drawer was opened on: navigating closes it
   const path = usePathname();
   // Ask the service worker to keep a copy of each page opened here, to show with no signal (public/sw.js "message").
@@ -164,7 +164,7 @@ export function AppShell({ children, counts, email, name, signOut, pushKey, phon
           {counts.toMatch > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-amber-400 px-1 text-center text-[10px] font-bold leading-4 text-night">{figure(counts.toMatch)}</span>}
         </Link>
         <div className="max-sm:ml-1 lg:hidden"><CreateMenu align="right" /></div>
-        <AccountMenu email={email} name={name} signOut={signOut} pushKey={pushKey} />
+        <AccountMenu email={email} name={name} me={me} signOut={signOut} pushKey={pushKey} />
       </header>
       <main id="main" className="mx-auto max-w-[84rem] px-4 pb-24 pt-5 sm:px-6 sm:pt-7 lg:px-8 lg:pb-10">{children}</main>
     </div>

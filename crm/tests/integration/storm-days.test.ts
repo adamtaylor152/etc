@@ -1,6 +1,6 @@
 // Storms past 24 hours, against a real database: each plan's next visit is added once, priced by its own new snow.
 import { expect, it, vi } from "vitest";
-import { addDays, todayLocal, toDbDate } from "@/server/dates";
+import { addDays, localDayStart, todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
 import { addPush, addStormDays, pushSize, setStormDepth } from "@/server/ops/storms";
 import { setJobClosed, updatePlan } from "@/server/ops/jobs";
@@ -192,11 +192,13 @@ it("a depth lowered by mistake and put back brings the stop back, once; one a pe
 it("after midnight, what a storm still going left to do is on today's route; a finished storm's isn't", async () => {
   const s = await setup();
   const yesterday = toDbDate(addDays(todayLocal(), -1));
-  const j = await s.plan({}, { state: "SCHEDULED", completedAt: null, scheduledDate: yesterday }), done = await s.plan({}, { scheduledDate: yesterday });
+  const j = await s.plan({}, { state: "SCHEDULED", completedAt: null, scheduledDate: yesterday }), done = await s.plan({}, { scheduledDate: yesterday, completedAt: new Date(localDayStart(todayLocal()).getTime() - H) });
   const mine = async () => (await runStops(s.user.businessId, todayLocal(), s.user.id)).map((x) => x.visitId);
   const id = async (job: string) => (await db.visit.findFirstOrThrow({ where: { jobId: job } })).id;
   expect(await mine()).toEqual([await id(j.id)]);
-  expect(await mine()).not.toContain(await id(done.id));
+  expect(await mine()).not.toContain(await id(done.id)); // done before midnight: last night's
+  await transitionVisit(s.user, await id(j.id), "COMPLETED");
+  expect(await mine()).toEqual([await id(j.id)]); // done since: still on tonight's list, so the count is right
   await db.snowEvent.update({ where: { id: s.ev.id }, data: { status: "COMPLETED" } });
   expect(await mine()).toEqual([]);
 });

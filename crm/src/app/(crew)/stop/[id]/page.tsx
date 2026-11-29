@@ -29,7 +29,7 @@ export default async function Stop({ params, searchParams }: PageProps<"/stop/[i
   if (!v) notFound();
   const signed = await db.signature.findFirst({ where: { visitId: v.id, kind: "VISIT" }, orderBy: { signedAt: "desc" } });
   const open = ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(v.state);
-  const back = `/run?date=${dateOnly(v.scheduledDate) ?? todayLocal()}`;
+  const day = dateOnly(v.scheduledDate), back = day && day > todayLocal() ? `/run?date=${day}` : "/run"; // an earlier day's that's still open is on today's route
   const [crew] = await crewFieldsFor(v.businessId, [{ clientId: v.job.clientId, property: v.property }]); // only "Show to crew" fields
   const notes = [v.instructions ?? v.job.instructions, ...crew].filter(Boolean).join("\n");
   return (
