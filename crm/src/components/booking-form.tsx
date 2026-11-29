@@ -67,7 +67,7 @@ export function BookingForm({ services, prices, phone, termsUrl, mapsKey, refCod
   const [icemelt, setIcemelt] = useState(false);
   const [clearCars, setClearCars] = useState(0);
   const [photos, setPhotos] = useState<File[]>([]);
-  const [state, setState] = useState<{ status: "idle" | "sending" | "done" | "error"; msg?: string; at?: "services"; upload?: string; estimate?: string; id?: number; sent?: number; unsent?: number; lines?: string[]; next?: string }>({ status: "idle" });
+  const [state, setState] = useState<{ status: "idle" | "sending" | "done" | "error"; msg?: string; at?: "services"; upload?: string; estimate?: string; id?: number; sent?: number; unsent?: number; lines?: string[]; next?: string; address?: string }>({ status: "idle" });
   const shovel = picked.includes("Snow shovelling");
   const quoted = picked.some((s) => s !== "Snow shovelling") || (shovel && (known ?? size) === "Oversized"); // same rule as the server
   const looks = picked.filter((s) => s !== "Snow shovelling"), assess = looks.length > 0; // these get an on-site look first (same rule as the server)
@@ -118,7 +118,7 @@ export function BookingForm({ services, prices, phone, termsUrl, mapsKey, refCod
       if (!r?.ok) break; // booking is in; the done screen links to the photo page for the rest
       sent++;
     }
-    setState({ status: "done", upload: data.uploadUrl, estimate: data.estimate, id: data.id, sent, unsent: send.length - sent, lines: data.lines, next: data.next });
+    setState({ status: "done", upload: data.uploadUrl, estimate: data.estimate, id: data.id, sent, unsent: send.length - sent, lines: data.lines, next: data.next, address: place?.address ?? String(f.get("formatted") ?? "") });
   }
 
   if (state.status === "done") {
@@ -127,8 +127,10 @@ export function BookingForm({ services, prices, phone, termsUrl, mapsKey, refCod
         <CircleCheck className="size-9 text-emerald-600" strokeWidth={1.75} aria-hidden />
         <h2 className="mt-3 font-display text-2xl font-semibold leading-tight">Thanks, neighbour. Booking #{state.id} is in.</h2>
         <p className="mt-2 text-ink-soft">{state.next ?? "A confirmation is on its way by email."}</p>
+        <p className="mt-2 text-ink-soft">To change or cancel, reply to your confirmation email or call {prettyPhone(phone)} before the crew is on the way. There’s no charge for work we haven’t started.</p>
         <dl className="mt-4 rounded-lg bg-tint p-4">
           {state.lines && state.lines.length > 0 && <div className="mb-3 border-b border-line pb-3"><dt className="text-sm font-medium text-ink-soft">What you booked</dt><dd><ul className="mt-1 space-y-0.5">{state.lines.map((l) => <li key={l}>{l}</li>)}</ul></dd></div>}
+          {state.address && <div className="mb-3 border-b border-line pb-3"><dt className="text-sm font-medium text-ink-soft">Where</dt><dd className="mt-1">{state.address}</dd></div>}
           <div className="flex items-baseline justify-between gap-4">{state.estimate === "Quote" ? <><dt className="font-semibold">Price</dt><dd className="text-right font-semibold">We’ll send a price</dd></> : <><dt className="font-semibold">Estimate<span className="block text-sm font-normal text-ink-soft">Tax included</span></dt><dd className="text-right font-display text-xl font-semibold tabular-nums">{state.estimate}</dd></>}</div>
         </dl>
         {!!state.sent && <p className="mt-3 text-ink-soft">Got your {state.sent} photo{state.sent === 1 ? "" : "s"}, thanks.</p>}
