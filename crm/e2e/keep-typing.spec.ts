@@ -24,11 +24,11 @@ test.describe("owner", () => {
   test("a task that ends before it starts", async ({ page }) => {
     await page.goto("/tasks/new?date=2031-05-01&time=15:00");
     await page.getByLabel("Title").fill("Pick up salt");
-    await page.getByLabel("End", { exact: true }).fill("14:00");
+    await page.locator("input[name=endTime]").fill("14:00");
     await page.getByRole("button", { name: "Create task" }).click();
     await expect(page.getByText("The end time is before the start time", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Title")).toHaveValue("Pick up salt");
-    await expect(page.getByLabel("End", { exact: true })).toHaveValue("14:00");
+    await expect(page.locator("input[name=endTime]")).toHaveValue("14:00");
   });
 });
 
