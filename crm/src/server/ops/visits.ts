@@ -149,6 +149,13 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
       if (inv && !(await tx.activityEvent.count({ where: { entityType: "Invoice", entityId: inv.id, type: "invoice.sent" } }))) {
         if (held!.auto) await voidInvoice(user, inv.id, "The visit was reopened before this was sent", tx); else await sendInvoice({ id: null, businessId: user.businessId }, inv.id, tx); // no actor: a client with no email doesn't stop the reopen
       }
+      // A price already billed (sent, part-paid, covered by a credit) is the owner's to keep or take back: tell them.
+      const stands = v.job.kind === "ONE_OFF" && v.job.billingType === "FIXED_PRICE" && !v.isRedo
+        ? await tx.invoice.findFirst({ where: { jobId: v.jobId, kind: "STANDARD", status: { in: ["AWAITING_PAYMENT", "PAID"] } }, orderBy: { number: "desc" } }) : null;
+      if (stands) for (const to of env.ownerEmails) await enqueue(tx, {
+        businessId: user.businessId, template: "owner.notice", to, priority: 4, dedupeKey: `invoice:${stands.id}:reopened:${visitId}:${to}`,
+        props: { title: `Job #${v.job.number} was reopened after it was invoiced`, body: `Invoice #${stands.number} (${cad(stands.totalCents)}) still stands. Keep it if the work will be finished, or void it if it won't.`, path: `/invoices/${stands.id}` },
+      });
     }
     if (to === "SKIPPED") {
       const settings = await getSettings(tx, user.businessId);
@@ -296,7 +303,11 @@ export async function setVisitLines(user: Actor, visitId: string, lines: Overrid
 export async function deleteVisit(user: Actor, visitId: string) {
   const v = await db.visit.findFirstOrThrow({ where: { id: visitId, businessId: user.businessId }, include: { charges: true } });
   if (v.state === "COMPLETED" || v.charges.length) throw new TransitionError("Completed visits can't be deleted; reopen it first");
-  await db.visit.delete({ where: { id: visitId } });
+  await db.$transaction(async (tx) => {
+    await tx.visit.delete({ where: { id: visitId } });
+    // A redo that reopened a closed job: without it, and with nothing else planned, the job is closed again.
+    if (v.redoReopenedJob && OPEN_VISIT.includes(v.state) && !(await tx.visit.count({ where: { jobId: v.jobId, state: { in: OPEN_VISIT } } }))) await tx.job.update({ where: { id: v.jobId }, data: { closedAt: new Date() } });
+  });
 }
 
 /** Calendar drag with times (week/day view): date + optional start/end; no time = anytime that day. */

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bookRedo, type RedoInput } from "@/server/ops/redo";
 import { jobProfit } from "@/server/ops/costing";
 import { createStorm } from "@/server/ops/storms";
-import { addVisitExtra, setVisitLines, transitionVisit } from "@/server/ops/visits";
+import { addVisitExtra, deleteVisit, setVisitLines, transitionVisit } from "@/server/ops/visits";
 import { tools } from "@/server/ops/voice";
 import { dateOnly, todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
@@ -63,6 +63,14 @@ describe("booking a redo", () => {
     await bookRedo(s.staff({ confirmLate: true, date: todayLocal() }));
     expect(await redos(s.visit.id)).toHaveLength(1);
     expect(await db.activityEvent.findFirst({ where: { businessId: s.bid, type: "visit.redo_booked" } })).toMatchObject({ actorUserId: s.a.id, data: { late: true, via: "staff" } });
+  });
+  it("deleting a redo that reopened its job closes the job again", async () => {
+    const s = await setup();
+    await db.job.update({ where: { id: s.job.id }, data: { closedAt: new Date() } });
+    await bookRedo(s.mine);
+    expect((await db.job.findUniqueOrThrow({ where: { id: s.job.id } })).closedAt).toBeNull();
+    await deleteVisit({ id: s.a.id, businessId: s.bid } as never, (await redos(s.visit.id))[0].id);
+    expect((await db.job.findUniqueOrThrow({ where: { id: s.job.id } })).closedAt).not.toBeNull();
   });
   it("within 24 hours staff aren't asked to confirm", async () => {
     const s = await setup();

@@ -65,6 +65,8 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
         </>}
       />
       <Flash error={sp.error} />
+      {sp.done === "depth" && <Notice tone="good">Depth saved. Visits and prices follow it.</Notice>}
+      {sp.done === "push" && <Notice tone="good">Push added. Its visits are on today’s route.</Notice>}
       <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="To do" value={open} tone={open > 0 && bylaw?.level === "over" ? "bad" : open > 0 && bylaw?.level === "soon" ? "warn" : undefined} />
         <Stat label="Done" value={done} tone={done > 0 ? "good" : undefined} />

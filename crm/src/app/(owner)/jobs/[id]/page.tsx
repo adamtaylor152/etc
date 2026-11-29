@@ -128,6 +128,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
         </>}
       />
       <Flash error={sp.error} />
+      {sp.made && <Notice tone="good">Job #{job.number} made from the quote.</Notice>}
       {sp.spent && <Notice tone="good">Expense added.</Notice>}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         {/* Left: the work, and what it has earned. */}
