@@ -4,10 +4,9 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { HubOrderResult } from "@/components/booking-form";
-import { bookingPrices, placeBooking } from "@/server/booking/create";
-import { slotText } from "@/server/booking/slots";
+import { bookingPrices, nextSteps, placeBooking } from "@/server/booking/create";
 import { BookingError, bookingLabels, requireTerms, serviceLines, validate } from "@/server/booking/validate";
-import { prettyDate, todayLocal } from "@/server/dates";
+import { todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
 import { enqueue, kickOutbox } from "@/server/email/outbox";
 import { env } from "@/server/env";
@@ -80,13 +79,7 @@ export async function hubOrder(token: string, raw: unknown): Promise<HubOrderRes
   const head = await headers();
   const res = await placeBooking(booking, d.slot, { businessId: client.businessId, source: "CLIENT_HUB", clientId: client.id, propertyId: property?.id, raw: d, ip: clientIp(head) ?? undefined, userAgent: head.get("user-agent") ?? undefined }); // kept with the terms they accepted
   if (!res) return { ok: false, error: "Sorry, that time just filled up. Please pick another.", slotTaken: true };
-  // What happens next: shovelling at a fixed price is booked (it has a job); anything else gets a look and a price first.
-  const next = [
-    !res.jobId ? "" : booking.plan === "Every snowfall" ? "You’re on the snow route: we’ll clear it after every snowfall." : `Shovelling is booked${booking.date ? ` for ${prettyDate(booking.date)}` : ": we’ll be there as soon as we can"}.`,
-    res.jobId && booking.services.length === 1 ? "" : res.slot ? `We’ll come take a look ${slotText(res.slot)} and give you a price.` : "Silas will look it over and send you a price.",
-    client.email.trim() && `A confirmation is on its way to ${client.email}.`,
-  ].filter(Boolean).join(" ");
-  return { ok: true, id: res.number, estimate: booking.estimate, ...(res.uploadUrl ? { uploadUrl: res.uploadUrl } : {}), lines: serviceLines(booking), next };
+  return { ok: true, id: res.number, estimate: booking.estimate, ...(res.uploadUrl ? { uploadUrl: res.uploadUrl } : {}), lines: serviceLines(booking), next: nextSteps(booking, res, client.email) };
 }
 
 /** Client turns ice melt or extra sidewalk on or off for their plan. Charged with each clearing from the next visit on. */

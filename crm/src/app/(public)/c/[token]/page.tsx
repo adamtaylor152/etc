@@ -1,6 +1,6 @@
 // Client confirms an upcoming visit, or asks for a different time (owners get notified; shows on the calendar).
 import { CalendarDays, MapPin } from "lucide-react";
-import { Cta, Done, Help, LinkProblem, PageTitle, Tap } from "@/components/public/kit";
+import { Cta, Done, Help, ExpiredLink, LinkProblem, PageTitle, Tap } from "@/components/public/kit";
 import { Card, inputCls, Notice } from "@/components/ui";
 import { dateOnly, prettyDate } from "@/server/dates";
 import { db } from "@/server/db";
@@ -17,7 +17,7 @@ export default async function ConfirmVisit({ params, searchParams }: PageProps<"
   const { token } = await params;
   const sp = await searchParams;
   const t = await peekToken(db, token, ["VISIT_CONFIRM"]);
-  if (!t.ok || !t.token.visitId) return <LinkProblem title="This link has expired">Give us a call or text if anything changed.</LinkProblem>;
+  if (!t.ok || !t.token.visitId) return <ExpiredLink />;
   const v = await db.visit.findUniqueOrThrow({ where: { id: t.token.visitId }, include: { job: { include: { client: true } }, property: true, assignees: true } });
   const settings = await getSettings(db, v.businessId);
   const when = `${prettyDate(dateOnly(v.scheduledDate))}${arrivalWords(v, settings.arrivalWindows)}`;

@@ -126,7 +126,7 @@ export function BookingForm({ services, prices, phone, termsUrl, mapsKey, refCod
       <section role="status" className="rounded-xl border border-line bg-white p-5 shadow-card sm:p-6">
         <CircleCheck className="size-9 text-emerald-600" strokeWidth={1.75} aria-hidden />
         <h2 className="mt-3 font-display text-2xl font-semibold leading-tight">Thanks, neighbour. Booking #{state.id} is in.</h2>
-        <p className="mt-2 text-ink-soft">{state.next ?? "A confirmation is on its way, and Silas will be in touch to lock in a time."}</p>
+        <p className="mt-2 text-ink-soft">{state.next ?? "A confirmation is on its way by email."}</p>
         <dl className="mt-4 rounded-lg bg-tint p-4">
           {state.lines && state.lines.length > 0 && <div className="mb-3 border-b border-line pb-3"><dt className="text-sm font-medium text-ink-soft">What you booked</dt><dd><ul className="mt-1 space-y-0.5">{state.lines.map((l) => <li key={l}>{l}</li>)}</ul></dd></div>}
           <div className="flex items-baseline justify-between gap-4">{state.estimate === "Quote" ? <><dt className="font-semibold">Price</dt><dd className="text-right font-semibold">We’ll send a price</dd></> : <><dt className="font-semibold">Estimate<span className="block text-sm font-normal text-ink-soft">Tax included</span></dt><dd className="text-right font-display text-xl font-semibold tabular-nums">{state.estimate}</dd></>}</div>

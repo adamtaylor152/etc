@@ -2,7 +2,7 @@
 // commit, keeping the Python site's rule: a mail outage never loses a booking.
 import type { ClientSource, PaymentMethod, Prisma } from "@/generated/prisma/client";
 import { communityFor } from "../communities";
-import { todayLocal, toDbDate } from "../dates";
+import { prettyDate, todayLocal, toDbDate } from "../dates";
 import { db, type Tx } from "../db";
 import { env } from "../env";
 import { enqueue, kickOutbox } from "../email/outbox";
@@ -13,7 +13,7 @@ import { BASE_NAME, carsPrice, snowCharge, snowPrices, sizeFromLabel, WALK_NAME 
 import { bookAssessment, claimSlot, slotText } from "./slots";
 import { money } from "../money";
 import { carsOn, CARS_NAME } from "../billing/charges";
-import { carsWords, OTHER, priceLabels, SEED_PRICES, serviceLines, whenText, type Booking, type EstimatePrices } from "./validate";
+import { carsAddOn, OTHER, priceLabels, SEED_PRICES, serviceLines, whenText, type Booking, type EstimatePrices } from "./validate";
 
 export type BookingMeta = {
   businessId: string; source: ClientSource; ip?: string; userAgent?: string; raw?: unknown;
@@ -173,7 +173,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
         }
         replaced = waiting.length;
         // They already have this plan: booking again doesn't change it, so the owner hears what was asked for on top.
-        const asked = open ? [b.icemelt && !open.iceMelt && "ice melt", b.clearCars > carsOn(open.lineItems) && carsWords(b.clearCars)].filter(Boolean) : [];
+        const asked = open ? [b.icemelt && !open.iceMelt && "ice melt", b.clearCars > carsOn(open.lineItems) && carsAddOn(b.clearCars)].filter(Boolean) : [];
         if (asked.length && meta.sendEmails !== false) for (const to of env.ownerEmails) await enqueue(tx, {
           businessId, template: "owner.notice", to, priority: 2, dedupeKey: `request:${request.id}:plan-addons:${to}`,
           props: { title: `${b.name} booked a plan they already have`, body: `They asked for ${asked.join(" and ")}, which their plan doesn't have. Nothing was changed: add it on the plan if they want it.`, path: `/jobs/${job.id}` },
@@ -264,4 +264,14 @@ export async function placeBooking(b: Booking, pickedSlot: unknown, meta: Bookin
   const res = await createBooking(b, { ...meta, when: slot ? `Assessment visit ${slotText(slot)}` : undefined });
   if (slot) await bookAssessment(meta.businessId, res.requestId, slot).catch((e) => console.error("assessment", e)); // booking is saved either way
   return { ...res, slot };
+}
+
+/** What happens next, for the screen shown after booking (the public form and the client hub): shovelling at a fixed
+ *  price is booked (it has a job); anything else gets a look and a price first. */
+export function nextSteps(b: Pick<Booking, "plan" | "date" | "services">, res: NonNullable<Awaited<ReturnType<typeof placeBooking>>>, email: string) {
+  return [
+    !res.jobId ? "" : b.plan === "Every snowfall" ? "You’re on the snow route: we’ll clear it after every snowfall." : `Shovelling is booked${b.date ? ` for ${prettyDate(b.date)}` : ": we’ll be there as soon as we can"}.`,
+    res.jobId && b.services.length === 1 ? "" : res.slot ? `We’ll come take a look ${slotText(res.slot)} and give you a price.` : "Silas will look it over and send you a price.",
+    email.trim() && `A confirmation is on its way to ${email.trim()}.`,
+  ].filter(Boolean).join(" ");
 }

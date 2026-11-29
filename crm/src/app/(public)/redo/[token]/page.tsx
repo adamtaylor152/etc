@@ -1,5 +1,5 @@
 // Not happy with a visit? The client says what wasn't right and picks when we come back, at no charge.
-import { Cta, Done, Help, LinkProblem, PageTitle, tap } from "@/components/public/kit";
+import { Cta, Done, Help, ExpiredLink, LinkProblem, PageTitle, tap } from "@/components/public/kit";
 import { KeepForm } from "@/components/keep-form";
 import { Card, inputCls } from "@/components/ui";
 import { redoTimes } from "@/server/booking/slots";
@@ -18,7 +18,7 @@ export default async function Redo({ params }: PageProps<"/redo/[token]">) {
   const { token } = await params;
   const t = await peekToken(db, token, ["VISIT_REPORT"]);
   const v = t.ok && t.token.visitId ? await loadForRedo({ id: t.token.visitId, job: { clientId: t.token.clientId ?? "" } }) : null;
-  if (!v) return <LinkProblem title="This link has expired">Give us a call or text and we’ll make it right.</LinkProblem>;
+  if (!v) return <ExpiredLink />;
   const settings = await getSettings(db, v.businessId);
   const help = <Help phone={env.phone} email={env.helpEmail} />;
   const what = v.job.kind === "SNOW_PLAN" ? "Snow clearing" : v.job.title;
