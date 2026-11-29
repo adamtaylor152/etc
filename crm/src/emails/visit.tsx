@@ -87,6 +87,12 @@ function Pay({ d }: { d: InvoiceEmailData }) {
   );
 }
 
+/** Up to three figures side by side (a phone has no room for more); four go two and two. */
+function rows<T>(all: T[]) {
+  const n = all.length === 4 ? 2 : 3;
+  return Array.from({ length: Math.ceil(all.length / n) }, (_, i) => all.slice(i * n, i * n + n));
+}
+
 export function VisitDone(p: VisitDoneProps) {
   const first = firstName(p.name), d = p.d, paid = !!p.paid;
   const before = p.photos.filter((x) => x.kind === "BEFORE"), after = p.photos.filter((x) => x.kind === "AFTER");
@@ -103,14 +109,14 @@ export function VisitDone(p: VisitDoneProps) {
       </tr>
       {p.stats.length > 0 && (
         <tr><td style={{ background: "#1b2b4f", padding: "16px 12px" }}>
-          <Table><tr>
-            {p.stats.map((s) => (
-              <td key={s.label} align="center" width={`${Math.floor(100 / p.stats.length)}%`} style={{ padding: "0 4px" }}>
+          {rows(p.stats).map((row, i) => <Table key={i} style={i ? { marginTop: 14 } : undefined}><tr>
+            {row.map((s) => (
+              <td key={s.label} align="center" width={`${Math.floor(100 / row.length)}%`} style={{ padding: "0 4px" }}>
                 <span style={{ display: "block", fontFamily: FONT, fontSize: 22, fontWeight: 700, color: "#ffffff" }}>{s.value}</span>
                 <span style={{ display: "block", fontFamily: BODY_FONT, fontSize: 12, color: "#9fb3d9" }}>{s.label}</span>
               </td>
             ))}
-          </tr></Table>
+          </tr></Table>)}
         </td></tr>
       )}
       <tr><td className="px" style={{ padding: "28px 32px 4px" }}>

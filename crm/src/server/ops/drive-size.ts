@@ -1,7 +1,7 @@
 // Driveway size pricing for snow shovelling. Clients pick a size when booking; an owner checks it on the satellite view
 // before the first visit. Smaller or same: price applied. Bigger: the job is held and the client gets a link to OK the
 // new price (or cancel). Oversized: held until someone sends a quote.
-import { CARS_KEY, CARS_NAME, carsOn, isCars, WALK_PREFIX } from "../billing/charges";
+import { CARS_KEY, CARS_NAME, carsOn, chargesForVisit, isCars, WALK_PREFIX } from "../billing/charges";
 import { Prisma, type DriveSize } from "@/generated/prisma/client";
 import { db, type Tx } from "../db";
 import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
@@ -45,6 +45,14 @@ export const WALK_NAME = "Extra sidewalk (corner lot / long walk)";
 /** What the job charges per visit now (base + extra sidewalk lines). */
 export function currentCharge(lines: { name: string; unitPriceCents: number }[]) {
   return { base: lines.find((l) => isBase(l.name))?.unitPriceCents ?? 0, walk: lines.find((l) => isWalk(l.name))?.unitPriceCents ?? 0 };
+}
+
+/** What a visit of this snow job charges on top of currentCharge (ice melt, cars, the owner's own lines): the same sum billing does, and in words. Pure, unit-tested. */
+export function addOns(job: Omit<Parameters<typeof chargesForVisit>[0], "lineItems"> & { lineItems: { name: string; quantity: unknown; unitPriceCents: number }[] }, iceMeltCents: number) {
+  const rest = job.lineItems.filter((l) => !isBase(l.name) && !isWalk(l.name)).map((l) => ({ ...l, quantity: Number(l.quantity), perVisit: true }));
+  const lines = chargesForVisit({ ...job, billingType: "PER_VISIT", pricePerPushCents: 0, depthTiers: null, lineItems: rest }, { iceMeltApplied: null }, iceMeltCents).filter((l) => l.totalCents > 0);
+  const words = lines.map((l) => (isCars(l.name) ? `${l.quantity} car${l.quantity === 1 ? "" : "s"} cleaned off` : l.name === "Ice melt" ? "ice melt" : l.name));
+  return { cents: lines.reduce((a, l) => a + l.totalCents, 0), words: words.join(", ").replace(/, (?=[^,]*$)/, " and ") };
 }
 
 async function applyCharge(tx: Tx, job: { id: string; kind: string }, size: "STANDARD" | "LARGE", c: { base: number; walk: number }) {

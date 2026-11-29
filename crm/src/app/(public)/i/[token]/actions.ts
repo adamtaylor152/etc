@@ -2,7 +2,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { invoiceSignable, saveSignature } from "@/server/ops/signatures";
-import { TransitionError } from "@/server/status/visit";
+import { refused, type Refusal } from "@/server/refused";
 import { MAX_TIP_CENTS, tipCents } from "@/server/billing/adjustments";
 import { db } from "@/server/db";
 import { clientIp, limited } from "@/server/http";
@@ -59,7 +59,7 @@ export async function chooseTip(f: FormData) {
 }
 
 /** Optional "sign to confirm" on the invoice page. */
-export async function clientSignInvoice(f: FormData) {
+export async function clientSignInvoice(f: FormData): Promise<Refusal | void> {
   const token = String(f.get("t") ?? "");
   const t = await peekToken(db, token, ["INVOICE"]);
   if (!t.ok || !t.token.invoiceId) redirect(`/i/${encodeURIComponent(token)}`);
@@ -68,11 +68,7 @@ export async function clientSignInvoice(f: FormData) {
   // Nothing to confirm on an invoice that was never sent or was cancelled; and each signature stores an image.
   if (inv.status === "DRAFT" || !invoiceSignable(inv.status) || await limited(`invoice-sign:${inv.id}`, 5, 3_600_000)) redirect(`/i/${encodeURIComponent(token)}`);
   const h = await headers();
-  try {
-    await saveSignature({ businessId: inv.businessId, kind: "INVOICE", invoiceId: inv.id, clientId: inv.clientId, dataUrl: String(f.get("signature") ?? ""), signerName: String(f.get("name") ?? ""), ip: clientIp(h), userAgent: h.get("user-agent"), inPerson: false });
-  } catch (e) {
-    if (e instanceof TransitionError) redirect(`/i/${encodeURIComponent(token)}?error=${encodeURIComponent(e.message)}`);
-    throw e;
-  }
+  const no = await refused(() => saveSignature({ businessId: inv.businessId, kind: "INVOICE", invoiceId: inv.id, clientId: inv.clientId, dataUrl: String(f.get("signature") ?? ""), signerName: String(f.get("name") ?? ""), ip: clientIp(h), userAgent: h.get("user-agent"), inPerson: false }));
+  if (no) return no;
   redirect(`/i/${encodeURIComponent(token)}?signed=1`);
 }

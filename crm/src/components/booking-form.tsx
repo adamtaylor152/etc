@@ -14,7 +14,7 @@ import { cta } from "./public/kit";
 import { inputCls } from "./ui";
 import { prettyPhone } from "./phone";
 import { MAX_CARS } from "@/server/billing/charges";
-import { estimate, priceLabels, type EstimatePrices } from "@/server/booking/validate";
+import { addOnWords, estimate, priceLabels, type EstimatePrices } from "@/server/booking/validate";
 
 type Service = { label: string; description?: string | null; price: string | null };
 type Slots = { windows: { key: string; label: string; hint: string }[]; days: { date: string; windows: string[] }[] };
@@ -72,7 +72,8 @@ export function BookingForm({ services, prices, phone, termsUrl, mapsKey, refCod
   const quoted = picked.some((s) => s !== "Snow shovelling") || (shovel && (known ?? size) === "Oversized"); // same rule as the server
   const looks = picked.filter((s) => s !== "Snow shovelling"), assess = looks.length > 0; // these get an on-site look first (same rule as the server)
   // The same sum as the server's estimate, for what is picked right now. A size we already hold brings its own extra sidewalk.
-  const snow = estimate({ services: ["Snow shovelling"], plan, icemelt, clearCars, size: known ?? size, extraWalk: known ? place!.extraWalk : extraWalk && size !== "Oversized" }, prices);
+  const on = { icemelt, clearCars, extraWalk: known ? place!.extraWalk : extraWalk && size !== "Oversized" };
+  const snow = estimate({ services: ["Snow shovelling"], plan, size: known ?? size, ...on }, prices);
   const days = (slots?.days ?? []).filter((d) => d.windows.length);
   const pickTime = assess && days.length > 0;
   const day = days.find((d) => d.date === dayPick) ?? days[0];
@@ -286,7 +287,7 @@ export function BookingForm({ services, prices, phone, termsUrl, mapsKey, refCod
           <ul className="mt-2 divide-y divide-line-soft border-y border-line-soft">
             {picked.map((label) => (
               <li key={label} className="flex items-baseline justify-between gap-3 py-2.5">
-                <span className="min-w-0">{label}{label === "Snow shovelling" && <span className="block text-sm text-ink-soft">{plan}{!known && ` · ${size.toLowerCase()} driveway`}</span>}</span>
+                <span className="min-w-0">{label}{label === "Snow shovelling" && <span className="block text-sm text-ink-soft">{[plan, ...(known ? [] : [`${size.toLowerCase()} driveway`]), ...addOnWords(on)].join(" · ")}</span>}</span>
                 <span className="shrink-0 tabular-nums text-ink-soft">{label === "Snow shovelling" ? snow : services.find((s) => s.label === label)?.price ?? "Quote"}</span>
               </li>
             ))}

@@ -3,6 +3,7 @@
 import { Download } from "lucide-react";
 import { stripeEnabled } from "@/server/stripe";
 import { InvoicePay } from "@/components/invoice-pay";
+import { FieldError, KeepForm } from "@/components/keep-form";
 import { Done, Help, LinkProblem, PageTitle, Tap, TotalRow, cta, textLink } from "@/components/public/kit";
 import { Badge, Card, inputCls, Notice } from "@/components/ui";
 import { InvoiceBadge } from "@/components/status";
@@ -121,13 +122,13 @@ export default async function PublicInvoice({ params, searchParams }: PageProps<
         ) : invoiceSignable(inv.status) && (
           <details className="no-print rounded-xl border border-line bg-white px-4 shadow-card sm:px-5">
             <summary className="py-3.5 font-semibold">Sign to confirm (optional)</summary>
-            <form action={clientSignInvoice} className="space-y-3 pb-4">
+            <KeepForm action={clientSignInvoice} className="space-y-3 pb-4">
               <input type="hidden" name="t" value={token} />
               <p className="text-ink-soft">“{STATEMENTS.INVOICE}”</p>
-              <label className="block"><span className="mb-1 block font-semibold">Name</span><input name="name" required autoComplete="name" className={`${inputCls} min-h-12`} /></label>
-              <div><span className="mb-1 block font-semibold">Signature</span><SignaturePad /></div>
+              <label className="block"><span className="mb-1 block font-semibold">Name</span><input name="name" required autoComplete="name" className={`${inputCls} min-h-12`} /><FieldError name="name" /></label>
+              <div><span className="mb-1 block font-semibold">Signature</span><SignaturePad /><FieldError name="signature" /></div>
               <Tap>Sign</Tap>
-            </form>
+            </KeepForm>
           </details>
         )}
       </div>
