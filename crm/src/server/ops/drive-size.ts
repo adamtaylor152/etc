@@ -8,6 +8,7 @@ import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
 import { env } from "../env";
 import { clientName } from "../queries";
 import { logActivity } from "../records";
+import { iceMeltPrice } from "./visit-charges";
 
 type Actor = { id: string; businessId: string };
 export const SIZES: Record<DriveSize, { label: string; short: string }> = {
@@ -121,9 +122,10 @@ export async function confirmSize(user: Actor, propertyId: string, size: DriveSi
 /** The client's answer from the price-change page. */
 export async function answerPrice(jobId: string, yes: boolean) {
   await db.$transaction(async (tx) => {
-    const job = await tx.job.findUniqueOrThrow({ where: { id: jobId }, include: { client: true } });
+    const job = await tx.job.findUniqueOrThrow({ where: { id: jobId }, include: { client: true, lineItems: true } });
     const p = job.pendingPrice as unknown as Pending | null;
     if (!job.sizeHoldAt || !p || p.quote) return;
+    const extra = addOns(job, await iceMeltPrice(tx, job.businessId)); // in the price they were shown
     if (yes) await applyCharge(tx, job, p.size as "STANDARD" | "LARGE", p);
     else {
       await tx.job.update({ where: { id: job.id }, data: { closedAt: new Date(), sizeHoldAt: null, pendingPrice: Prisma.DbNull } });
@@ -131,9 +133,9 @@ export async function answerPrice(jobId: string, yes: boolean) {
     }
     await logActivity(tx, { businessId: job.businessId, type: yes ? "job.price_accepted" : "job.price_declined", entityType: "Job", entityId: job.id, actorType: "CLIENT", actorClientId: job.clientId, clientId: job.clientId, jobId: job.id });
     for (const to of env.ownerEmails) {
-      await enqueue(tx, { businessId: job.businessId, template: "owner.notice", to, priority: 2, dedupeKey: `price-answer:${job.id}:${yes}`, props: {
+      await enqueue(tx, { businessId: job.businessId, template: "owner.notice", to, priority: 2, dedupeKey: `price-answer:${job.id}:${yes}:${p.base + p.walk}:${to}`, props: {
         title: `${clientName(job.client)} ${yes ? "accepted" : "declined"} the new snow price`,
-        body: yes ? `$${((p.base + p.walk) / 100).toFixed(2)} per visit. Back on the route.` : "The snow job was closed and its scheduled visits cancelled.", path: `/jobs/${job.id}`,
+        body: yes ? `${dollars(p.base + p.walk + extra.cents)} per visit${extra.words ? `, ${extra.words} included` : ""}. Back on the route.` : "The snow job was closed and its scheduled visits cancelled.", path: `/jobs/${job.id}`,
       } });
     }
   });

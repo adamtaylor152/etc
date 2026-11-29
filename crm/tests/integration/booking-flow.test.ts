@@ -2,7 +2,7 @@
 // depend on. Book a one-time shovel, find it's a large driveway, client OKs the new price, it shows on the route,
 // the crew finishes it. Nothing is sent: the outbox doesn't run under vitest.
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createBooking } from "@/server/booking/create";
 import { publicTimes } from "@/server/booking/slots";
 import { bookingLabels, validate } from "@/server/booking/validate";
@@ -53,7 +53,14 @@ describe("booking → size check → route → done", () => {
     expect(await onRoute()).toBe(false);
     expect(await db.emailMessage.count({ where: { template: "price.change", entityId: job.id } })).toBe(1);
 
+    // Ice melt ordered too: both owners hear the whole price the client said yes to.
+    await db.jobLineItem.create({ data: { jobId: job.id, name: "Ice melt", unitPriceCents: 500, totalCents: 500, perVisit: true } });
+    vi.stubEnv("OWNER_EMAILS", "one@example.com,two@example.com");
     await answerPrice(job.id, true);
+    vi.unstubAllEnvs();
+    const told = await db.emailMessage.findMany({ where: { dedupeKey: { startsWith: `price-answer:${job.id}:` } } });
+    expect(told.map((m) => m.to).sort()).toEqual(["one@example.com", "two@example.com"]);
+    expect(told[0].props).toMatchObject({ body: expect.stringContaining(`$${(prices.once.LARGE + 500) / 100} per visit, ice melt included`) });
     const after = await db.job.findUniqueOrThrow({ where: { id: job.id }, include: { lineItems: true } });
     expect(after.sizeHoldAt).toBeNull();
     expect(currentCharge(after.lineItems).base).toBe(prices.once.LARGE);
