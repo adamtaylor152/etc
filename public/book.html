@@ -51,7 +51,7 @@
 
   .card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 30px; margin-top: 18px; box-shadow: 0 20px 50px -30px rgba(20,33,61,.35); }
   fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
-  fieldset[hidden] { display: none; }
+  fieldset[hidden], .choice[hidden] { display: none; }
   label.field, div.field { display: block; font-weight: 600; margin-bottom: 18px; }
   label.field small { font-weight: 400; color: var(--ink-soft); }
   input[type=text], input[type=email], input[type=tel], input[type=date], input[type=file], textarea {
@@ -193,7 +193,7 @@
         </div>
         <label class="choice" id="walk-opt"><input type="checkbox" name="extraWalk" value="yes"><div><b>Corner lot or extra sidewalk</b><span>Long public sidewalk, side walk or back walkway</span></div><span class="price" id="p-walk">+$10</span></label>
         <label class="choice"><input type="checkbox" name="icemelt" value="yes"><div><b>Add ice melt</b><span>Pet-safe, works down to –31°C</span></div><span class="price" id="p-ice">+$5</span></label>
-        <label class="choice" id="cars-opt" hidden><div><b>Clean the snow off cars</b><span>Every car you want cleared, each visit</span></div><select name="clearCars" aria-label="How many cars to clean off" style="width:auto;margin:0 10px 0 auto"></select><span class="price" id="p-cars"></span></label>
+        <label class="choice" id="cars-opt" hidden><div><b>Clean the snow off cars</b><span>Each visit. How many?</span><select name="clearCars" aria-label="How many cars to clean off" style="width:auto;min-height:44px;padding:8px 12px;margin-top:8px;display:block"></select></div><span class="price" id="p-cars"></span></label>
         <p class="muted" style="font-size:.9rem;margin:-6px 0 14px">Prices are for the size you pick. We check every driveway on the map before the first visit; if it's bigger, we'll send you the right price to OK first.</p>
       </div>
       <div class="choices">

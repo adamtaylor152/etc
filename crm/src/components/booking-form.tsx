@@ -200,7 +200,7 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
           {!known && <label className={choice}><input type="checkbox" name="extraWalk" checked={extraWalk} onChange={(e) => setExtraWalk(e.target.checked)} className="size-5 shrink-0" /> <span className="flex-1">Corner lot or extra sidewalk</span><span className="shrink-0 font-semibold tabular-nums">{words.walk}</span></label>}
           <label className={choice}><input type="checkbox" name="icemelt" checked={icemelt} onChange={(e) => setIcemelt(e.target.checked)} className="size-5 shrink-0" /> <span className="flex-1">Add ice melt</span><span className="shrink-0 font-semibold tabular-nums">{words.iceMelt}</span></label>
           {words.cars && (
-            <label className={choice}><span className="flex-1">Clean the snow off cars</span><span className="shrink-0 font-semibold tabular-nums">{words.cars}</span>
+            <label className={`flex min-h-[52px] items-center gap-3 rounded-lg border px-3.5 py-2.5 ${clearCars ? "border-blue bg-blue/5" : "border-line bg-white"}`}><span className="min-w-0 flex-1">Clean the snow off cars <span className="block font-semibold tabular-nums">{words.cars}</span></span>
               <select name="clearCars" value={clearCars} onChange={(e) => setClearCars(Number(e.target.value))} aria-label="How many cars to clean off" className="min-h-11 shrink-0 rounded-lg border border-line bg-white px-3">
                 {Array.from({ length: MAX_CARS + 1 }, (_, i) => <option key={i} value={i}>{i === 0 ? "None" : i === 1 ? "1 car" : `${i} cars`}</option>)}
               </select></label>
