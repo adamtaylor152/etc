@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { afterDial, bigStormAfter, callStatus, greeting, sayAddress, sayNumber, sameAddress, snowOutlook, writtenNumber } from "@/server/ops/voice";
-import { noAnswerDoc } from "@/server/ops/softphone";
+import { afterDial, assistant, bigStormAfter, callStatus, greeting, sayAddress, sayNumber, sameAddress, snowOutlook, writtenNumber } from "@/server/ops/voice";
 
 describe("phone assistant call flow", () => {
   it("hands over only when nobody picked up", () => {
-    const ai = noAnswerDoc("asst_1");
+    const ai = assistant("asst_1");
     expect(ai).toContain('<Connect><AIAssistant id="asst_1"/></Connect>');
-    expect(noAnswerDoc("")).toContain(">Sorry"); // no assistant: say so and hang up
-    expect(noAnswerDoc("")).toContain("<Hangup/>");
     for (const s of ["completed", "answered", "canceled"]) expect(afterDial(s, ai)).toContain("<Hangup/>"); // we talked, or they gave up while it rang
     for (const s of ["no-answer", "busy", "failed", ""]) expect(afterDial(s, ai)).toBe(ai);
     expect([callStatus("completed"), callStatus("canceled"), callStatus("no-answer"), callStatus("no-answer", false)]).toEqual(["answered", "missed", "assistant", "missed"]);
@@ -26,6 +23,12 @@ describe("phone assistant call flow", () => {
     expect(sameAddress("123 Country Hills", "123 Country Hills Blvd NW")).toBe(true);
     expect(sameAddress("123 Main St NE", "123 Main St NW")).toBe(false); // both say a quadrant: it must agree
     expect(sameAddress("123 Main St", "123 Main St NW")).toBe(true);
+  });
+  it("opens with the owner's words, and the office as they've set it", () => {
+    const o = { snow: null, today: "2026-11-28", city: "Calgary", known: "Happy holidays!", fresh: "Are you new?" };
+    expect(greeting({ ...o, firstName: "Jane", office: "message" })).toBe('Hi Jane. Happy holidays! To leave a message for the team, just say "message".');
+    expect(greeting({ ...o, firstName: null, office: "ring" })).toBe('Hi, thanks for calling etc. Are you new? If you\'d prefer to speak to the office, just say "office".');
+    expect(greeting({ ...o, firstName: "Jane", tried: true })).toMatch(/^Sorry, nobody could pick up/);
   });
   it("says addresses the way people in Calgary do", () => {
     const said: Record<string, string> = { 7: "seven", 12: "twelve", 21: "twenty-one", 100: "one hundred", 105: "one oh five", 128: "one twenty-eight", 255: "two fifty-five", 640: "six forty", 1000: "one thousand", 1200: "twelve hundred", 1204: "twelve oh four", 2815: "twenty-eight fifteen", 4040: "forty forty", 10128: "one oh one twenty-eight", 12345: "one twenty-three forty-five", 12300: "one twenty-three hundred" };

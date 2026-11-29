@@ -328,8 +328,13 @@ model LiveCall {
   elsewhere   Boolean       @default(false) // answered on the office phone: nothing to control here
   roomSid     String? // Telnyx conference, once the call is in one
   rung        String[]      @default([]) // Softphone ids this call rang
-  cellSid     String? // the office phone's own leg
-  cellState   String? // ringing | asking (picked up, hasn't pressed 1) | taken | gone
+  cellSid     String? // unused since RingLeg (one phone only); kept so the version being replaced can still write it. Drop later.
+  cellState   String? // unused, as above
+  ringAt      DateTime? // when it last started ringing
+  fromAi      Boolean       @default(false) // the assistant handed it to the office; nobody answering goes back to it
+  officeTriedAt DateTime? // ...and when
+  answeredBy  String? // whose phone (not a browser) has it
+  legs        RingLeg[]
   moving      Boolean       @default(false) // the browser's side told to join the room
   customerSent Boolean      @default(false) // ...and the customer's
   started     Boolean       @default(false) // Telnyx says the room is running: holds sent before that are lost
@@ -1325,6 +1330,21 @@ model TipShare {
 
   @@unique([paymentId, userId])
   @@index([businessId, userId])
+}
+
+// One phone rung for a call: several ring at once, and whoever presses 1 first has it. `label` = it's for that transfer.
+model RingLeg {
+  id        String   @id @default(cuid())
+  callId    String
+  call      LiveCall @relation(fields: [callId], references: [id], onDelete: Cascade)
+  label     String?
+  name      String
+  to        String
+  sid       String?
+  state     String   @default("ringing") // ringing | asking (picked up, hasn't pressed 1) | taken | gone
+  createdAt DateTime @default(now())
+
+  @@index([callId])
 }
 
 model VisitAssignee {

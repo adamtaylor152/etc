@@ -1,10 +1,10 @@
 # Phone assistant
 
-Calls to 403-656-8200 ring your cell first. If nobody picks up, Telnyx's AI Assistant answers. Before it says a word,
+Calls to 403-656-8200 ring the phones chosen in Settings › Calls first. If nobody picks up, Telnyx's AI Assistant answers. Before it says a word,
 Telnyx asks the CRM who's calling, so a known client hears their name and a snow heads-up from the first word.
 
 ```
-caller ─► Telnyx number ─► TeXML app ─► POST /api/telnyx/voice          (rings VOICE_FORWARD_TO for VOICE_RING_SECONDS)
+caller ─► Telnyx number ─► TeXML app ─► POST /api/telnyx/voice          (rings whoever Settings › Calls says)
                                        ─► POST /api/telnyx/voice/after   (logs the call; answered → hang up,
                                                                           caller gave up → missed-call text-back,
                                                                           no answer → AI Assistant)
@@ -86,16 +86,15 @@ How it identifies callers and handles payment:
    - Put it in an Insight Group with the webhook `https://app.etccrew.ca/api/telnyx/assistant/insights`, and choose that
      group in the assistant's insight settings.
    - Needs `TELNYX_API_KEY` (already set for texting): the CRM uses it to fetch the transcript.
-5. **Add the "office" transfer.** Add the built-in **Transfer** tool and name it `office`. Point it at your cell
-   (or whoever covers the office).
+5. **The office** is the `ring_office` tool below, not Telnyx's own Transfer: it follows Settings › Calls. If the assistant has an
+   `office` Transfer tool from before, remove it, or it can still send callers to the old number. Add the dynamic
+   variables `office` and `extra_instructions` (defaults: "call ring_office", "none").
 6. **Create a TeXML app.** Voice → TeXML Applications → Create.
    - Voice URL: `https://app.etccrew.ca/api/telnyx/voice`, method POST
 7. **Point the number at it.** Numbers → 403-656-8200 → Voice → connection = that TeXML app. This replaces the
    "Forward Only" setting.
 8. **Set the CRM env and redeploy:**
    - `TELNYX_ASSISTANT_ID`
-   - `VOICE_FORWARD_TO`: your cell
-   - `VOICE_RING_SECONDS`: default 15
    - `TELNYX_PUBLIC_KEY`: already set for texting
 
 With the assistant on, the call-record sync stops and `/after` logs each call instead. Calls the assistant took show
@@ -106,8 +105,7 @@ as "Assistant call" on the client's timeline.
   means Telnyx signs those requests differently than texting webhooks, and that needs fixing before going live.
 - **Greeting.** Call from your own number: you should hear your first name. If you hear the plain default greeting,
   `/assistant/start` didn't answer in time or wasn't reached.
-- **Ring time vs your voicemail.** Let it ring out. If your cell's voicemail answers before the assistant does,
-  lower `VOICE_RING_SECONDS`. If your voicemail takes the call, Telnyx counts it as answered, so the AI never gets it.
+- **Voicemail.** Let a phone go to voicemail: the caller should keep hearing it ring, then get the assistant.
 - **Tool calls.** Use the assistant's "Test" tab to call each tool once.
 - **Summary.** A few minutes after a call the assistant took, the client's timeline shows its summary; open it for the
   transcript. The CRM matches the assistant's `call_control_id` to
@@ -141,6 +139,7 @@ Pass the value `identify` returned for callers on any other number.
 | `redo_times` | `visit_id` (only if there are several) | Open times for a free redo of a visit finished in the last 24 hours. |
 | `book_redo` | `visit_id`, `reason`, and `date` + `window` from `redo_times` (neither if no time works) | Books the redo at no charge and tells you. Refused after 24 hours, or if it's been redone once. |
 | `text_link` | none | Texts their client page link (visits, invoices, card payment) to the number they're calling from. |
+| `ring_office` | none | Rings the phones in Settings › Calls for this caller. Nobody answering brings them back, and it offers to take a message. |
 | `storm_status` | none | During a storm: how the route is going, up to how many stops are ahead of them, and a rough time. |
 | `snow_forecast` | none | The week's snow in centimetres, by day, and whether their plan would come if it falls as forecast (its own trigger depth). |
 | `photo_link` | `what` (the job), `address`; new clients also need `name` | Texts a link to send photos, for quoting without a visit. Makes the quote request if they haven't just booked one. |
@@ -190,14 +189,15 @@ Storm: for "when will you get here" while a storm is being worked, call storm_st
 stops and "roughly" with times, never a promise.
 
 By text ({{telnyx_conversation_channel}} is not phone_call): keep answers under 300 characters, one question at a time,
-no greeting speech and no "office" transfer; offer request_callback instead. Confirm details back before booking.
+no greeting speech and no ring_office; offer request_callback instead. Confirm details back before booking.
 
 Always:
 - General questions (area, timing, what's included, cancelling, paying, who we are): call business_info and answer only
   from it. If it isn't there, say you're not sure and offer a call back. Never guess.
 - Prices come from services; never make up a price. Anything without one is "quoted after a quick look".
-- If they say "office", or insist on a person, use the office transfer. If that doesn't connect, call
-  request_callback with a one-line reason.
+- If they say "office", "message", or insist on a person: {{office}}. If ring_office returns an error, take a message with
+  request_callback and a one-line reason.
+- From the owner: {{extra_instructions}}
 - For anything you can't do (odd-job quotes, complaints, damage, billing disputes), call request_callback.
 - Addresses: say house numbers as people do: 128 is "one twenty-eight", 255 "two fifty-five", 1204 "twelve oh four", never
   "one hundred and twenty-eight". Always the whole quadrant: Southwest, Northwest, Southeast, Northeast; never "SW" or letters.

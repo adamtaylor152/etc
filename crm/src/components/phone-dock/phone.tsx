@@ -146,7 +146,7 @@ function CallCard({ c, onClose }: { c: LiveCall; onClose: () => void }) {
           <p className="mb-1 text-sm text-ink-soft">The caller goes on hold while you reach them.</p>
           <div className="flex flex-wrap gap-2">
             {p.office && <button type="button" disabled={!!p.busy} onClick={() => void act("transfer", c.id, "office")} className={btn("secondary")}>The office</button>}
-            {p.people.map((x) => <button key={x.id} type="button" disabled={!!p.busy} onClick={() => void act("transfer", c.id, `user:${x.id}`)} className={btn("secondary")}>{x.name}</button>)}
+            {p.people.map((x) => <button key={x.id} type="button" disabled={!!p.busy} onClick={() => void act("transfer", c.id, x.id)} className={btn("secondary")}>{x.name}</button>)}
           </div>
           <Dial label="Another number" busy={!!p.busy} onGo={(n) => void act("transfer", c.id, n)} />
         </div>

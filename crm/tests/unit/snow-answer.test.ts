@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { Period } from "@/server/forecast";
 import { planWords, sayCm, snowWeek, snowWords } from "@/server/ops/snow-answer";
 
-// 2026-11-28 is a Saturday. Mountain Standard Time is UTC-7; 1 mm of water is 1.5 cm of snow here.
+// 2026-11-28 is a Saturday. Alberta Time is UTC-6; 1 mm of water is 1.5 cm of snow here.
 const today = "2026-11-28";
 const p = (t: string, mm: number, h = 6, s = "snow"): Period => ({ t, h, s, p: mm, a: -5 });
-const monday = [p("2026-11-30T07:00:00Z", 2), p("2026-11-30T13:00:00Z", 0.5)]; // midnight-6 a.m. and 6 a.m.-noon: 3 + 0.75 cm
+const monday = [p("2026-11-30T07:00:00Z", 2), p("2026-11-30T13:00:00Z", 0.5)]; // 1 a.m. and 7 a.m.: 3 + 0.75 cm
 
 describe("how much snow", () => {
   it("says amounts, days, and when most of it falls", () => {
