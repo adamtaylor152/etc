@@ -128,7 +128,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
           {upcoming.length ? (
             <ul className="-my-3 divide-y divide-line-soft">{upcoming.map((v) => {
               // Extras only while the visit hasn't started, and only ones this job doesn't already charge.
-              const late = v.state === "SCHEDULED" && visitStatus({ state: v.state, scheduledDate: dateOnly(v.scheduledDate) }, todayLocal()) === "LATE"; // its day has passed
+              const late = v.state === "SCHEDULED" && !v.snowEventId && visitStatus({ state: v.state, scheduledDate: dateOnly(v.scheduledDate) }, todayLocal()) === "LATE"; // its day has passed (a storm's route runs past midnight: that isn't late)
               const open = v.state === "SCHEDULED" && !v.isRedo && !v.job.closedAt && !v.job.sizeHoldAt;
               const offer = open && !late ? extrasOffered(addOns, v.job, v.extras) : [];
               return (

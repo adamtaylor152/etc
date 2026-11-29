@@ -60,6 +60,24 @@ it("a new storm depth doesn't hand that day's round to anyone else, and a push b
   expect(await s.second(one.id)).toEqual([]);
 });
 
+it("a driveway another storm has just cleared, or still has to do, isn't given a second visit", async () => {
+  const s = await setup();
+  const [cleared, waiting, free] = [await s.plan(), await s.plan(), await s.plan()];
+  const two = await db.snowEvent.create({ data: { businessId: s.user.businessId, seasonId: s.ev.seasonId, number: 2, name: "Second storm", status: "ACTIVE", measuredCm: 5, activatedAt: new Date(s.now.getTime() - 10 * H) } });
+  const visit = (j: typeof free, x: object) => db.visit.create({ data: { businessId: s.user.businessId, jobId: j.id, propertyId: j.propertyId, snowEventId: two.id, pushNumber: 1, scheduledDate: toDbDate(todayLocal()), source: "SNOW_EVENT", ...x } });
+  await visit(cleared, { state: "COMPLETED", completedAt: new Date(s.now.getTime() - 5 * H) });
+  await visit(waiting, {});
+  expect(await addStormDays(s.now, [])).toBe(1);
+  const extra = async (j: typeof free) => (await s.second(j.id)).length;
+  expect([await extra(cleared), await extra(waiting), await extra(free)]).toEqual([0, 0, 1]);
+  // 24 hours after the other storm's clearing, another visit is due, for the snow since that clearing only.
+  const later = new Date(s.now.getTime() + 20 * H);
+  const more = Array.from({ length: 20 }, (_, i) => ({ t: new Date(s.now.getTime() + i * H).toISOString(), h: 1, cm: 4 / 24 }));
+  await db.snowEvent.update({ where: { id: s.ev.id }, data: { snowLog: [...(s.ev.snowLog as object[]), ...more] } });
+  await addStormDays(later, []);
+  expect(await s.second(cleared.id)).toMatchObject([{ depthCm: 4 }]); // 25 hours of it, not the 45 since this storm's own
+});
+
 it("does nothing when it's switched off or the storm is finished", async () => {
   const off = await setup({ stormDays: false }), over = await setup();
   const a = await off.plan(), b = await over.plan();
