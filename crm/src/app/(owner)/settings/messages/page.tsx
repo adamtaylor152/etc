@@ -6,7 +6,7 @@ import { Flash } from "@/components/flash";
 import { ChevronDown } from "lucide-react";
 import { BrandFields } from "@/components/settings/brand-fields";
 import { Saved, rowToggle } from "@/components/settings/fields";
-import { Badge, Button, Card, Notice, Textarea, FormActions } from "@/components/ui";
+import { AddRows, Badge, Button, Card, Notice, Textarea, FormActions } from "@/components/ui";
 import { business, db } from "@/server/db";
 import { samples } from "@/server/email/samples";
 import { templates } from "@/server/email/templates";
@@ -50,6 +50,12 @@ export default async function MessageSettings({ searchParams }: PageProps<"/sett
       <div>{rows}</div>{/* its own box, so first: leaves the top row without a second rule */}
     </section>
   );
+  const replies = Array.from({ length: 8 }, (_, i) => (
+    <div key={i} className="flex items-center gap-2">{/* grows with its text; browsers that can't do that show two lines */}
+      <span className="w-4 shrink-0 text-right text-xs tabular-nums text-ink-soft" aria-hidden>{i + 1}</span>
+      <Textarea name="reply" defaultValue={settings.quickReplies[i] ?? ""} maxLength={300} rows={2} className="field-sizing-content resize-none" placeholder="Add a reply" aria-label={`Quick reply ${i + 1}`} />
+    </div>
+  ));
   return (
     <div className="max-w-5xl">
       <DetailHeader back={{ href: "/settings", label: "Settings" }} title="Messages & branding" sub="Change what clients receive, in your own words. Line items, totals, buttons, links and the footer are always filled in for you." />
@@ -74,12 +80,7 @@ export default async function MessageSettings({ searchParams }: PageProps<"/sett
               <Saved when={savedKey === "replies"} />
               <form action={saveQuickReplies} className="space-y-2">
                 <p className="text-sm text-ink-soft">One-tap replies above the message box when you text a client.</p>
-                {[...settings.quickReplies, ...Array.from({ length: 8 - settings.quickReplies.length }, () => "")].map((r, i) => (
-                  <div key={i} className="flex items-center gap-2">{/* grows with its text; browsers that can't do that show two lines */}
-                    <span className="w-4 shrink-0 text-right text-xs tabular-nums text-ink-soft" aria-hidden>{i + 1}</span>
-                    <Textarea name="reply" defaultValue={r} maxLength={300} rows={2} className="field-sizing-content resize-none" placeholder="Add a reply" aria-label={`Quick reply ${i + 1}`} />
-                  </div>
-                ))}
+                <div key={settings.quickReplies.join("\n")} className="space-y-2">{replies.slice(0, settings.quickReplies.length)}<AddRows label="Add reply" rows={replies.slice(settings.quickReplies.length)} /></div>
                 <p className="text-xs text-ink-soft">Clear a line to remove it. Clear them all to get the standard four back.</p>
                 <FormActions><Button>Save replies</Button></FormActions>
               </form>

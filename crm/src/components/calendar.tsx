@@ -15,7 +15,7 @@ import classicThemePlugin from "@fullcalendar/react/themes/classic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { CalendarClock, Check, CheckCheck, ClipboardList, Clock, GripVertical, Hammer, Inbox, PanelRightClose, PanelRightOpen, RefreshCw, TriangleAlert, X } from "lucide-react";
+import { CalendarClock, Check, CheckCheck, ClipboardList, Clock, GripVertical, Hammer, Inbox, PanelRightClose, PanelRightOpen, RefreshCw, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
 import { assignPeople, calendarMove, taskDone } from "@/app/(owner)/schedule-actions";
 import { moveStatus } from "./move-status";
 import { clockTime } from "@/server/dates";
@@ -86,13 +86,18 @@ export function ScheduleCalendar({ items, unscheduled, team, colors, initialDate
     catch { revert?.(); setMsg("Couldn’t save that move"); }
   }
   const toggleKind = (k: Kind) => setKinds((cur) => (cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]));
+  const active = Number(kinds.length < 4) + Number(!!person) + Number(!!status);
   const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" });
   const msgCls = msg.startsWith("Saved, but") ? "border-amber-200 bg-amber-50 text-amber-950" : msg.startsWith("Couldn’t") ? "border-red-200 bg-red-50 text-red-900" : "border-line bg-tint text-ink-soft";
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex gap-1.5 max-sm:-mx-4 max-sm:w-screen max-sm:overflow-x-auto max-sm:px-4 max-sm:[&>*]:shrink-0 sm:flex-wrap" role="group" aria-label="Show">
+        {/* Phones: the filters after it show while it is open. From `sm` up they always do. */}
+        <details className="peer sm:hidden">
+          <summary className={btn("secondary", "list-none")}><SlidersHorizontal {...ico} />Filter{active > 0 && <span className="rounded-full bg-blue/8 px-1.5 text-xs tabular-nums text-blue-deep">{active}<span className="sr-only"> on</span></span>}</summary>
+        </details>
+        <div className="flex gap-1.5 max-sm:order-1 max-sm:not-peer-open:hidden max-sm:w-full flex-wrap" role="group" aria-label="Show">
           {(Object.keys(KIND_LABEL) as Kind[]).map((k) => {
             const on = kinds.includes(k);
             return (
@@ -103,7 +108,7 @@ export function ScheduleCalendar({ items, unscheduled, team, colors, initialDate
             );
           })}
         </div>
-        <div className="flex min-w-0 max-w-full gap-2">{/* a long name shrinks to fit */}
+        <div className="flex min-w-0 max-w-full gap-2 max-sm:order-1 max-sm:not-peer-open:hidden">{/* a long name shrinks to fit */}
           <select value={person} onChange={(e) => setPerson(e.target.value)} aria-label="Person" className={selCls}>
             <option value="">Everyone</option>{team.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}<option value="none">Unassigned</option>
           </select>

@@ -5,6 +5,7 @@
 // The look lives in globals.css (tokens) and here (components): pages compose these and rarely style from scratch.
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
+import { Plus } from "lucide-react";
 import { ScrollActive } from "./scroll-active";
 
 export function Logo({ className = "" }: { className?: string }) {
@@ -140,6 +141,16 @@ export function Empty({ children, action }: { children: ReactNode; action?: Reac
       <p className="mx-auto max-w-[48ch] text-sm text-ink-soft">{children}</p>
       {action && <div className="mt-3 flex justify-center">{action}</div>}
     </div>
+  );
+}
+
+/** The blank rows of a short list, one at a time behind "Add …". Every row is in the form, shown or not, and it needs no script. */
+export function AddRows({ label, rows }: { label: string; rows: ReactNode[] }) {
+  return rows.length > 0 && (
+    <details>
+      <summary className="inline-flex min-h-10 list-none items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-blue hover:bg-blue/8 [[open]>&]:hidden"><Plus className="size-4" aria-hidden />{label}</summary>
+      <div className="space-y-2">{rows[0]}<AddRows label={label} rows={rows.slice(1)} /></div>
+    </details>
   );
 }
 

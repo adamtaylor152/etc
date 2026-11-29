@@ -14,8 +14,9 @@ import { INVOICE_LABEL, JobBadge, VisitBadge } from "@/components/status";
 import { RecordPanel } from "@/components/record-panel";
 import { Badge, Button, ButtonLink, Card, Dl, Empty, Field, Input, btn, figure, inputCls, PeopleChips, Notice } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
+import { Menu, type MenuItem } from "@/components/menu";
 import { ConfirmButton } from "@/components/confirm-button";
-import { Copy, Lock, Pencil, Trash2 } from "lucide-react";
+import { Archive, Copy, Lock, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { invoiceView } from "@/server/billing/invoice";
 import { dateOnly, prettyDate, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
@@ -109,6 +110,14 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   const small = "sm:min-h-9! px-3!"; // compact on a desktop row, the full 44px on a phone
   const check = "flex min-h-10 items-center gap-2 text-sm font-semibold max-sm:min-h-11";
 
+  const close = { action: jobClose, fields: { id: job.id, back: here, closed: closed ? "0" : "1" } };
+  const menu: MenuItem[] = [
+    ...(plan ? [] : [{ label: "Create similar job", href: `/jobs/new?client=${job.clientId}&from=${job.id}`, icon: <Copy className="size-4 text-ink-soft" aria-hidden /> }, { divider: true as const }]),
+    closed ? { label: "Reopen job", icon: <RotateCcw className="size-4 text-ink-soft" aria-hidden />, ...close }
+      : { label: plan ? "End plan" : "Close job", icon: <Archive className="size-4" aria-hidden />, danger: true, ...close,
+        confirm: `${plan ? "End this plan" : "Close this job"}? Visits still to do are cancelled${job.kind === "RECURRING" && job.billingType === "FIXED_PRICE" ? ", and nothing more is invoiced: if this month isn’t invoiced yet, do that first" : ""}${billPrice ? ". Its price hasn’t been invoiced: a closed job is left out of the billing run" : ""}. Reopening brings the coming ones back.` },
+  ];
+
   return (
     <>
       <DetailHeader
@@ -127,13 +136,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
           )}
           {primary === "visit" && <ButtonLink href={`/visits/${nextVisit.id}`} variant="primary">Open next visit</ButtonLink>}
           <ButtonLink href={`${here}/edit`}><Pencil className="size-4" aria-hidden />Edit</ButtonLink>
-          {!plan && <ButtonLink href={`/jobs/new?client=${job.clientId}&from=${job.id}`}><Copy className="size-4" aria-hidden />Create similar job</ButtonLink>}
-          <form action={jobClose}>
-            <input type="hidden" name="id" value={job.id} /><input type="hidden" name="back" value={here} />
-            <input type="hidden" name="closed" value={closed ? "0" : "1"} />
-            {closed ? <Button variant="secondary">Reopen job</Button>
-              : <ConfirmButton message={`${plan ? "End this plan" : "Close this job"}? Visits still to do are cancelled${job.kind === "RECURRING" && job.billingType === "FIXED_PRICE" ? ", and nothing more is invoiced: if this month isn’t invoiced yet, do that first" : ""}${billPrice ? ". Its price hasn’t been invoiced: a closed job is left out of the billing run" : ""}. Reopening brings the coming ones back.`} className={btn("secondary")}>{plan ? "End plan" : "Close job"}</ConfirmButton>}
-          </form>
+          <Menu label="More" items={menu} />
         </>}
       />
       <Flash error={sp.error} />

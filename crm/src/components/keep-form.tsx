@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useEffect, useRef, useState, useTransition, type ComponentProps } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, useTransition, type ComponentProps } from "react";
 import type { Refusal } from "@/server/refused";
 import { Flash } from "./flash";
 
@@ -18,7 +18,7 @@ export function KeepForm({ action, children, ...p }: Omit<ComponentProps<"form">
   const form = useRef<HTMLFormElement>(null);
   const bad = useRef<HTMLElement | null>(null);
   const top = useRef<HTMLDivElement>(null); // the message over the form: only when it isn't beside a field
-  useEffect(() => {
+  useLayoutEffect(() => { // before it's painted: the message is never in both places
     if (!no || !form.current) return;
     window.dispatchEvent(new Event("etc:refused")); // a "Saved." still on screen goes
     const [name, nth] = (no.field ?? "").split(":");

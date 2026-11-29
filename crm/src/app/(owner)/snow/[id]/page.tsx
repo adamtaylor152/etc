@@ -11,7 +11,7 @@ import { STORM } from "@/components/status";
 import { Badge, btn, Button, ButtonLink, Card, Empty, Field, Input, Notice, Stat, figure } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
 import { Check, ChevronDown, Clock, FileText, Route, TriangleAlert } from "lucide-react";
-import { prettyDateTime, toLocalInput } from "@/server/dates";
+import { prettyDateTime, prettyTime, todayLocal, toLocalInput } from "@/server/dates";
 import { bylawStatus } from "@/server/snow/bylaw";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
@@ -19,7 +19,10 @@ import { depthWords, visitProgress } from "@/server/progress";
 import { clientName } from "@/server/queries";
 import { pushSize } from "@/server/ops/storms";
 import { routeVisits } from "@/server/routing";
+import { OPEN_VISIT, skipLabel } from "@/server/status/visit";
 import { stormCancel, stormDepth, stormSnowEnded, stormFinish, stormPush, stormStart } from "../../work-actions";
+
+const NOBODY = "Nobody assigned";
 
 export async function generateMetadata({ params }: PageProps<"/snow/[id]">) {
   await requireOwner();
@@ -42,16 +45,26 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
   const live = ev.status === "ACTIVE";
   const names = new Map((await db.user.findMany({ where: { businessId: bid } })).map((u) => [u.id, personName(u)])); // people who have left too: they did stops
   const started = await startedBy(bid, visits);
+  // Who skipped it, the last time it was. One skipped by the storm itself (below the trigger) has no such event.
+  const skippedBy = new Map((skipped ? await db.activityEvent.findMany({ where: { businessId: bid, entityType: "Visit", type: "visit.skipped", entityId: { in: visits.filter((v) => v.state === "SKIPPED").map((v) => v.id) } }, orderBy: { at: "asc" }, select: { entityId: true, actorUserId: true } }) : []).map((e) => [e.entityId, e.actorUserId]));
+  const today = todayLocal();
+  /** The time alone when it was today, the day and time otherwise. */
+  const at = (d: Date | null) => (d && todayLocal(d) === today ? prettyTime(d) : prettyDateTime(d));
   /** Who and when: "Casey, 5:12 a.m." once done, who's there now, else who it's given to. */
   const whoWhen = (v: (typeof visits)[number]) => {
     const name = (id: string | null | undefined) => (id ? names.get(id) : undefined);
-    if (v.state === "COMPLETED") return [name(v.completedById), prettyDateTime(v.completedAt)].filter(Boolean).join(", ");
-    if (v.state === "SKIPPED") return prettyDateTime(v.skippedAt);
+    if (v.state === "COMPLETED") return [name(v.completedById), at(v.completedAt)].filter(Boolean).join(", ");
+    if (v.state === "SKIPPED") {
+      const by = v.skipReason === "BELOW_TRIGGER" ? undefined : name(skippedBy.get(v.id));
+      return [[by, at(v.skippedAt)].filter(Boolean).join(", "), v.skipReason && skipLabel(v.skipReason)].filter(Boolean).join(" · ");
+    }
     if (v.state === "CANCELLED") return "";
     const on = name(started.get(v.id)), since = v.state === "IN_PROGRESS" ? v.arrivedAt : v.enRouteAt;
-    if (on) return `${on}${since ? ` since ${prettyDateTime(since)}` : ""}`;
-    return v.assignees.map((a) => name(a.userId)).filter(Boolean).join(" and ") || "Nobody assigned";
+    if (on) return `${on}${since ? ` since ${at(since)}` : ""}`;
+    return v.assignees.map((a) => name(a.userId)).filter(Boolean).join(" and ") || NOBODY;
   };
+  const nobody = visits.filter((v) => OPEN_VISIT.includes(v.state) && whoWhen(v) === NOBODY).length;
+  const onlyNobody = sp.who === "none" && nobody > 0;
   const other = ev.status === "FORECAST" ? await db.snowEvent.findFirst({ where: { businessId: bid, status: "ACTIVE" }, orderBy: { number: "desc" } }) : null;
   const adds = live ? await pushSize(ev) : 0;
   const here = `/snow/${id}`;
@@ -98,7 +111,7 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
         </div>
       )}
       <div className="grid items-start gap-5 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
-        {/* Status and routine controls: first on a phone, top of the side column on a desk. */}
+        {/* Status and routine controls: top of the side column on a desk. On a phone they come first, unless there are stops to do. */}
         <div className="space-y-5 lg:col-start-3 lg:row-start-1">
           {ev.status !== "FORECAST" && ev.status !== "CANCELLED" && (
             <section className={`rounded-xl border p-4 shadow-card sm:p-5 ${tone.box}`}>
@@ -166,17 +179,25 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
         </div>
 
         {/* The work: every stop, by community in route order. */}
-        <div className="space-y-5 lg:col-span-2 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+        <div className={`space-y-5 lg:col-span-2 lg:col-start-1 lg:row-span-2 lg:row-start-1 ${live && open > 0 ? "max-lg:order-first" : ""}`}>
+          {nobody > 0 && (
+            <Link href={onlyNobody ? here : `${here}?who=none`} scroll={false} aria-current={onlyNobody ? "true" : undefined}
+              className={`inline-flex min-h-9 items-center rounded-full border px-3.5 text-sm font-semibold tabular-nums ${onlyNobody ? "border-blue/30 bg-blue/8 text-blue-deep" : "border-amber-200 bg-amber-50 text-amber-900 hover:border-amber-300"}`}>
+              {onlyNobody ? "Show all stops" : `${NOBODY} (${figure(nobody)})`}
+            </Link>
+          )}
           {groups.map((g) => {
             const p = visitProgress(g.visits);
+            const list = onlyNobody ? g.visits.filter((v) => OPEN_VISIT.includes(v.state) && whoWhen(v) === NOBODY) : g.visits;
+            if (!list.length) return null;
             return (
               <Card key={g.code ?? "none"} title={g.name} actions={<span className="text-xs font-medium tabular-nums text-ink-soft">{figure(p.done)} of {figure(p.total)} done</span>}>
                 <ul className="-my-1 divide-y divide-line-soft">
-                  {g.visits.map((v) => (
+                  {list.map((v) => (
                     <li key={v.id}>
                       <Link href={`/visits/${v.id}`} className="-mx-2 flex min-h-11 items-center justify-between gap-3 rounded-lg px-2 py-2 text-sm hover:bg-tint">
                         <span className="min-w-0"><span className="font-semibold">{v.property.formatted}</span><span className="block tabular-nums text-ink-soft">{clientName(v.job.client)}{v.pushNumber && v.pushNumber > 1 && ` · push ${v.pushNumber}`}{v.isReturn && " · return visit"}</span>{whoWhen(v) && <span className="block tabular-nums text-ink-soft">{whoWhen(v)}</span>}</span>
-                        <Badge tone={v.state === "COMPLETED" ? "green" : v.state === "SKIPPED" || v.state === "CANCELLED" ? "gray" : "blue"}>{v.state === "COMPLETED" ? "Done" : v.state === "SKIPPED" ? (v.skipReason === "BELOW_TRIGGER" ? "Below trigger" : "Skipped") : v.state === "CANCELLED" ? "Cancelled" : v.state === "EN_ROUTE" ? "On the way" : v.state === "IN_PROGRESS" ? "On site" : "To do"}</Badge>
+                        <Badge tone={v.state === "COMPLETED" ? "green" : v.state === "SKIPPED" || v.state === "CANCELLED" ? "gray" : "blue"}>{v.state === "COMPLETED" ? "Done" : v.state === "SKIPPED" ? "Skipped" : v.state === "CANCELLED" ? "Cancelled" : v.state === "EN_ROUTE" ? "On the way" : v.state === "IN_PROGRESS" ? "On site" : "To do"}</Badge>
                       </Link>
                     </li>
                   ))}

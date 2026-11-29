@@ -104,6 +104,8 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
   const step = (n: number, passed: boolean) => (
     <span className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${passed ? "bg-emerald-50 text-emerald-700" : "bg-tint text-ink-soft"}`} aria-hidden>{passed ? <Check className="size-4" /> : n}</span>
   );
+  const signed = v.state === "COMPLETED" && (await db.signature.count({ where: { visitId: v.id } })) > 0;
+  const signature = <SignatureCard where={{ visitId: v.id }} signHref={`/sign/visit/${v.id}`} title={v.job.requireSignature ? "Client signature (needed before Done)" : "Client signature"} />;
   const hasNotes = v.property.accessNotes || v.property.gateCode || v.property.hazards || v.property.petNotes || v.job.instructions || v.instructions || siteFacts(v.property);
   return (
     <div className="mx-auto max-w-3xl lg:max-w-6xl">
@@ -156,7 +158,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
         )}
 
         <VisitChecklistCard businessId={v.businessId} visitId={v.id} editable={v.state !== "CANCELLED"} />
-        {(v.job.requireSignature || v.state === "COMPLETED") && <SignatureCard where={{ visitId: v.id }} signHref={`/sign/visit/${v.id}`} title={v.job.requireSignature ? "Client signature (needed before Done)" : "Client signature"} />}
+        {(v.job.requireSignature || signed) && signature}
 
         <Card title="Before and after photos">
           <div className="grid grid-cols-2 gap-2">
@@ -304,6 +306,9 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
               : <p className="mt-3 text-xs text-ink-soft">This visit is on an invoice, so it can’t be reopened.</p>}
           </Card>
         )}
+
+        {/* Optional and not there: after the work, but still the place to collect one. */}
+        {v.state === "COMPLETED" && !v.job.requireSignature && !signed && signature}
 
         {/* Skipped or cancelled: the only charges are ones really made (kept because they are on an invoice). */}
         {notDone && (
