@@ -13,7 +13,7 @@ On 2026-11-29 the owner also asked for: profit per property and staff pace from 
 - **Features:** the audit's recommendations are built, except QuickBooks/Xero sync. The audit lists that under "Later", only if the bookkeeper needs it after the CSV export.
 - **Redesign:** done across the app. No reviewer has scored it 10/10: review 27 gave 8.8 to 9.2 by area.
 - **Reviews:** 28 rounds. Every round has found real bugs, in old code and in the previous round's fixes, so none has come back clean. Review 28's fixes (202) and the two route rules after it (203) have not been reviewed.
-- **Production then:** 68daebe (PR 198), deployed 2026-11-29 20:02 UTC by the route-building session with road routing on (`ROUTING_URL`, an OSRM container). So 165 to 198 are live and all four migrations are applied: never edit an existing migration. 200, 202 and 203 were merged after that and were not live. **202 fixes two faults that are live** (below): deploy it when the owner says so. He said "Not now" to deploying earlier the same day; check what is live before saying so.
+- **Production then:** 09f05af (PR 201), deployed 2026-11-29 21:30 UTC after the owner's yes, with a database backup first (`/mnt/user/appdata/etc-crm-backup` on the server). Everything through 204 is live, including 202's two billing fixes and another session's 201 (the phone assistant checks new addresses against the service area). All migrations are applied: never edit an existing one. Road routing is on (`ROUTING_URL`, an OSRM container). Check what is live before saying so: other sessions deploy main too.
 
 | Review | 23 | 24 | 25 | 26 (design) | 27 |
 |---|---|---|---|---|---|
@@ -45,17 +45,16 @@ After review 28, from the owner's answers:
 
 Earlier the same day: 182 (a done visit keeps what it was priced with), 183 and 186 (design), 188 (the crew's checklist and time pages are dark: one `@scope (.crew-night)` block in `globals.css`).
 
-## Not live yet, and matters most
+## Not live yet
 
-- 202: one stop a driveway a round, and a cancelled one-time handing over to the plan. Both faults are live without it.
-- 200 and 203: client pages, behind-the-crew, the depth reminder. No migrations in 200 to 203.
-- Open from another session, not merged: 199 (order communities by drive time; it rewrites `ServiceCommunity.sortOrder`, which "behind the crew" reads at booking time).
+- Nothing of this work, as of 09f05af. Open from another session, not merged: 199 (order communities by drive time; it rewrites `ServiceCommunity.sortOrder`, which "behind the crew" reads at booking time).
+- After the deploy: the container was healthy, no migrations were pending, and `/login`, `/book` and `/hub` answered. The crew route was not checked on a phone (it needs a sign-in).
 
 ## Waiting on the owner
 
 Settled on 2026-11-29: efficiency wins over plan-first when a booking fits a route in progress (terms 4.3 still say every-snowfall clients come before one-time bookings, then "Route order can change during a storm"; the terms were left alone); behind the crew means the next day; depth is per visit.
 
-1. Deploying 202 (two live billing faults).
+1. Looking at the crew route on a real phone after the 09f05af deploy.
 2. The booking confirmation email says Silas will "reach out shortly to lock it in"; the page says "we'll be there as soon as we can", and nothing reaches out automatically. Which is true?
 3. A stop on today's storm alone gets no depth reminder, even over a tier. A job closed after a Done was tapped is saved and billed; a visit or storm cancelled after the tap is refused and the owner is told. Worth a look.
 4. Changing the Interac secret: the owner said "Not now".
