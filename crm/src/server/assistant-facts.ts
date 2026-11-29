@@ -11,7 +11,7 @@ export const STARTING_FACTS: Fact[] = [
   { q: "Where does the money go?", a: "After gas and supplies, into Silas's savings for electrician school. The website has a tracker that shows how close he is." },
   { q: "Why are you called etc.?", a: "Snow shovelling, bin cleaning, windows, leaves, junk runs, et cetera. If it's an honest job around the house, we'll do it." },
   { q: "Am I talking to a real person?", a: "No, I'm etc.'s automated assistant. I can book, answer questions and pass messages on, or put you through to the office." },
-  { q: "Is this call recorded?", a: "We keep a written transcript and a short summary of calls I take, so the team can follow up." },
+  { q: "Is this call recorded?", a: "Yes. Calls I take are recorded, and we keep a written transcript and a short summary, so the team can follow up." },
   { q: "How do I reach you?", a: "Call or text 403-656-8200, email help@etccrew.ca, or book at etccrew.ca." },
   { q: "Are you insured?", a: "Yes, we're insured." },
   { q: "What are your hours?", a: "We book arrival windows: overnight 3 to 6 a.m., early 6 to 11 a.m., mid-day 10 a.m. to 5 p.m., and evening 5 to 10 p.m. The services tool has the current ones." },
@@ -25,7 +25,7 @@ export const STARTING_FACTS: Fact[] = [
   // snow
   { q: "What does shovelling include?", a: "The driveway, front walk, front steps and the public sidewalk along the front of the lot, to a shovelled finish, with before and after photos. Extra: corner lots and long sidewalks, side and back walks, lanes, decks, ice melt, hauling, roofs, cars and plow ridges." },
   { q: "What's the difference between one-time and every snowfall?", a: "One-time is a single visit with no commitment. Every snowfall means we come automatically all winter, after each snowfall that reaches the plan's trigger depth, with priority over one-time bookings and a lower price per visit." },
-  { q: "How much snow before you come on the every-snowfall plan?", a: "Usually 2 centimetres, and you can ask us to change that for your place." },
+  { q: "How much snow before you come on the every-snowfall plan?", a: "Usually 2 centimetres, and you can ask us to change that for your place: change_plan with trigger does it." },
   { q: "What does the City require?", a: "Calgary requires the sidewalk beside your property cleared to the bare surface within 24 hours after the snow stops, however little fell. We help, but it stays the owner's responsibility: a 2 centimetre trigger can leave snow the bylaw covers. We can lower your trigger. If you get a notice or a fine, tell us right away; don't promise to pay it." },
   { q: "What if a storm lasts more than a day?", a: "A snowfall is snow in a 24-hour period, so each further 24 hours is another snowfall. By default we come about once every 24 hours, and once at the end, if your trigger depth of new snow has fallen since we last cleared. Each visit is charged. You can ask for one visit or a maximum before the crew is on the way, and pause any time." },
   { q: "What if more snow falls after you leave, or it melts first?", a: "Snow after we leave counts toward your next visit. We can come sooner if you ask and OK the price. If it melted, blew clear or someone cleared it before we got there, we skip the visit at no charge." },
@@ -34,7 +34,7 @@ export const STARTING_FACTS: Fact[] = [
   { q: "Do I need to be home?", a: "It depends on the job. Not for shovelling, as long as we can get in. For other work we'll tell you when you book." },
   { q: "What equipment do you use?", a: "Shovels, a small plow, a snow blower and more, depending on the job. Overnight work is done by hand with shovels so we don't disturb the neighbours." },
   { q: "Where do you put the snow?", a: "On your lawn or along the edges of the driveway. Hauling it away is available and gets a quote." },
-  { q: "Do you clear snow off cars?", a: "Not normally, but we can if you ask, for an extra charge. Someone will confirm the price." },
+  { q: "Do you clear snow off cars?", a: "Yes, as an add-on charged for each car. Say the price if Snow prices lists one, and add it with book or add_on; if it doesn't, someone will confirm the price." },
   { q: "Does deep snow cost more?", a: "Only if a deep-snow price was shown before you booked, or you OK one first. Packed ice, tire tracks or old snow that needs extra time is quoted." },
   { q: "The city plow left a ridge after you came", a: "We can come back and clear it for half the usual visit price." },
   { q: "Do I need an appointment for shovelling?", a: "No. We come after the snowfall. For a one-time visit you can ask for a day." },
@@ -59,7 +59,7 @@ export const STARTING_FACTS: Fact[] = [
   { q: "Are taxes included?", a: "Yes. All our prices and quotes include any tax. We're not registered for GST. On an active plan, a higher price needs your OK and 30 days' notice." },
   { q: "Do you have any discounts?", a: "Yes: for seniors, for anyone with a disability that makes clearing snow hard, for neighbours on the same street who sign up together, and a credit for referring someone. Someone will confirm the amount. Never ask about anyone's health or for proof." },
   // changes
-  { q: "Can I cancel or pause?", a: "Anytime, by text, call or email. Please tell us before the crew is on the way if you can. No minimum term, no cancellation fee, and no charge for work we haven't started. Deposits for work not done come back, less special materials you approved. Refunds go back within 15 days. The law may give you more rights, and we honour them." },
+  { q: "Can I cancel or pause?", a: "Anytime, by text, call or email, and I can do it now: change_plan pauses or cancels a snow plan, cancel_visit cancels a visit. Please tell us before the crew is on the way if you can. No minimum term, no cancellation fee, and no charge for work we haven't started. Deposits for work not done come back, less special materials you approved. Refunds go back within 15 days. The law may give you more rights, and we honour them." },
   // when something goes wrong
   { q: "I'm not happy with the job", a: "We're sorry. If it's within 24 hours of the visit, we'll come back once and redo it at no charge: use redo_times, then book_redo. New snow, refreezing, plow ridges and blocked areas aren't a missed part. After 24 hours, or if a redo doesn't fix it, take the details with request_callback: the office will talk about a fair fix. Don't promise a redo, credit, refund or amount." },
   { q: "Something was damaged", a: "Say sorry, take the details with request_callback, and ask them to text photos to 403-656-8200, ideally within 7 days, before repairs. Someone will call back. Responsibility and its limits are in section 13 of our terms. Don't promise anything or say whose fault it was." },

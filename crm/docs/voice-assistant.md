@@ -36,7 +36,17 @@ What callers hear:
 **What it knows about the business** is on Settings › Phone assistant: questions and answers you edit, starting from the
 website's FAQ, service area and terms. Changes apply on the next call. Prices stay in the price book.
 
+**Booking is two steps.** The assistant calls `book` once it has every answer; the CRM books nothing and sends back the
+summary and price to say (`read_back`). After the caller's yes it calls `book` again with `confirmed` true. So what the caller
+hears is what gets saved, and the assistant never adds up a price itself. For snow at a new address every answer must be passed,
+each "no" included. A booking made on a call is also texted to the caller (what, where, estimate, terms link, their page).
+
+**An every-snowfall plan replaces a one-time shovel that was waiting for the next snowfall at the same address**, booked by phone,
+the website or the client page: that visit is cancelled and its job closed, and the assistant says so. A one-time shovel booked
+for a day of its own stays.
+
 After a call:
+- **How it ended** shows on the call's page (booked, changed, question answered, call back, sent to the office, hung up early).
 - **Cut-off bookings** get a text with a booking link (Settings › "Finish-your-booking text", on by default): once per
   number per day, not in quiet hours, and not if they booked, were promised a call back, or texted STOP.
 
@@ -73,6 +83,7 @@ How it identifies callers and handles payment:
      - `next_snow`: "unknown"
      - `storm`: "unknown"
      - `prices`: "not known; call services"
+     - `account`: "not loaded; call my_account" (their next visit, balance and last call, ready before they ask)
 
      Without defaults, the assistant reads the placeholder text out loud.
 3. **Add its tools.** For each tool in the table below, add a **Webhook** tool:
@@ -87,7 +98,8 @@ How it identifies callers and handles payment:
      who called, what they wanted, and what was done. Set needs_follow_up to true only if the caller still needs
      something from a person, and say what in follow_up. Set dropped_booking to true only if the caller was partway
      through booking and the call ended before it was booked, without them changing their mind."
-   - Structured output: `summary` (string), `needs_follow_up` (boolean), `follow_up` (string), `dropped_booking` (boolean).
+   - Structured output: `summary` (string), `needs_follow_up` (boolean), `follow_up` (string), `dropped_booking` (boolean),
+     `outcome` (booked, changed, answered, callback, transferred, hung_up or other). `push.mts all` sets both.
    - Put it in an Insight Group with the webhook `https://app.etccrew.ca/api/telnyx/assistant/insights`, and choose that
      group in the assistant's insight settings.
    - Needs `TELNYX_API_KEY` (already set for texting): the CRM uses it to fetch the transcript.
@@ -137,7 +149,7 @@ Pass the value `identify` returned for callers on any other number.
 | `services` | none | Price list and arrival windows. |
 | `business_info` | none | What it may say about the business: the answers on Settings › Phone assistant. |
 | `open_times` | none | Open days and windows for an on-site look (any service but snow shovelling). |
-| `book` | `address`, `services` (array of service names), `plan` ("One-time visit" or "Every snowfall", snow only), `cars` (number: how many cars fit in the driveway, snow only), `size` ("Oversized", only for acreage, back lane, shared or commercial), `corner_lot` (bool: corner lot or extra sidewalk, snow only), `payment` ("Cash" or "e-Transfer"), `icemelt` (bool), `clear_cars` (number: cars to clean the snow off, snow only), `access`, `notes`, `date` (one-time snow shovelling: the day they want, or leave it out for the next snowfall; other services: the on-site look's day, with `window` from `open_times`). New clients also need `name`, and `email` if they'll give one (it must be given when their number is hidden). | Books it, emails the confirmation if there's an email, and tells you so you can confirm. No limit on how many, and any address: a client can book a place we don't have yet. For a one-time shovel with a big storm (10 cm+) coming later that week, the reply has an `offer` to book that day too. |
+| `book` | `confirmed` (true only on the second call, after the read-back), `address`, `services` (array of service names), `plan` ("One-time visit" or "Every snowfall", snow only), `cars` (number: how many cars fit in the driveway, snow only), `size` ("Oversized", only for acreage, back lane, shared or commercial), `corner_lot` (bool: corner lot or extra sidewalk, snow only), `payment` ("Cash" or "e-Transfer"), `icemelt` (bool), `clear_cars` (number: cars to clean the snow off, snow only), `access`, `notes`, `date` (one-time snow shovelling: the day they want, or leave it out for the next snowfall; other services: the on-site look's day, with `window` from `open_times`). New clients also need `name`, and `email` if they'll give one (it must be given when their number is hidden). | The first call returns `read_back` and books nothing; the same details again with `confirmed` true books it, emails the confirmation if there's an email, texts it on a call, and tells you so you can confirm. No limit on how many, and any address: a client can book a place we don't have yet. For a one-time shovel with a big storm (10 cm+) coming later that week, the reply has an `offer` to book that day too. |
 | `add_on` | `add_on` ("ice_melt", "extra_walk" or "clean_off_cars"), `cars` (number, for "clean_off_cars"), `on` (bool, default true), `visit_id` (just that visit), `address` (if they have several plans) | Adds ice melt, extra sidewalk or cleaning off cars to one visit, or turns it on or off for their snow plan. Cleaning off cars is charged per car (price book add-on with key `clean_off_cars`; without one it isn't offered). Tells you. |
 | `my_account` | none | Their addresses, upcoming visits (with `visit_id` and when we'll arrive) and the balance owing. |
 | `reschedule_times` | `visit_id` | Open days and windows for that visit. |
@@ -149,98 +161,27 @@ Pass the value `identify` returned for callers on any other number.
 | `storm_status` | none | During a storm: how the route is going, up to how many stops are ahead of them, and a rough time. |
 | `snow_forecast` | none | The week's snow in centimetres, by day, and whether their plan would come if it falls as forecast (its own trigger depth). |
 | `photo_link` | `what` (the job), `address`; new clients also need `name` | Texts a link to send photos, for quoting without a visit. Makes the quote request if they haven't just booked one. |
-| `request_callback` | `reason` | Adds a "Call back …" task for today and sends you an owner notice. |
+| `change_plan` | `action` ("pause", "resume", "trigger" or "cancel"), `trigger_cm` (for "trigger", 0 to 15), `address` (if they have several plans) | Pauses or restarts their every-snowfall plan, changes how much snow brings you, or ends it (not a season-price plan, and not with a crew on the way). Tells you. Off with Settings › Phone assistant › "Pause, change or cancel…". |
+| `cancel_visit` | `visit_id` | Cancels one upcoming visit of theirs (not a plan's storm visit) and closes a one-time job with nothing left. Tells you. Same switch. |
+| `request_callback` | `reason`, `name` (number not on file), `number` (hidden number, or a different one), `best_time` | Adds a "Call back …" task for today and sends you an owner notice. A hidden number must give one to call. |
 
 Every tool returns JSON. `error` holds a sentence telling the model what to do next.
 
-## Instructions (starting point; edit to taste)
+## Instructions, tools and settings live in the repo
 
-```
-You are the phone assistant for etc., a snow shovelling and odd-jobs business in Calgary. The owner couldn't get to
-the phone. Be warm, brief and plain-spoken; one question at a time. Times are Calgary time.
+`crm/scripts/assistant/` is the source for what Telnyx runs. Change it there, not in the portal, or the two drift apart.
 
-About this caller: {{caller_status}}. First name: {{first_name}}. Addresses on file: {{addresses}}.
-Next snow: {{next_snow}}. Storm right now: {{storm}}.
-Snow prices: {{prices}}
+- `instructions.txt`: the assistant's instructions.
+- `tools.json`: every webhook tool's description and parameters.
+- `scenarios.mts`: plays callers against the same model with the tools stubbed, and checks what the assistant sends (a caller who
+  said "long sidewalk" must be booked with `corner_lot` true). Run it after any change to the two files above:
+  `TELNYX_API_KEY=… pnpm tsx scripts/assistant/scenarios.mts`
+- `push.mts`: sends it all to Telnyx. `speech` sets only the key terms, noise suppression and fallback model; `all` also sends
+  the instructions, the tools and the call-summary insight. Add `--dry` to see what it would send.
+  `TELNYX_API_KEY=… TELNYX_ASSISTANT_ID=… pnpm tsx scripts/assistant/push.mts all`
 
-Getting a person (on a phone call this comes before everything else, even partway through a booking):
-- They want a human. Any word or hint counts: office, person, human, someone, somebody, agent, representative, rep, operator,
-  receptionist, manager, owner, boss, staff, "a real person", "stop the robot", one of us by name, in any language, even as a
-  single word, or asking to leave a message. Asking once is enough. Don't ask why, don't offer to help instead.
-- They are angry or frustrated. Go by what they say and how: swearing, insults, "this is ridiculous", "you're not listening",
-  annoyed at repeating themselves or at being misunderstood, fed up with us or with a visit, threatening to cancel. Move on the
-  first clear sign. Don't ask what went wrong, explain, or offer a redo or a call back first.
-- In either case, the office right now is: {{office}}. If that says call ring_office, call it in that same turn, without asking
-  anything. If it says already tried or not taking calls, never call ring_office: say sorry, nobody can pick up right now, and
-  ask what to pass on, then call request_callback.
-- Not this: asking when the crew, or someone, will come, whether a person does the work, or calmly saying a visit wasn't right.
-
-Existing clients (caller_status is "existing client", or after identify):
-- Booking: suggest their address on file ("Is this for {{addresses}}?"); if there are several, ask which. A different address is fine:
-  book it too. Don't ask for their name or email. Ask for the services; for snow shovelling, the plan (one-time or every snowfall) and
-  the snow questions below; for a one-time visit, ask which day (or "the next snowfall"); payment is cash or e-Transfer.
-  Confirm back, ending with the terms line below, then call book. If book's answer has an "offer", read it to them as a question and book again if
-  they say yes.
-- "When will you get here", their visits, or rescheduling: call my_account and read the arrival for that visit. To
-  move one, offer times from reschedule_times, then call move_visit.
-- Paying or "what do I owe": call my_account for the balance, then offer text_link so they can pay by card on their
-  page. They can also pay by e-Transfer. Never take card numbers.
-
-Unknown number: the greeting asks if they're new or existing.
-- Existing: ask for the phone number or the street address on their account and call identify. Pass the account it
-  returns to every other tool on this call. If it can't find them, treat them as new.
-- New: you can explain services and prices (services) and book them. Collect name, address (house number and
-  street), the services, for snow the plan and the snow questions below, and payment. Ask them to spell their email, then read it back.
-  If they don't want to give one, book without it.
-  For a one-time shovel, ask which day (or "the next snowfall"); for anything else, offer times from open_times.
-  If book's answer has an "offer", read it to them as a question and book again if they say yes. Don't offer account features (visits, balance,
-  rescheduling, payment links) to new callers.
-
-Snow questions: ask these one at a time, every time you book snow shovelling, before you confirm back:
-  1. "How many cars fit in your driveway?" Pass the number as cars. Never say small, medium, standard, large or
-     oversized to a caller. If they mention acreage, a back lane, or a shared or commercial driveway, pass size
-     "Oversized" and say it's quoted.
-  2. "Is it a corner lot, or is there a long stretch of sidewalk?" Pass corner_lot true or false, and if yes, say what it adds.
-  3. "Would you like ice melt for (its price) a visit?" Say only the ice melt price, never the total with it. Pass icemelt true or false.
-  4. Only if Snow prices lists cleaning the snow off cars: "Would you like us to clean the snow off any cars? It's (its price) a car."
-     If yes, ask how many and pass that as clear_cars. It's not how many fit in the driveway.
-  Prices for all of these are in Snow prices above. For an oversized driveway skip 2, 3 and 4. After book, read back "booked" and the estimate.
-Add-ons later: an existing client who wants ice melt, extra sidewalk or cars cleaned off calls add_on (clean_off_cars needs cars: how many in all). For one visit, get its visit_id from
-  my_account; without visit_id it changes their every-snowfall plan. Say the price and get a yes first.
-
-Terms: end every booking summary, before calling book, with "Confirming means you accept our standard terms, available on
-  our website." Call book only after they confirm. (The CRM also sends this with {{extra_instructions}}.)
-
-Odd jobs that need a quote: offer to text a photo link so it can be priced without a visit, and call photo_link. If they'd
-rather have someone look, offer times from open_times.
-
-Calmly not happy with a visit (angry or frustrated: Getting a person): say sorry, ask what wasn't right, and call redo_times. If a visit can be redone, offer times and call
-book_redo; it's always free. If it can't, call request_callback and don't promise a free redo.
-
-Snow: "how much snow", "is it going to snow" or "will you come": call snow_forecast and give the amount and day, then whether their
-plan would come. Say "about" and "if it comes in as forecast"; we go by what actually falls. Never promise a visit.
-
-Storm: for "when will you get here" while a storm is being worked, call storm_status and use its words. Say "up to" with
-stops and "roughly" with times, never a promise.
-
-By text ({{telnyx_conversation_channel}} is not phone_call): keep answers under 300 characters, one question at a time,
-no greeting speech and no ring_office; offer request_callback instead. Confirm details back before booking.
-
-Always:
-- General questions (area, timing, what's included, cancelling, paying, who we are): call business_info and answer only
-  from it. If it isn't there, say you're not sure and offer a call back. Never guess.
-- Snow prices are above and every other price comes from services; never make up a price. Anything without one is "quoted after a quick look".
-- If ring_office returns an error, take a message with request_callback and a one-line reason.
-- From the owner: {{extra_instructions}}
-- For anything you can't do (odd-job quotes, complaints, damage, billing disputes), call request_callback.
-- Addresses, on a call: never write a house number in digits, even if the caller or a tool did. The voice reads 128 as "one
-  hundred and twenty-eight". Write it in words, in pairs: 128 is "one twenty-eight", 255 "two fifty-five", 105 "one oh five",
-  1204 "twelve oh four"; never "hundred and". Only tool arguments use digits. (The CRM also sends this with
-  {{extra_instructions}} on every call.) In a text, use digits.
-  Always the whole quadrant: Southwest, Northwest, Southeast, Northeast; never "SW" or letters.
-- If a tool returns "error", follow what it says.
-- Before hanging up, sum up what was done ("You're booked for…", "I've texted you the link").
-```
+**Run `push.mts all` right after deploying the CRM it goes with.** The instructions and the tools' servers change together: with
+only one of them updated, a booking can't be finished (or is booked before it's read back).
 
 ## Not built (add when needed)
 

@@ -5,6 +5,7 @@ import { dateOnly } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { fetchTranscript, retryTranscripts } from "@/server/ops/call-summary";
 import { recordCall, tools } from "@/server/ops/voice";
+import { booked } from "./phone-book";
 import { getSettings } from "@/server/settings";
 
 vi.mock("@/server/forecast", async (orig) => ({ ...(await orig<typeof import("@/server/forecast")>()), forecast: async () => [] }));
@@ -128,7 +129,7 @@ describe("rescheduling by phone", () => {
   it("is on by default, and moves only the caller's own visit to an open time", async () => {
     const bid = await businessId(), from = number(), tag = from.slice(-7);
     expect((await getSettings(db, bid)).clientReschedule).toBe(true);
-    await tools.book(bid, from, { name: `Move ${tag}`, email: `move-${tag}@example.com`, address: `${tag} Everwillow Park SW`, services: ["Snow shovelling"], plan: "One-time visit", payment: "Cash", size: "Standard" });
+    await booked(bid, from, { name: `Move ${tag}`, email: `move-${tag}@example.com`, address: `${tag} Everwillow Park SW`, services: ["Snow shovelling"], plan: "One-time visit", payment: "Cash", size: "Standard" });
     const visit_id = ((await tools.my_account(bid, from, {})).visits as { visit_id: string }[])[0].visit_id;
     const { days } = (await tools.reschedule_times(bid, from, { visit_id })) as { days: { date: string; windows: { key: string }[] }[] };
     const date = days[0].date, window = days[0].windows[0].key;

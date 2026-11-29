@@ -15,11 +15,13 @@ const MINUTE = 60_000;
 const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
-export type Insight = { conversationId: string; summary: string; needsFollowUp: boolean; dropped: boolean; callLogId: string; callId: string; target: string };
+/** How a call ended, as the insight judged it. */
+export const OUTCOMES = { booked: "Booked", changed: "Changed a booking", answered: "Question answered", callback: "Call back asked for", transferred: "Sent to the office", hung_up: "Hung up early", other: "Other" } as const;
+export type Insight = { conversationId: string; summary: string; needsFollowUp: boolean; dropped: boolean; outcome?: string | null; callLogId: string; callId: string; target: string };
 
 /**
  * Telnyx's conversation_insight_result event, or null if it isn't one for a phone call. Our insight's JSON
- * ({ summary, needs_follow_up, follow_up, dropped_booking }) wins; a plain-text insight in the group is the fallback. Pure, unit-tested.
+ * ({ summary, needs_follow_up, follow_up, dropped_booking, outcome }) wins; a plain-text insight in the group is the fallback. Pure, unit-tested.
  */
 export function parseInsight(body: unknown): Insight | null {
   const b = obj(body), e = obj(b.data ?? b), p = obj(e.payload), m = obj(p.metadata);
@@ -27,7 +29,7 @@ export function parseInsight(body: unknown): Insight | null {
   if (e.event_type !== "conversation_insight_result" || !/^[\w-]+$/.test(conversationId)) return null;
   const channel = str(m.telnyx_conversation_channel, 40);
   if (channel && channel !== "phone_call") return null; // the portal's test chat
-  let summary = "", needsFollowUp = false, dropped = false, plain = "";
+  let summary = "", needsFollowUp = false, dropped = false, plain = "", outcome: string | null = null;
   for (const r of p.status === "failed" || !Array.isArray(p.results) ? [] : p.results) {
     const raw = obj(r).result;
     let j: Record<string, unknown> = {};
@@ -36,10 +38,11 @@ export function parseInsight(body: unknown): Insight | null {
       const todo = str(j.follow_up, 500);
       needsFollowUp = j.needs_follow_up === true;
       dropped = j.dropped_booking === true;
+      outcome = Object.hasOwn(OUTCOMES, str(j.outcome, 20)) ? str(j.outcome, 20) : null;
       summary = `${str(j.summary, 2000)}${needsFollowUp && todo ? ` To do: ${todo}` : ""}`;
     }
   }
-  return { conversationId, summary: summary || plain, needsFollowUp, dropped, callLogId: str(m.call_log_id, 40), callId: str(m.call_control_id, 200), target: str(m.telnyx_end_user_target, 60) };
+  return { conversationId, summary: summary || plain, needsFollowUp, dropped, outcome, callLogId: str(m.call_log_id, 40), callId: str(m.call_control_id, 200), target: str(m.telnyx_end_user_target, 60) };
 }
 
 /**
@@ -83,7 +86,7 @@ export async function saveInsight(businessId: string, i: Insight) {
     if (!row) return null;
     if (row.summary) return row; // already have it
     const client = row.clientId ? await tx.client.findUnique({ where: { id: row.clientId } }) : toE164(row.from) ? await clientByPhone(businessId, row.from) : null; // may have become a client on this call
-    const call = await tx.callLog.update({ where: { id: row.id }, data: { conversationId: i.conversationId, clientId: client?.id, ...(i.summary ? { summary: i.summary, needsFollowUp: i.needsFollowUp } : {}) } });
+    const call = await tx.callLog.update({ where: { id: row.id }, data: { conversationId: i.conversationId, clientId: client?.id, ...(i.summary ? { summary: i.summary, needsFollowUp: i.needsFollowUp, outcome: i.outcome } : {}) } });
     // request_callback already told them during the call: no second notice.
     const told = !i.needsFollowUp || await tx.task.count({ where: { businessId, instructions: { startsWith: `Phone assistant, ${row.from}:` }, createdAt: { gte: row.createdAt } } });
     if (i.summary && !told) {
