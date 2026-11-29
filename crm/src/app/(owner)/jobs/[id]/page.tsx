@@ -1,3 +1,4 @@
+import { PRICE_BILLED } from "@/server/ops/visit-invoice";
 import { requireOwner } from "@/server/auth";
 import { jobRequireSignature } from "../../signature-actions";
 import { jobChecklistSet } from "../../checklist-actions";
@@ -89,7 +90,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
 
   const KIND = job.kind === "SNOW_PLAN" ? "Every-snowfall plan" : job.kind === "RECURRING" ? "Recurring job" : "One-off job";
   const unbilledCents = unbilled.reduce((a, c) => a + c.totalCents, 0);
-  const canInvoice = unbilled.length > 0 || (job.billingType === "FIXED_PRICE" && !fixedMonthly && !job.invoices.some((i) => i.status !== "VOID"));
+  const canInvoice = unbilled.length > 0 || (job.billingType === "FIXED_PRICE" && !fixedMonthly && !(await db.invoice.count({ where: { jobId: id, ...PRICE_BILLED } })));
   // One primary action per view: invoice what is owed; otherwise open the next visit; otherwise book one.
   const nextVisit = job.visits.filter((v) => v.scheduledDate && ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(v.state)).sort((a, b) => +a.scheduledDate! - +b.scheduledDate!)[0];
   const started = unbilled.length > 0 || job.visits.some((v) => v.state === "COMPLETED");

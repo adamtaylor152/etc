@@ -39,7 +39,9 @@ export function matchInvoice(n: InteracNotice, open: Candidate[]): Candidate | n
     return fits || named(hit) ? hit : null;
   }
   if (n.amountCents == null || !last) return null;
-  const byAmountAndName = open.filter((c) => exact(c) && named(c));
+  // The balance to the cent beats a balance plus a tip on another invoice.
+  const even = open.filter((c) => c.balanceCents === n.amountCents && named(c));
+  const byAmountAndName = even.length ? even : open.filter((c) => exact(c) && named(c));
   return byAmountAndName.length === 1 ? byAmountAndName[0] : null;
 }
 

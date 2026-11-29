@@ -16,6 +16,7 @@ import { qualifyReferral, unqualifyReferral } from "./marketing";
 import { autoPayChargeOn, autoPayReady } from "../billing/autopay";
 import { stripeEnabled } from "../stripe";
 import { cad, lineTotal } from "../money";
+import { PRICE_BILLED, visitInvoice } from "./visit-invoice";
 import { shareTip, visitsFor } from "./tips";
 
 /** Address for invoices, receipts and reminders (see billingEmail). */
@@ -194,7 +195,7 @@ export async function invoiceFixedJob(user: Actor, jobId: string, outer?: Tx) {
     const job = await tx.job.findFirstOrThrow({ where: { id: jobId, businessId: user.businessId }, include: { lineItems: { orderBy: { sortOrder: "asc" } } } });
     if (job.billingType !== "FIXED_PRICE") throw new TransitionError("This job is billed per visit");
     if (job.kind === "RECURRING") throw new TransitionError("This job's fixed price is invoiced automatically each month");
-    if (await tx.invoice.count({ where: { jobId, status: { not: "VOID" } } })) throw new TransitionError("This job already has an invoice");
+    if (await tx.invoice.count({ where: { jobId, ...PRICE_BILLED } })) throw new TransitionError("This job already has an invoice");
     return createDraft(tx, user, {
       clientId: job.clientId, propertyId: job.propertyId, jobId, subject: job.title,
       lines: job.lineItems.map((l) => ({ name: l.name, quantity: Number(l.quantity), unitPriceCents: l.unitPriceCents, totalCents: l.totalCents, jobId })),
@@ -367,8 +368,10 @@ export async function sendInvoice(user: Actor, invoiceId: string, tx?: Tx) {
     const to = await billingEmailFor(t, inv.client);
     if (user.id && !to.trim()) throw new TransitionError(`${inv.client.firstName} has no email address. Add one first${inv.status === "DRAFT" ? ", or mark the invoice sent" : ""}.`);
     // The "all done" email for this work is still waiting to go to the same address: it carries the invoice, so they get one email.
-    const visits = await visitsFor(t, inv.id);
-    if (visits.length && await t.emailMessage.count({ where: { businessId: user.businessId, template: "visit.done", status: "QUEUED", to, entityId: { in: visits.filter((v) => v.state === "COMPLETED").map((v) => v.id) } } })) return;
+    const waiting = await t.emailMessage.findMany({ where: { businessId: user.businessId, template: "visit.done", status: "QUEUED", to, entityId: { in: (await visitsFor(t, inv.id)).filter((v) => v.state === "COMPLETED").map((v) => v.id) } }, select: { entityId: true } });
+    for (const v of await t.visit.findMany({ where: { id: { in: waiting.map((m) => m.entityId!) } }, select: { id: true, jobId: true, isRedo: true } })) {
+      if ((await visitInvoice(t, user.businessId, v))?.id === inv.id) return; // exactly this one, or it goes out on its own
+    }
     if (await queuedRecently(t, { businessId: user.businessId, template: "invoice.sent", entityId: inv.id, to })) return; // a double click
     await enqueue(t, {
       businessId: user.businessId, template: "invoice.sent", to, replyTo: env.helpEmail, priority: 3, props: { invoiceId: inv.id },

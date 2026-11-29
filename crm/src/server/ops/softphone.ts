@@ -177,8 +177,8 @@ async function readyPhones(businessId: string, now = new Date()) {
 
 /** Daily: drop the Telnyx login of anyone who left, and of browsers not used for a month; old call rows too. */
 export async function sweepSoftphones(now = new Date()) {
+  await db.liveCall.deleteMany({ where: { startedAt: { lt: new Date(now.getTime() - 2 * DAY) } } }); // the assistant writes these too
   if (!softphoneEnabled()) return 0;
-  await db.liveCall.deleteMany({ where: { startedAt: { lt: new Date(now.getTime() - 2 * DAY) } } });
   const gone = await db.softphone.findMany({ where: { OR: [{ user: { active: false } }, { seenAt: { lt: new Date(now.getTime() - 30 * DAY) } }] } });
   const failed: unknown[] = [];
   for (const p of gone) {

@@ -8,7 +8,8 @@ import { autoPayPending, cardLabel, declineText } from "../billing/autopay";
 import { HubLink, OwnerNotice, PlanRenewal, PriceChange, QuoteApproved, QuoteSent, type QuoteEmailData } from "@/emails/quote";
 import { DailyDigest, ReviewRequest, VisitScheduled } from "@/emails/schedule";
 import { OnMyWay, OwnerSnowAlert, StormHeadsUp, VisitSkipped } from "@/emails/snow";
-import { OPEN_VISIT, skipNotice } from "../status/visit";
+import { visitInvoice } from "../ops/visit-invoice";
+import { skipNotice } from "../status/visit";
 import { OwnerPhotosUploaded, PhotoUploadRequest, VisitDone } from "@/emails/visit";
 import { beforeAfter, PHOTOS } from "../before-after";
 import { tipOptions } from "../billing/adjustments";
@@ -86,17 +87,6 @@ const ownerPhotosUploaded: Template<{ requestId: string; number: number }> = {
   },
 };
 
-/** The invoice an "all done" email stands in for: one for this visit that was issued, paid or not. */
-async function visitInvoice(businessId: string, v: { id: string; jobId: string; isRedo: boolean }) {
-  if (v.isRedo) return null; // free
-  const at = { businessId, kind: "STANDARD" as const, status: { in: ["AWAITING_PAYMENT" as const, "PAID" as const] } };
-  const own = await db.invoice.findFirst({ where: { ...at, lineItems: { some: { visitId: v.id } } }, orderBy: { number: "desc" } });
-  if (own) return own;
-  // A fixed price covers every visit of its job, so it goes with the last one.
-  const job = await db.job.findUniqueOrThrow({ where: { id: v.jobId }, select: { kind: true, billingType: true, visits: { where: { state: { in: OPEN_VISIT } }, select: { id: true } } } });
-  return job.kind === "ONE_OFF" && job.billingType === "FIXED_PRICE" && !job.visits.length ? db.invoice.findFirst({ where: { ...at, jobId: v.jobId }, orderBy: { number: "desc" } }) : null;
-}
-
 /** "24 min", "1 h 5 min": how long the crew was there, when they tapped Arrived and it's believable. */
 const onSite = (from: Date | null, to: Date | null) => {
   const m = from && to ? Math.round((to.getTime() - from.getTime()) / 60_000) : 0;
@@ -111,7 +101,7 @@ const visitDone: Template<{ visitId: string }> = {
       include: { job: { include: { client: true } }, property: true, attachments: PHOTOS },
     });
     const report = await mintToken(db, ctx.businessId, "VISIT_REPORT", { visitId: v.id, clientId: v.job.clientId });
-    const inv = await visitInvoice(ctx.businessId, v);
+    const inv = await visitInvoice(db, ctx.businessId, v);
     const video = await beforeAfter(v, v.attachments);
     const snow = v.job.kind === "SNOW_PLAN" || v.job.title.startsWith("Snow"), mins = onSite(v.arrivedAt, v.completedAt);
     return (
@@ -132,7 +122,7 @@ const visitDone: Template<{ visitId: string }> = {
     );
   },
   attachments: async (p, ctx) => {
-    const inv = await visitInvoice(ctx.businessId, await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, select: { id: true, jobId: true, isRedo: true } }));
+    const inv = await visitInvoice(db, ctx.businessId, await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, select: { id: true, jobId: true, isRedo: true } }));
     return inv ? [await invoicePdf(inv.id, ctx.businessId)] : [];
   },
 };

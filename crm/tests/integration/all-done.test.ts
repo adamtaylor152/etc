@@ -6,7 +6,7 @@ import { saveImage } from "@/server/media";
 import { todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
 import { attachmentsFor, renderMessage } from "@/server/email/outbox";
-import { createCustomInvoice, recordPayment, sendInvoice } from "@/server/ops/invoices";
+import { createCustomInvoice, recordPayment, sendInvoice, invoiceUnbilled } from "@/server/ops/invoices";
 import { syncStripeRefund } from "@/server/ops/refunds";
 import { tipsByPerson } from "@/server/ops/tips";
 import { transitionVisit } from "@/server/ops/visits";
@@ -73,6 +73,43 @@ describe("the all done email", () => {
     await transitionVisit(s.owner, s.visits[1].id, "SCHEDULED");
     await transitionVisit(s.owner, s.visits[1].id, "COMPLETED");
     expect(await db.invoice.count({ where: { businessId: s.biz.id } })).toBe(1);
+  }, 30_000);
+
+  it("an invoice the waiting all-done email won't carry is emailed on its own", async () => {
+    const s = await setup({ fixed: true, visits: 2 });
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED"); // its all-done waits; the job isn't finished
+    const inv = await createCustomInvoice(s.owner, { clientId: s.client.id, jobId: s.job.id, subject: "Deposit on materials", lines: [{ name: "Materials", quantity: 1, unitPriceCents: 9000 }] });
+    await sendInvoice(s.owner, inv.id);
+    expect((await s.mail("invoice.sent")).map((m) => m.entityId)).toEqual([inv.id]);
+  }, 30_000);
+
+  it("a mistaken Done: the all-done email is held back, and the next Done sends it with the invoice", async () => {
+    const s = await setup({ fixed: true });
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");
+    await transitionVisit(s.owner, s.visits[0].id, "SCHEDULED");
+    expect(await s.mail("visit.done")).toHaveLength(0);
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");
+    const [m] = await s.mail("visit.done");
+    expect((await renderMessage(m)).html).toContain("$45");
+    expect(await db.invoice.count({ where: { businessId: s.biz.id } })).toBe(1);
+  }, 30_000);
+
+  it("two people finishing the last two visits at once: one invoice, not none or two", async () => {
+    const s = await setup({ fixed: true, visits: 2 });
+    await Promise.all(s.visits.map((v) => transitionVisit(s.owner, v.id, "COMPLETED")));
+    expect(await db.invoice.count({ where: { businessId: s.biz.id } })).toBe(1);
+  }, 30_000);
+
+  it("an extra already invoiced, or a redo still open, doesn't keep the fixed price from being billed", async () => {
+    const s = await setup({ fixed: true, visits: 2 });
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");
+    const charge = await db.visitCharge.create({ data: { businessId: s.biz.id, visitId: s.visits[0].id, name: "Extra", quantity: 1, unitPriceCents: 800, totalCents: 800 } });
+    const inv = await invoiceUnbilled(s.owner, { clientId: s.client.id });
+    expect(inv.totalCents).toBe(800);
+    expect((await db.visitCharge.findUniqueOrThrow({ where: { id: charge.id } })).invoiceLineItemId).not.toBeNull();
+    await db.visit.create({ data: { businessId: s.biz.id, jobId: s.job.id, propertyId: s.visits[0].propertyId, isRedo: true, redoOfId: s.visits[0].id } });
+    await transitionVisit(s.owner, s.visits[1].id, "COMPLETED");
+    expect((await db.invoice.findMany({ where: { businessId: s.biz.id }, orderBy: { number: "asc" } })).map((i) => i.totalCents)).toEqual([800, 4500]);
   }, 30_000);
 
   it("an invoice nobody would otherwise get is still emailed: all done is off, or a billing contact gets invoices", async () => {

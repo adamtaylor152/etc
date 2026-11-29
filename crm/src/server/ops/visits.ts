@@ -1,4 +1,5 @@
 // Visit operations: the field flow (on my way -> arrived -> done / skip), scheduling and reopening.
+import { PRICE_BILLED } from "./visit-invoice";
 import { assertChecklistDone } from "./checklists";
 import { assertSigned } from "./signatures";
 import { Prisma, type SkipReason, type VisitState } from "@/generated/prisma/client";
@@ -58,7 +59,8 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     if (to === "SCHEDULED") Object.assign(data, { completedAt: null, skippedAt: null, skipReason: null, skipNote: null, enRouteAt: null, arrivedAt: null, iceMeltBags: null });
     const updated = await tx.visit.update({ where: { id: visitId }, data });
     // A redo that reopened a closed job closes it again, unless something else is planned on it.
-    if ((to === "COMPLETED" || to === "CANCELLED") && v.isRedo && v.redoReopenedJob && !(await tx.visit.count({ where: { jobId: v.jobId, state: { in: ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"] } } }))) await tx.job.update({ where: { id: v.jobId }, data: { closedAt: now } });
+    if (to === "SCHEDULED" && v.isRedo && v.redoReopenedJob) await tx.job.update({ where: { id: v.jobId }, data: { closedAt: null } });
+    if ((to === "COMPLETED" || to === "SKIPPED" || to === "CANCELLED") && v.isRedo && v.redoReopenedJob && !(await tx.visit.count({ where: { jobId: v.jobId, state: { in: ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"] } } }))) await tx.job.update({ where: { id: v.jobId }, data: { closedAt: now } });
     // This push carried the once-per-storm charge and is no longer done: the charge moves to another completed push.
     if ((to === "SCHEDULED" || to === "CANCELLED") && v.snowEventId && v.charges.some((c) => !c.invoiceLineItemId && c.name.startsWith(STORM_CHARGE))) await rebuildStormCharges(tx, v.snowEventId, v.jobId);
 
@@ -68,8 +70,10 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
       // Invoiced now, so the "all done" email can carry it: a job billed per visit, or a one-off fixed price whose last
       // visit this was (not yet invoiced, and only when invoices on Done are on).
       const perVisit = lines.length > 0 && v.job.invoiceSchedule === "AFTER_EACH_VISIT";
+      // Two people finishing its last two visits at once: the second waits here, then sees the first one done.
+      if (v.job.kind === "ONE_OFF" && v.job.billingType === "FIXED_PRICE") await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`done:${v.jobId}`}))`;
       const fixed = settings.autoSendVisitInvoices && !v.isRedo && v.job.kind === "ONE_OFF" && v.job.billingType === "FIXED_PRICE" && v.job.lineItems.some((l) => l.totalCents > 0)
-        && !(await tx.visit.count({ where: { jobId: v.jobId, state: { in: OPEN_VISIT } } })) && !(await tx.invoice.count({ where: { jobId: v.jobId, status: { not: "VOID" } } }));
+        && !(await tx.visit.count({ where: { jobId: v.jobId, isRedo: false, state: { in: OPEN_VISIT } } })) && !(await tx.invoice.count({ where: { jobId: v.jobId, ...PRICE_BILLED } }));
       let issuedId: string | null = null;
       if (perVisit || fixed) {
         // A savepoint: if a deposit or credit is taken by a payment at this very moment, the invoice waits for the billing
@@ -121,7 +125,8 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     // Skipped for a reason the client can fix (their choice of reasons, off by default): tell them what happened and what to do,
     // by the same channels and rules as "all done" (text if they opted in and text updates are on; email unless it bounced).
     // Held 3 minutes so a mis-tap can be undone: reopening the visit removes whatever hasn't gone yet.
-    const skipKeys = [`visit:${visitId}:skipped`, `visit:${visitId}:sms-skipped`];
+    // "All done" the same: it would go out for a visit that isn't, and without the invoice it was to carry.
+    const skipKeys = [`visit:${visitId}:skipped`, `visit:${visitId}:sms-skipped`, `visit:${visitId}:done`, `visit:${visitId}:sms-done`];
     if (to === "SCHEDULED") await tx.emailMessage.deleteMany({ where: { businessId: user.businessId, dedupeKey: { in: skipKeys }, status: "QUEUED" } });
     if (to === "SKIPPED") {
       const settings = await getSettings(tx, user.businessId);

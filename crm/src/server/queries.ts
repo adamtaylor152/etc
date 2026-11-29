@@ -3,6 +3,7 @@ import type { Prisma, VisitState } from "@/generated/prisma/client";
 import type { InvoiceView } from "./billing/invoice";
 import { dateOnly, toDbDate, todayLocal } from "./dates";
 import { db } from "./db";
+import { PRICE_BILLED } from "./ops/visit-invoice";
 import { computeJobStatus, type JobStatus } from "./status/job";
 
 const client = { select: { id: true, firstName: true, lastName: true, companyName: true } } as const;
@@ -10,7 +11,7 @@ const jobInclude = {
   client,
   property: { select: { id: true, formatted: true, communityCode: true, community: { select: { name: true } } } },
   visits: { select: { state: true, scheduledDate: true, isRedo: true, charges: { where: { invoiceLineItemId: null }, select: { id: true } } } },
-  _count: { select: { invoices: { where: { status: { not: "VOID" } } } } },
+  _count: { select: { invoices: { where: PRICE_BILLED } } }, // "has its invoice", for fixed prices
 } satisfies Prisma.JobInclude;
 
 export type JobRow = Prisma.JobGetPayload<{ include: typeof jobInclude }> & { status: JobStatus };
