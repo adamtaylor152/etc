@@ -36,7 +36,7 @@ export default async function HubOrderPage({ params, searchParams }: PageProps<"
       <p className="mb-1"><Link href={`/hub/${token}`} className={textLink}><ArrowLeft className="size-4" strokeWidth={1.75} aria-hidden />Back to your page</Link></p>
       <PageTitle title={job ? "Book it again" : "Book a service"}
         sub={<>{job ? `Same as “${job.title}”. Change anything you like.` : `Hi ${c.firstName}. Pick what you need and where.`} Prices include tax; pay after the job.</>} />
-      <BookingForm services={list} prices={prices} phone={env.phone} mapsKey={mapsKey()} hub={{
+      <BookingForm services={list} prices={prices} phone={env.phone} termsUrl={`${env.siteUrl}/terms.html`} mapsKey={mapsKey()} hub={{
         back: `/hub/${token}`, payment: c.preferredPayment === "CASH" ? "Cash" : "e-Transfer", order: hubOrder.bind(null, token),
         properties: c.properties.map((p) => ({ id: p.id, address: p.formatted, size: p.driveSize ? SIZES[p.driveSize].short : null, extraWalk: p.extraWalk })),
         ...(job ? { prefill: {

@@ -31,7 +31,7 @@ const field = `${inputCls} min-h-12`;
 const labelCls = "mb-1 block font-semibold";
 // A choice you tap anywhere on: the row lights up when its box or dot is on.
 const choice = "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-lg border border-line bg-white px-3.5 py-2.5 hover:border-ink-faint/60 has-[:checked]:border-blue has-[:checked]:bg-blue/5";
-const SIZE_OPTIONS = [["Standard", "1–2 car, front walk and steps"], ["Large", "3 car, extra long or wide"], ["Oversized", "Acreage, back lane, shared or commercial (we’ll quote)"]];
+const SIZE_OPTIONS = [["Standard", "1–2 car, front walk and steps"], ["Large", "3 or more cars, extra long or wide"], ["Oversized", "Acreage, back lane, shared or commercial (we’ll quote)"]];
 
 /** One numbered step of the form: a card with "2 · When" and where you are ("Step 2 of 4"). */
 function Step({ n, of, title, hint, children, id }: { n: number; of: number; title: string; hint?: ReactNode; children: ReactNode; id?: string }) {
@@ -49,7 +49,7 @@ function Step({ n, of, title, hint, children, id }: { n: number; of: number; tit
   );
 }
 
-export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hub }: { services: Service[]; prices: EstimatePrices; phone: string; mapsKey?: string; refCode?: string; utm?: string; hub?: HubOrder }) {
+export function BookingForm({ services, prices, phone, termsUrl, mapsKey, refCode, utm, hub }: { services: Service[]; termsUrl: string; prices: EstimatePrices; phone: string; mapsKey?: string; refCode?: string; utm?: string; hub?: HubOrder }) {
   // Open times for the look-and-quote visit. ponytail: arrival windows only; the API also takes exact start times.
   const [slots, setSlots] = useState<Slots | null>(null);
   const [slot, setSlot] = useState<{ date: string; window: string } | null>(null);
@@ -100,7 +100,7 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
       services: picked, plan: shovel ? plan : "", icemelt: shovel && f.get("icemelt") === "on", clearCars: shovel ? clearCars : 0,
       size: shovel ? f.get("size") : undefined, extraWalk: shovel && f.get("extraWalk") === "on",
       date: shovel && plan === "Every snowfall" ? "" : f.get("date"), notes: f.get("notes"), payment: f.get("payment"), website: f.get("website"), smsOptIn: f.get("smsOptIn") === "on",
-      offers: f.get("offers") === "on", ...(refCode ? { ref: refCode } : {}), ...(utm ? { utm } : {}), ...(pickTime && slot ? { slot } : {}),
+      acceptTerms: f.get("acceptTerms") === "on", offers: f.get("offers") === "on", ...(refCode ? { ref: refCode } : {}), ...(utm ? { utm } : {}), ...(pickTime && slot ? { slot } : {}),
     };
     const res = hub ? null : await fetch("/api/public/bookings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     const data = hub ? await hub.order(body).catch(() => null) : await res?.json().catch(() => ({}));
@@ -294,6 +294,9 @@ export function BookingForm({ services, prices, phone, mapsKey, refCode, utm, hu
           </ul>
         ) : <p className={`mt-1 ${needService ? "font-medium text-red-800" : "text-ink-soft"}`}>Nothing picked yet: tick at least one service in step 1.</p>}
         <p className="mt-3 text-sm text-ink-soft">Nothing to pay now: you pay after the job.</p>
+        {shovel && plan === "Every snowfall" && <p className="mt-2 text-sm text-ink-soft">A snowfall is snow in a 24-hour period. In a longer storm, each further 24 hours with enough new snow is another visit at the same price, unless you tell us otherwise.</p>}
+        {shovel && icemelt && <p className="mt-2 text-sm text-ink-soft">Ice melt can damage concrete, lawns, plants and other surfaces, and irritate pets. See our terms.</p>}
+        <label className="mt-2 flex min-h-11 cursor-pointer items-start gap-3 py-1.5"><input type="checkbox" name="acceptTerms" required className="mt-0.5 size-5 shrink-0" /> <span>I accept etc.’s <a href={termsUrl} target="_blank" rel="noopener" className="font-semibold text-blue underline">terms of service</a></span></label>
         {state.status === "error" && state.at !== "services" && <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 font-medium text-red-900">{state.msg}</p>}
         <button disabled={state.status === "sending"} className={cta("primary", "mt-4")}>{state.status === "sending" ? state.msg ?? "Sending…" : hub ? "Send order" : "Send booking"}</button>
       </section>

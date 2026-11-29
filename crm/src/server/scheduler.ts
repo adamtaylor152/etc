@@ -1,7 +1,7 @@
 // In-process 60s tick. No queue library: state lives in Postgres, so restarts lose nothing.
 // The outbox is already safe across containers (SKIP LOCKED). Automations added later (reminders, snow alerts)
 // run inside `exclusive()`, a transaction-scoped advisory lock, plus per-message dedupe keys.
-import { createStorm } from "./ops/storms";
+import { addStormDays, createStorm } from "./ops/storms";
 import { health, markTick } from "./health";
 import { retryTextMedia } from "./ops/texts";
 import { sendReviewRequests } from "./ops/marketing";
@@ -91,6 +91,7 @@ async function hourly() {
   await daily("lateFees", hour, 9, 17, async () => { await applyLateFees(); }); // once a day, before that day's reminders go out
   if (hour >= 8 && hour < 20) await automation("invoiceReminders", invoiceReminders); // no reminder emails at night
   if (hour >= 7 && hour < 22) await automation("snowAlert", snowAlert);
+  await automation("stormDays", () => addStormDays()); // storms past 24 hours: the next day's plan visits
   if (hour >= 9 && hour < 19) await automation("quoteFollowUps", () => quoteFollowUps());
   await automation("recurringVisits", async () => { for (const b of await db.business.findMany({ select: { id: true } })) await generateRecurringVisits(b.id); });
   await daily("monthlyInvoices", hour, 7, 20, monthlyInvoices);

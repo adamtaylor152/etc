@@ -12,7 +12,7 @@ import { logActivity } from "../records";
 type Actor = { id: string; businessId: string };
 export const SIZES: Record<DriveSize, { label: string; short: string }> = {
   STANDARD: { label: "Standard (1–2 car, normal walk)", short: "Standard" },
-  LARGE: { label: "Large (3 car, long or wide)", short: "Large" },
+  LARGE: { label: "Large (3 or more cars, long or wide)", short: "Large" },
   OVERSIZED: { label: "Oversized (acreage, lane, commercial)", short: "Oversized" },
 };
 /** "$45" or "$45.50" (prices include tax), for texts and emails; pages use `cad`. */

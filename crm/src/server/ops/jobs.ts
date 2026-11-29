@@ -117,7 +117,7 @@ const PLAN_BILLING: Record<SnowBillingMode, string> = { PER_PUSH: "per push", PE
  *  that isn't waiting on a price OK. Nothing already charged moves: ice melt and extra sidewalk are read when a visit is completed.
  *  billing omitted = leave the billing mode alone. Changing mode, season price or instalment plan is refused once the plan is locked. */
 export async function updatePlan(by: Actor | { businessId: string; clientId: string }, jobId: string,
-                                 input: { triggerCm?: number | null; pricePerPushCents?: number; iceMelt?: boolean; extraWalk?: boolean; clearCars?: number; billing?: PlanBilling; depthTiers?: DepthTier[] }) {
+                                 input: { triggerCm?: number | null; pricePerPushCents?: number; iceMelt?: boolean; extraWalk?: boolean; oneVisitPerStorm?: boolean; clearCars?: number; billing?: PlanBilling; depthTiers?: DepthTier[] }) {
   const client = "clientId" in by ? by.clientId : null;
   const job = await db.job.findFirstOrThrow({
     where: { id: jobId, businessId: by.businessId, kind: "SNOW_PLAN", ...(client ? { clientId: client, closedAt: null, sizeHoldAt: null } : {}) },
@@ -140,6 +140,7 @@ export async function updatePlan(by: Actor | { businessId: string; clientId: str
   const price = (c: number | null | undefined) => (c == null ? c : cad(c));
   const changes = [
     ...change("Trigger (cm)", job.triggerCm, rest.triggerCm), ...change("Per push", price(job.pricePerPushCents), price(rest.pricePerPushCents)), ...change("Ice melt", job.iceMelt, rest.iceMelt),
+    ...change("One visit per storm", job.oneVisitPerStorm, rest.oneVisitPerStorm),
     ...change("Extra sidewalk", currentCharge(job.lineItems).walk > 0, extraWalk),
     ...change("Cars to clean off", carsNow, clearCars),
     ...change("Billing", PLAN_BILLING[job.snowBillingMode ?? "PER_PUSH"], cols.snowBillingMode && PLAN_BILLING[cols.snowBillingMode as SnowBillingMode]),
@@ -414,7 +415,7 @@ export async function renewPlan(businessId: string, clientId: string, actor: { u
       data: {
         businessId, number: await nextNumber(tx, businessId, "JOB"), clientId, propertyId: last.propertyId, seasonId: season.id, kind: "SNOW_PLAN",
         title: "Every snowfall", billingType: "PER_VISIT", invoiceSchedule: last.invoiceSchedule, ...billing,
-        triggerCm: last.triggerCm, pricePerPushCents: last.pricePerPushCents, iceMelt: last.iceMelt, instructions: last.instructions,
+        triggerCm: last.triggerCm, pricePerPushCents: last.pricePerPushCents, iceMelt: last.iceMelt, oneVisitPerStorm: last.oneVisitPerStorm, instructions: last.instructions,
         ...(parseTiers(last.depthTiers).length ? { depthTiers: parseTiers(last.depthTiers) } : {}), // same depth tiers as last season
         lineItems: { create: [
           { name: "Snow shovelling, every snowfall (per push)", unitPriceCents: last.pricePerPushCents ?? 3000, totalCents: last.pricePerPushCents ?? 3000 },

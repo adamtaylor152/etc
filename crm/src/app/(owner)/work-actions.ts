@@ -134,7 +134,7 @@ export async function planUpdate(f: FormData) {
   const user = await requireOwner();
   await run(f, () => updatePlan(user, str(f, "id"), {
     triggerCm: str(f, "triggerCm") ? cm.parse(str(f, "triggerCm")) : null,
-    pricePerPushCents: dollars.parse(str(f, "price")), iceMelt: f.get("iceMelt") === "on", extraWalk: f.get("extraWalk") === "on", clearCars: f.has("clearCars") ? cars.parse(str(f, "clearCars") || "0") : undefined, billing: planBilling(f), depthTiers: planTiers(f),
+    pricePerPushCents: dollars.parse(str(f, "price")), iceMelt: f.get("iceMelt") === "on", extraWalk: f.get("extraWalk") === "on", oneVisitPerStorm: f.get("oneVisitPerStorm") === "on", clearCars: f.has("clearCars") ? cars.parse(str(f, "clearCars") || "0") : undefined, billing: planBilling(f), depthTiers: planTiers(f),
   }));
 }
 

@@ -20,6 +20,7 @@ export const SettingsSchema = z.object({
   onMyWayEmail: z.boolean().default(false),         // email the client when the crew taps "On my way"
   stormHeadsUp: z.boolean().default(false),         // email plan clients "you're on our route" when a storm starts
   snowAlert: z.boolean().default(true),             // email owners when the forecast meets a plan trigger
+  stormDays: z.boolean().default(true),             // storms past 24 hours: add another plan visit each day there is enough new snow
   reviewRequests: z.boolean().default(false),
   allowPartialPayments: z.boolean().default(false),
   tipsEnabled: z.boolean().default(true),           // optional tip (15/25/35% rounded, or custom) when a client pays an invoice
@@ -107,6 +108,7 @@ export const SETTING_LABELS: Record<ToggleKey, [string, string]> = {
   autoSendVisitInvoices: ["Invoice jobs on Done", "Per-visit jobs get their invoice right away, and one-off fixed-price jobs when their last visit is done; it goes out in the “all done” email."],
   onMyWayEmail: ["“On my way” email", "Emails the client when you tap On my way."],
   stormHeadsUp: ["Storm heads-up", "Emails every plan client “you’re on our route” when a storm starts."],
+  stormDays: ["Extra days in long storms", "When a storm goes past 24 hours, adds another visit each day for every-snowfall plans with their trigger depth of new snow since they were last cleared. Each one is billed as its own snowfall. A plan set to one visit per storm is left out. You get a notice."],
   snowAlert: ["Snow alert to owners", "Emails you when the forecast meets a plan trigger in the next 36 hours."],
   allowPartialPayments: ["Partial payments", "New invoices let clients pay part of the balance online (you can change it per invoice)."],
   tipsEnabled: ["Tips", "Clients can add a tip (15%, 25% or 35%, rounded to the dollar, or their own amount) on the invoice page, from the emails and when tapping a card. Split between the crew assigned to the job; kept apart from the invoice and from GST."],
@@ -132,7 +134,7 @@ export const SETTING_LABELS: Record<ToggleKey, [string, string]> = {
 
 // The automation switches, grouped by what they affect (the phone app’s Settings; the web has a page per area).
 const AUTOMATION_GROUPS: { title: string; keys: ToggleKey[] }[] = [
-  { title: "Visits", keys: ["visitReminders", "reminderMorningOf", "clientReschedule", "clientRedo", "onMyWayEmail", "visitDoneEmail", "smsUpdates", "skipNotice", "stormHeadsUp"] },
+  { title: "Visits", keys: ["visitReminders", "reminderMorningOf", "clientReschedule", "clientRedo", "onMyWayEmail", "visitDoneEmail", "smsUpdates", "skipNotice", "stormHeadsUp", "stormDays"] },
   { title: "Quotes", keys: ["quoteFollowUp", "quoteFollowUp2"] },
   { title: "Invoices & payments", keys: ["autoSendVisitInvoices", "allowPartialPayments", "tipsEnabled", "autoPay", "lateFee"] },
   { title: "Reviews & marketing", keys: ["reviewRequests", "reviewFollowUp", "missedCallText"] },

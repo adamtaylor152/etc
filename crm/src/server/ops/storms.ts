@@ -1,13 +1,14 @@
 // Storm operations (Aspire-style snow events). "Start storm" creates a visit for every every-snowfall plan
 // whose trigger the storm meets. Everything here is safe to re-run: visits are unique per (job, storm, push).
 import type { Prisma, SnowEvent } from "@/generated/prisma/client";
-import { enqueue, enqueueSms } from "../email/outbox";
+import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
 import { env } from "../env";
 import { forecast } from "../forecast";
 import { getSettings } from "../settings";
 import { prettyDate, todayLocal, toDbDate } from "../dates";
 import { db, type Tx } from "../db";
 import { logActivity, nextNumber } from "../records";
+import { dueDepth, mergeLog, readLog } from "../snow/days";
 import { plansTriggered } from "../snow/select";
 import { seasonFor } from "../booking/create";
 import { TransitionError } from "../status/visit";
@@ -19,9 +20,9 @@ type Actor = { id: string; businessId: string };
 type Storm = SnowEvent & { season: { defaultTriggerCm: number } };
 
 /** The plans a round at this depth goes to. */
-async function plansHit(tx: Tx, ev: Storm, cm: number) {
+async function plansHit(tx: Tx | typeof db, ev: Storm, cm: number, push: number) {
   const plans = await tx.job.findMany({
-    where: { businessId: ev.businessId, kind: "SNOW_PLAN", seasonId: ev.seasonId, closedAt: null, planPausedAt: null, sizeHoldAt: null }, // held = waiting on a new-price OK
+    where: { businessId: ev.businessId, kind: "SNOW_PLAN", seasonId: ev.seasonId, closedAt: null, planPausedAt: null, sizeHoldAt: null, ...(push > 1 ? { oneVisitPerStorm: false } : {}) }, // held = waiting on a new-price OK
   });
   return plansTriggered(plans, cm, ev.season.defaultTriggerCm);
 }
@@ -29,7 +30,7 @@ const depthOf = (ev: SnowEvent) => ev.measuredCm ?? ev.forecastCm ?? 0;
 
 /** Create visits for push `push` of this storm. Returns how many new visits were created. */
 async function generate(tx: Tx, ev: Storm, cm: number, push: number, day: string, actorId: string) {
-  const hit = await plansHit(tx, ev, cm);
+  const hit = await plansHit(tx, ev, cm, push);
   const res = await tx.visit.createMany({
     skipDuplicates: true,
     data: hit.map((p) => ({
@@ -97,6 +98,7 @@ async function start(tx: Tx, user: Actor, id: string, cm: number, periods: Await
   const day = todayLocal();
   await tx.snowEvent.update({ where: { id }, data: { status: "ACTIVE", measuredCm: cm, activatedAt: ev.activatedAt ?? new Date() } });
   const created = await generate(tx, ev, cm, 1, day, user.id);
+  if (periods) await tx.snowEvent.update({ where: { id }, data: { snowLog: mergeLog(readLog(ev.snowLog), periods, new Date()) } });
   // Keep what the forecast said, for "you said it would snow" conversations.
   if (periods && !ev.forecastSnapshot) await tx.snowEvent.update({ where: { id }, data: { forecastSnapshot: periods.slice(0, 48) as unknown as Prisma.InputJsonValue } });
   if ((await getSettings(tx, user.businessId)).smsUpdates) {
@@ -127,14 +129,16 @@ export async function setStormDepth(user: Actor, id: string, cm: number) {
     await rebuildStormCharges(tx, id); // done visits not yet invoiced follow the storm's depth, whatever order things happened in
     if (ev.status !== "ACTIVE") return;
     const day = todayLocal();
-    for (let push = 1; push <= ev.pushCount; push++) await generate(tx, ev, cm, push, day, user.id);
-    const visits = await tx.visit.findMany({ where: { snowEventId: id, state: "SCHEDULED", isReturn: false, job: { kind: "SNOW_PLAN" } }, include: { job: true } }); // a return visit was asked for by hand: the trigger doesn't apply
+    // A round added because the storm went past a day goes by its own new snow (addStormDays), not the storm's total.
+    const auto = ev.autoPushes;
+    for (let push = 1; push <= ev.pushCount; push++) if (!auto.includes(push)) await generate(tx, ev, cm, push, day, user.id);
+    const visits = await tx.visit.findMany({ where: { snowEventId: id, state: "SCHEDULED", isReturn: false, pushNumber: { notIn: auto }, job: { kind: "SNOW_PLAN" } }, include: { job: true } }); // a return visit was asked for by hand: the trigger doesn't apply
     const keep = new Set(plansTriggered(visits.map((v) => v.job), cm, ev.season.defaultTriggerCm).map((j) => j.id));
     const drop = visits.filter((v) => !keep.has(v.jobId)).map((v) => v.id);
     if (drop.length) await tx.visit.updateMany({ where: { id: { in: drop } }, data: { state: "SKIPPED", skippedAt: new Date(), skipReason: "BELOW_TRIGGER" } });
     // ...and any that were skipped as below-trigger but qualify again come back.
     await tx.visit.updateMany({
-      where: { snowEventId: id, state: "SKIPPED", skipReason: "BELOW_TRIGGER", jobId: { in: [...keep] } },
+      where: { snowEventId: id, state: "SKIPPED", skipReason: "BELOW_TRIGGER", pushNumber: { notIn: auto }, jobId: { in: [...keep] } },
       data: { state: "SCHEDULED", skippedAt: null, skipReason: null },
     });
     await logActivity(tx, { businessId: user.businessId, type: "storm.depth", entityType: "SnowEvent", entityId: id, actorType: "USER", actorUserId: user.id, snowEventId: id, data: { cm } });
@@ -142,14 +146,14 @@ export async function setStormDepth(user: Actor, id: string, cm: number) {
 }
 
 /** How many visits another push would add, for the confirm. */
-export const pushSize = async (ev: Storm) => (await plansHit(db, ev, depthOf(ev))).length;
+export const pushSize = async (ev: Storm) => (await plansHit(db, ev, depthOf(ev), ev.pushCount + 1)).length;
 
 /** Snow kept falling: another round for every plan this depth triggers. `push` and `visits` are what they were shown and agreed to. */
 export async function addPush(user: Actor, id: string, agreed: { push: number; visits: number }) {
   return db.$transaction(async (tx) => {
     const ev = await load(tx, user, id);
     if (ev.status !== "ACTIVE") throw new TransitionError("Start the storm first");
-    const push = ev.pushCount + 1, visits = (await plansHit(tx, ev, depthOf(ev))).length;
+    const push = ev.pushCount + 1, visits = (await plansHit(tx, ev, depthOf(ev), push)).length;
     const changed = () => new TransitionError("The storm changed since you looked. Check the number of visits and add the push again");
     if (agreed.push !== push || agreed.visits !== visits) throw changed();
     if (!visits) throw new TransitionError("No plan's trigger is met at this depth, so a push would add no visits");
@@ -175,6 +179,62 @@ export async function finishStorm(user: Actor, id: string) {
     for (const clientId of new Set(clients.map((c) => c.visit.job.clientId))) await invoiceUnbilled(user, { clientId, snowEventId: id }, tx);
     await logActivity(tx, { businessId: user.businessId, type: "storm.finished", entityType: "SnowEvent", entityId: id, actorType: "USER", actorUserId: user.id, snowEventId: id });
   });
+}
+
+/**
+ * Hourly: storms that go past a day. A plan cleared (or tried) 24 hours ago gets another visit today when its trigger depth of
+ * new snow has fallen since (snow/days.ts). The visit carries that depth, so a deep-snow price goes by the new snow only.
+ * Safe to re-run: a plan with a visit still to do is left alone.
+ */
+export async function addStormDays(now = new Date(), periods?: Awaited<ReturnType<typeof forecast>>) {
+  const storms = await db.snowEvent.findMany({ where: { status: "ACTIVE", activatedAt: { not: null } }, select: { id: true, businessId: true } });
+  if (!storms.length) return 0;
+  const fresh = periods === undefined ? await forecast() : periods; // network: outside the transaction
+  let added = 0;
+  for (const s of storms) {
+    if (!(await getSettings(db, s.businessId)).stormDays) continue;
+    added += await db.$transaction((tx) => addDay(tx, s, now, fresh ?? []), { timeout: 30_000 });
+  }
+  if (added) kickOutbox();
+  return added;
+}
+
+async function addDay(tx: Tx, s: { id: string; businessId: string }, now: Date, periods: Parameters<typeof mergeLog>[1]) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`storm:${s.businessId}`}))`;
+  // Lock the storm's row too: a push, a new depth or Finish at this very moment waits, or is seen here.
+  await tx.$queryRaw`SELECT id FROM "SnowEvent" WHERE id = ${s.id} FOR UPDATE`;
+  const ev = await tx.snowEvent.findUniqueOrThrow({ where: { id: s.id }, include: { season: true } });
+  if (ev.status !== "ACTIVE" || !ev.activatedAt) return 0;
+  const log = mergeLog(readLog(ev.snowLog), periods, now);
+  const until = ev.snowEndedAt && ev.snowEndedAt < now ? ev.snowEndedAt : now;
+  const plans = await tx.job.findMany({
+    where: { businessId: ev.businessId, kind: "SNOW_PLAN", seasonId: ev.seasonId, closedAt: null, planPausedAt: null, sizeHoldAt: null, oneVisitPerStorm: false, visits: { some: { snowEventId: ev.id } } },
+    include: { visits: { where: { snowEventId: ev.id, isReturn: false, isRedo: false } } },
+  });
+  const day = todayLocal(now);
+  let count = ev.pushCount;
+  const auto = [...ev.autoPushes];
+  const data: Prisma.VisitCreateManyInput[] = [];
+  for (const p of plans) {
+    const cm = dueDepth(p.visits, log, { activatedAt: ev.activatedAt, until }, now, p.triggerCm ?? ev.season.defaultTriggerCm);
+    if (cm == null) continue;
+    const last = Math.max(...p.visits.map((v) => v.pushNumber ?? 0));
+    if (!(auto.includes(count) && last < count)) auto.push(++count); // else it joins the round the other plans got
+    data.push({
+      businessId: ev.businessId, jobId: p.id, propertyId: p.propertyId, snowEventId: ev.id, pushNumber: count,
+      scheduledDate: toDbDate(day), anytime: true, source: "SNOW_EVENT", iceMeltApplied: p.iceMelt || null, depthCm: cm,
+    });
+  }
+  await tx.snowEvent.update({ where: { id: ev.id }, data: { snowLog: log, pushCount: count, autoPushes: auto } });
+  if (!data.length) return 0;
+  const { count: created } = await tx.visit.createMany({ data, skipDuplicates: true });
+  await logActivity(tx, { businessId: ev.businessId, type: "storm.push", entityType: "SnowEvent", entityId: ev.id, actorType: "SYSTEM", snowEventId: ev.id, data: { push: count, created, automatic: true } });
+  for (const to of env.ownerEmails) {
+    await enqueue(tx, { businessId: ev.businessId, template: "owner.notice", to, priority: 2, dedupeKey: `storm:${ev.id}:day:${day}:${to}`, props: {
+      title: `${ev.name}: another day of snow`, body: "The storm has gone past 24 hours, so plans with enough new snow since they were last cleared are being added to today's route. New snow is worked out from the forecast: check it on site, and skip a stop as below its trigger if there isn't enough.", path: `/snow/${ev.id}`,
+    } });
+  }
+  return created;
 }
 
 /** Forecast bust: cancel visits nobody has started. Done visits stay done (and billable). */

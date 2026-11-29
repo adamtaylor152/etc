@@ -2,10 +2,12 @@
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { KeepForm } from "@/components/keep-form";
+import { AutomationForm } from "@/components/settings/automation-form";
 import { SettingsBody } from "@/components/settings/page";
 import { Button, Card, Field, Input } from "@/components/ui";
 import { dateOnly } from "@/server/dates";
-import { businessId, db } from "@/server/db";
+import { business, businessId, db } from "@/server/db";
+import { parseSettings } from "@/server/settings";
 import { saveSeason } from "../actions";
 
 export const metadata = { title: "Snow seasons" };
@@ -14,6 +16,7 @@ export default async function SnowSettings({ searchParams }: PageProps<"/setting
   await requireOwner();
   const sp = await searchParams;
   const seasons = await db.season.findMany({ where: { businessId: await businessId() }, orderBy: { startsOn: "desc" } });
+  const settings = parseSettings((await business()).settings);
   return (
     <SettingsBody title="Snow seasons" sub={<>A season is the stretch a snow plan covers. The trigger is the snowfall, in centimetres, that calls for a clearing. Depth prices are on the <Link href="/snow" className="font-semibold text-blue hover:text-blue-deep">Snow page</Link>.</>} sp={sp}>
       <Card>
@@ -30,6 +33,7 @@ export default async function SnowSettings({ searchParams }: PageProps<"/setting
                 ))}
               </div>
       </Card>
+      <AutomationForm title="Long storms" keys={["stormDays"]} settings={settings} back="/settings/snow" />
     </SettingsBody>
   );
 }

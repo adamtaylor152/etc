@@ -1,0 +1,69 @@
+// Storms past 24 hours, against a real database: each plan's next visit is added once, priced by its own new snow.
+import { expect, it, vi } from "vitest";
+import { todayLocal, toDbDate } from "@/server/dates";
+import { db } from "@/server/db";
+import { addPush, addStormDays, pushSize, setStormDepth } from "@/server/ops/storms";
+import { transitionVisit } from "@/server/ops/visits";
+
+vi.mock("@/server/forecast", async (orig) => ({ ...(await orig<typeof import("@/server/forecast")>()), forecast: async () => [] }));
+
+const H = 3_600_000, uid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+async function setup(settings: object = {}) {
+  const now = new Date();
+  const b = await db.business.create({ data: { slug: `sd-${uid()}`, name: "T", settings } });
+  const u = await db.user.create({ data: { businessId: b.id, email: `${uid()}@example.com`, role: "OWNER" } });
+  const season = await db.season.create({ data: { businessId: b.id, name: uid(), startsOn: toDbDate("2026-01-01"), endsOn: toDbDate("2030-01-01"), defaultTriggerCm: 2 } });
+  // 4 cm a day for the last 30 hours, after a 12 cm first day.
+  const snowLog = Array.from({ length: 30 }, (_, i) => ({ t: new Date(now.getTime() - (30 - i) * H).toISOString(), h: 1, cm: 4 / 24 }));
+  const ev = await db.snowEvent.create({ data: { businessId: b.id, seasonId: season.id, number: 1, name: "Big storm", status: "ACTIVE", measuredCm: 12, activatedAt: new Date(now.getTime() - 30 * H), snowLog } });
+  let n = 0;
+  const plan = async (job: object = {}, visit: object = {}) => {
+    const c = await db.client.create({ data: { businessId: b.id, firstName: "Pat", lastName: "Lee", email: `${uid()}@example.com`, source: "PHONE" } });
+    const p = await db.property.create({ data: { businessId: b.id, clientId: c.id, formatted: "5 Elm St SW", normalized: uid() } });
+    const j = await db.job.create({ data: { businessId: b.id, number: ++n, clientId: c.id, propertyId: p.id, seasonId: season.id, kind: "SNOW_PLAN", title: "Snow", billingType: "PER_VISIT", invoiceSchedule: "PER_SNOW_EVENT", snowBillingMode: "PER_PUSH", pricePerPushCents: 3000, depthTiers: [{ overCm: 10, addCents: 1500 }], ...job } });
+    await db.visit.create({ data: { businessId: b.id, jobId: j.id, propertyId: p.id, snowEventId: ev.id, pushNumber: 1, scheduledDate: toDbDate(todayLocal()), source: "SNOW_EVENT", state: "COMPLETED", completedAt: new Date(now.getTime() - 25 * H), ...visit } });
+    return j;
+  };
+  const second = (jobId: string) => db.visit.findMany({ where: { jobId, pushNumber: { gt: 1 } } });
+  return { user: { id: u.id, businessId: b.id }, ev, plan, second, now, storm: () => db.snowEvent.findUniqueOrThrow({ where: { id: ev.id }, include: { season: true } }) };
+}
+
+it("adds the next day's visit once, priced by the new snow, and leaves out whoever said one visit", async () => {
+  const s = await setup();
+  const a = await s.plan(), one = await s.plan({ oneVisitPerStorm: true }), paused = await s.plan({ planPausedAt: new Date() }), deep = await s.plan({ triggerCm: 6 });
+  const open = await s.plan({}, { state: "SCHEDULED", completedAt: null }), later = await s.plan({}, { completedAt: new Date(s.now.getTime() - 5 * H) });
+  await addStormDays(s.now, []);
+  await addStormDays(s.now, []); // the next hour's run
+  const [v, ...more] = await s.second(a.id);
+  expect(more).toEqual([]);
+  expect(v).toMatchObject({ state: "SCHEDULED", depthCm: 4, pushNumber: 2, source: "SNOW_EVENT" });
+  for (const j of [one, paused, deep, open, later]) expect(await s.second(j.id)).toEqual([]);
+  expect(await s.storm()).toMatchObject({ pushCount: 2, autoPushes: [2] });
+  await transitionVisit(s.user, v.id, "COMPLETED");
+  // 4 cm of new snow: the plain price, not the 12 cm storm's deeper tier.
+  expect((await db.visitCharge.findMany({ where: { visitId: v.id } })).map((c) => c.totalCents)).toEqual([3000]);
+  expect(await addStormDays(s.now, [])).toBe(0);
+});
+
+it("a new storm depth doesn't hand that day's round to anyone else, and a push by hand comes after it", async () => {
+  const s = await setup();
+  const a = await s.plan(), one = await s.plan({ oneVisitPerStorm: true }), deep = await s.plan({ triggerCm: 10 });
+  await addStormDays(s.now, []);
+  await setStormDepth(s.user, s.ev.id, 20);
+  expect(await s.second(deep.id)).toEqual([]);
+  expect(await s.second(a.id)).toHaveLength(1);
+  const size = await pushSize(await s.storm());
+  expect(size).toBe(2); // not the one-visit plan
+  await addPush(s.user, s.ev.id, { push: 3, visits: size });
+  expect((await s.second(deep.id)).map((v) => v.pushNumber)).toEqual([3]);
+  expect(await s.second(one.id)).toEqual([]);
+});
+
+it("does nothing when it's switched off or the storm is finished", async () => {
+  const off = await setup({ stormDays: false }), over = await setup();
+  const a = await off.plan(), b = await over.plan();
+  await db.snowEvent.update({ where: { id: over.ev.id }, data: { status: "COMPLETED" } });
+  await addStormDays(off.now, []);
+  expect([...await off.second(a.id), ...await over.second(b.id)]).toEqual([]);
+});
