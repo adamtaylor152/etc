@@ -1,5 +1,5 @@
 // "Send us photos" page for quotes. No login: the link is the key, scoped to one request.
-import { Help, LinkProblem, PageTitle } from "@/components/public/kit";
+import { ExpiredLink, Help, PageTitle } from "@/components/public/kit";
 import { Card } from "@/components/ui";
 import { PhotoUploader } from "@/components/photo-uploader";
 import { db } from "@/server/db";
@@ -19,7 +19,7 @@ export default async function UploadPage({ params }: PageProps<"/u/[token]">) {
   const { token } = await params;
   const t = await peekToken(db, token, ["PHOTO_UPLOAD"]);
   if (!t.ok || !t.token.requestId) {
-    return <LinkProblem title="This link has expired">Reply to our email or call us and we’ll send a fresh one.</LinkProblem>;
+    return <ExpiredLink>Enter your email and we’ll send a link to your page. To send photos, reply to our email or call us and we’ll send a fresh photo link.</ExpiredLink>;
   }
   const request = await db.request.findUniqueOrThrow({ where: { id: t.token.requestId }, include: { client: true } });
   const photos = await db.attachment.findMany({ where: { requestId: request.id, kind: "REQUEST_PHOTO", uploadedByType: "CLIENT", deletedAt: null }, orderBy: { createdAt: "asc" } });

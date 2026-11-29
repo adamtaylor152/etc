@@ -27,6 +27,8 @@ export async function VisitChecklistCard({ businessId, visitId, editable, action
           {items.map((it) => (
             <div key={it.id} className="py-2 first:pt-0">
               <input type="hidden" name="itemId" value={it.id} /><input type="hidden" name={`t_${it.id}`} value={it.type} />
+              {/* What this page showed when it was opened: only answers changed from it are saved (formAnswers). */}
+              <input type="hidden" name={`w_${it.id}`} value={it.type === "CHECKBOX" ? (answers[it.id] === true ? "on" : "") : answers[it.id] == null ? "" : String(answers[it.id])} />
               {it.type === "CHECKBOX" ? (
                 <label className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" name={`a_${it.id}`} defaultChecked={answers[it.id] === true} disabled={!editable} className="size-6 shrink-0" /><span>{it.label}{it.required && req}</span></label>
               ) : (

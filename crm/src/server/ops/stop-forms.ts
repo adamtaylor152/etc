@@ -22,6 +22,21 @@ export const missingAt = (c: StopChecklist) => missingRequired(c.items, c.answer
  *  the office or another phone saved since. Pure, unit-tested. */
 export const touchedAnswers = (answers: Answers, touched: Iterable<string>): Answers => { const ids = new Set(touched); return Object.fromEntries(Object.entries(answers).filter(([id]) => ids.has(id))); };
 
+/**
+ * The answers changed on a whole-form checklist page (the crew's stop page, the owner's visit page): each item's input
+ * a_<id> against w_<id>, what the page showed when it was opened. The rest isn't sent, so a page left open doesn't undo
+ * what a phone saved since. No w_<id> (an older page still open): sent as before. Pure, unit-tested.
+ */
+export function formAnswers(f: FormData): Answers {
+  const out: Answers = {};
+  for (const id of f.getAll("itemId").map(String)) {
+    const type = String(f.get(`t_${id}`) ?? ""), v = f.get(`a_${id}`), was = f.get(`w_${id}`);
+    if (was !== null && String(v ?? "") === String(was)) continue;
+    out[id] = type === "CHECKBOX" ? v === "on" : type === "NUMBER" ? (v === "" || v === null ? null : Number(v)) : v === null ? null : String(v);
+  }
+  return out;
+}
+
 /** What Done waits for, in words. */
 export const needsWords = (list: boolean, sign: boolean) => (list && sign ? "the checklist and the client’s signature" : list ? "the checklist" : sign ? "the client’s signature" : null);
 

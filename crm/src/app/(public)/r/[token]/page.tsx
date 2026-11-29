@@ -1,6 +1,6 @@
 // "How did we do?" 1–5 stars. 4–5 -> thank you + Google review button; 1–3 -> private feedback to the owners.
 import { Star } from "lucide-react";
-import { Cta, cta, Done, LinkProblem, PageTitle } from "@/components/public/kit";
+import { Cta, cta, Done, ExpiredLink, PageTitle } from "@/components/public/kit";
 import { Card, inputCls } from "@/components/ui";
 import { db } from "@/server/db";
 import { peekToken } from "@/server/tokens";
@@ -14,7 +14,7 @@ export default async function Review({ params, searchParams }: PageProps<"/r/[to
   const { token } = await params;
   const sp = await searchParams;
   const t = await peekToken(db, token, ["REVIEW"]);
-  if (!t.ok || !t.token.redirectPath) return <LinkProblem title="This link has expired">Thanks for thinking of us. Give us a call any time.</LinkProblem>;
+  if (!t.ok || !t.token.redirectPath) return <ExpiredLink>We can’t send this review link again, but enter your email and we’ll send a link to your page. You can reach us from there, and we’d still like to hear how we did.</ExpiredLink>;
   const r = await db.reviewRequest.findUnique({ where: { id: t.token.redirectPath } });
   if (!r) return <Done page title="Thanks." />;
   const biz = await db.business.findUniqueOrThrow({ where: { id: r.businessId } });

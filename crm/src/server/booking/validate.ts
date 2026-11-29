@@ -136,6 +136,11 @@ export function whenText(b: Pick<Booking, "date" | "plan">): string {
   return b.date || (b.plan === "Every snowfall" ? "after every snowfall" : "as soon as possible");
 }
 
+/** The same when the crew has already passed the address today, so the first visit is the next day (ops/auto-insert.ts). `day`: "Mon, Nov 30". */
+export function tomorrowText(b: Pick<Booking, "plan">, day: string): string {
+  return `${b.plan === "Every snowfall" ? "after every snowfall. First visit " : ""}tomorrow (${day}): the crew has already been through your area today`;
+}
+
 /** "Book this again": a past job's services as labels that can still be booked (the catch-all when none can).
  *  services = the active + bookable price book, as for bookingLabels. */
 export function reorderLabels(job: { requested: string[]; lines: string[]; title: string }, services: { name: string; bookingLabel: string | null }[]): string[] {

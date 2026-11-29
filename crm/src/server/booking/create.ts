@@ -14,7 +14,7 @@ import { bookAssessment, claimSlot, slotText } from "./slots";
 import { money } from "../money";
 import { carsOn, CARS_NAME } from "../billing/charges";
 import { autoInsert } from "../ops/auto-insert";
-import { carsAddOn, OTHER, priceLabels, SEED_PRICES, serviceLines, whenText, type Booking, type EstimatePrices } from "./validate";
+import { carsAddOn, OTHER, priceLabels, SEED_PRICES, serviceLines, tomorrowText, whenText, type Booking, type EstimatePrices } from "./validate";
 
 export type BookingMeta = {
   businessId: string; source: ClientSource; ip?: string; userAgent?: string; raw?: unknown;
@@ -107,7 +107,7 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
       property = await tx.property.create({
         data: {
           businessId, clientId: client.id, formatted: b.address, normalized, placeId: b.placeId || null,
-          postalCode: b.postalCode || null, lat: b.lat, lng: b.lng, geocodeSource: b.lat != null ? "PLACES_AUTOCOMPLETE" : "NONE",
+          postalCode: b.postalCode || null, lat: b.lat, lng: b.lng, geocodeSource: b.lat == null ? "NONE" : meta.source === "PHONE" ? "GOOGLE_GEOCODING" : "PLACES_AUTOCOMPLETE",
           communityCode: community, accessNotes: b.access || null, isDefault: isFirst,
           ...(b.size ? { driveSize: sizeFromLabel(b.size), extraWalk: b.extraWalk } : {}),
         },
@@ -129,13 +129,17 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
     // The same booking again within a few minutes (a double tap, or a retry when the answer to the first was lost): the
     // first one stands, and is what they are told about. No second request, job, visit or email. The same in every word:
     // someone else typing a client's email into the public form with other notes is still a request of its own.
+    // A corrected payment method or phone number is not the same thing sent twice; nor is a booking whose job was closed since.
     // ponytail: a booking by phone with no email and no client isn't checked (nothing to match it on).
+    const sentPhone = (meta.raw as { phone?: unknown } | null | undefined)?.phone; // the phone as the form sent it (the request keeps no column for it)
     const twin = !guarded || clientCreated ? null : await tx.request.findFirst({
-      where: { businessId, clientId: client.id, propertyId: property.id, source: meta.source, services: { equals: b.services }, snowPlan, iceMelt: b.icemelt, notes: b.notes || null, accessNotes: b.access || null, estimateText: b.estimate, clearCars: b.clearCars, preferredDate: b.date ? toDbDate(b.date) : null, createdAt: { gt: new Date(Date.now() - RESEND_MS) } },
+      where: { businessId, clientId: client.id, propertyId: property.id, source: meta.source, services: { equals: b.services }, snowPlan, iceMelt: b.icemelt, notes: b.notes || null, accessNotes: b.access || null, estimateText: b.estimate, clearCars: b.clearCars, preferredDate: b.date ? toDbDate(b.date) : null, preferredPayment: PAYMENT[b.payment], createdAt: { gt: new Date(Date.now() - RESEND_MS) },
+        ...(typeof sentPhone === "string" ? { rawPayload: { path: ["phone"], equals: sentPhone } } : {}) },
       orderBy: { createdAt: "desc" }, select: { id: true, number: true },
     });
-    if (twin) {
-      const made = await tx.activityEvent.findFirst({ where: { entityType: "Request", entityId: twin.id, type: "booking.received" }, select: { jobId: true } });
+    const made = twin && await tx.activityEvent.findFirst({ where: { entityType: "Request", entityId: twin.id, type: "booking.received" }, select: { jobId: true } });
+    const gone = !!made?.jobId && !!(await tx.job.findUnique({ where: { id: made.jobId }, select: { closedAt: true } }))?.closedAt;
+    if (twin && !gone) {
       const again = quoted.length && meta.sendEmails !== false ? await mintToken(tx, businessId, "PHOTO_UPLOAD", { requestId: twin.id }) : null;
       return { requestId: twin.id, number: twin.number, clientId: client.id, clientCreated, jobId: made?.jobId ?? null, replaced: 0, uploadUrl: again ? `${env.appUrl}/u/${again}` : null };
     }
@@ -260,9 +264,15 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
     return { requestId: request.id, number, clientId: client.id, clientCreated, jobId, replaced, uploadUrl: uploadToken ? `${env.appUrl}/u/${uploadToken}` : null };
   });
 
-  if (booked && meta.source !== "IMPORT") await autoInsert(businessId, booked); // the public form, the client hub and the phone assistant all book through here
+  // The public form, the client hub and the phone assistant all book through here.
+  const tomorrow = booked && meta.source !== "IMPORT" ? await autoInsert(businessId, booked, undefined, true) : null; // the client's booking: behind the crew is tomorrow
+  // Behind the crew, so it's tomorrow: the emails still waiting to go say so (they were written before the route was looked at).
+  if (tomorrow) for (const m of await db.emailMessage.findMany({ where: { businessId, entityType: "Request", entityId: result.requestId, template: { in: ["booking.confirmation", "owner.new_booking"] }, status: "QUEUED" } })) {
+    const when = tomorrowText(b, prettyDate(tomorrow)), p = m.props as { when?: string; booking?: { when?: string } };
+    await db.emailMessage.updateMany({ where: { id: m.id, status: "QUEUED" }, data: { props: (p.booking ? { ...p, booking: { ...p.booking, when } } : { ...p, when }) as Prisma.InputJsonValue } });
+  }
   if (meta.sendEmails !== false) kickOutbox();
-  return result;
+  return { ...result, tomorrow };
 }
 
 /** What /book and the client hub offer: the active + bookable price book, one row per booking label, plus the catch-all. */
@@ -294,7 +304,8 @@ export async function placeBooking(b: Booking, pickedSlot: unknown, meta: Bookin
  *  price is booked (it has a job); anything else gets a look and a price first. */
 export function nextSteps(b: Pick<Booking, "plan" | "date" | "services">, res: NonNullable<Awaited<ReturnType<typeof placeBooking>>>, email: string) {
   return [
-    !res.jobId ? "" : b.plan === "Every snowfall" ? "You’re on the snow route: we’ll clear it after every snowfall." : `Shovelling is booked${b.date ? ` for ${prettyDate(b.date)}` : ": we’ll be there as soon as we can"}.`,
+    !res.jobId ? "" : res.tomorrow ? `${b.plan === "Every snowfall" ? "You’re on the snow route. Your first visit is" : "Shovelling is booked for"} tomorrow (${prettyDate(res.tomorrow)}): the crew has already been through your area today.`
+      : b.plan === "Every snowfall" ? "You’re on the snow route: we’ll clear it after every snowfall." : `Shovelling is booked${b.date ? ` for ${prettyDate(b.date)}` : ": we’ll be there as soon as we can"}.`,
     res.jobId && b.services.length === 1 ? "" : res.slot ? `We’ll come take a look ${slotText(res.slot)} and give you a price.` : "Silas will look it over and send you a price.",
     email.trim() && `A confirmation is on its way to ${email.trim()}.`,
   ].filter(Boolean).join(" ");
