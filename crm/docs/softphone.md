@@ -9,10 +9,12 @@ Code: `src/server/ops/softphone.ts`, `src/components/phone-dock/`.
    voice profile**, so a browser's login can only receive. The server places calls.
 2. **Environment** (Coolify): `TELNYX_SOFTPHONE_CONNECTION_ID` (that connection), `TELNYX_TEXML_APP_ID` (the phone line's
    TeXML app, which needs an outbound voice profile). `TELNYX_API_KEY`, `TELNYX_PUBLIC_KEY` and `TELNYX_FROM` are already there.
-   `VOICE_FORWARD_TO` is the office phone, rung together with the browsers.
+   `VOICE_FORWARD_TO` is the office phone (a number, or a `sip:` address), rung together with the browsers.
 3. **Hold music:** Settings › Phone assistant, an MP3.
 4. **The number:** point 403-656-8200 at the TeXML app (docs/voice-assistant.md). Until then nothing rings or pops; calls out
    already work. If the AI assistant stays off, also set `TELNYX_CALL_SYNC=off`, or each call is logged twice.
+   On the TeXML app, set the **status callback** to `https://app.etccrew.ca/api/telnyx/voice/status` (POST): a caller who hangs up
+   mid-call or while waiting is reported nowhere else.
 5. Each person clicks the phone in the top bar, then **Turn on**, and allows the microphone.
 
 With no assistant, a call nobody answers hears a short "sorry" and gets the usual missed-call text and task.
@@ -22,6 +24,10 @@ With no assistant, a call nobody answers hears a short "sorry" and gets the usua
 - **Incoming:** `/api/telnyx/voice` answers with a `<Dial>` that rings the office and every browser that's on (seen in the last
   45 seconds, person active, not on a call). Owners' open pages show who it is; crew see it only where their phone is on, with no
   money and no link to the client. Owners' devices get a push (Settings › Automations › Call notices).
+- **Press 1:** the office phone, and a transfer to it or to a teammate's own number, is a separate call that asks for 1 before
+  connecting, so voicemail never takes a caller. It shows our number; the prompt says who's calling. A caller rings on for up to 12 s
+  while someone who has just picked up is asked. Telnyx's own screening (`url` on `<Number>`) isn't used: it stops the browsers
+  ringing when voicemail picks up, and hangs up on the caller when nobody presses anything.
 - **Hold and transfer:** the first one moves both sides into a Telnyx conference. The customer's side is held with our MP3; the
   others stay. Telnyx accepts a hold sent as the conference starts and then does nothing (2 in
   14 first holds), so the first one waits 1.5 s after that event (`timing.settleMs`; 42 of 42 since).

@@ -8,7 +8,11 @@ test("a refused save keeps the answers typed, a good one saves them", async ({ p
   await page.goto("/settings/assistant");
   const questions = page.getByPlaceholder("Add a question"), answers = page.getByPlaceholder("What the assistant should say");
   const rows = await questions.count();
-  await answers.first().fill("An edited first answer.");
+  // Typing while the page is still starting up can land in front of the old answer instead of replacing it.
+  await expect(async () => {
+    await answers.first().fill("An edited first answer.");
+    await expect(answers.first()).toHaveValue("An edited first answer.", { timeout: 500 });
+  }).toPass();
   await questions.nth(rows - 2).fill(q);
   await answers.nth(rows - 2).fill("Yes, with Dad.");
   await questions.nth(rows - 1).fill("Half filled");
