@@ -7,7 +7,8 @@ import type { RunStop } from "@/server/runner";
 import type { VisitState } from "@/generated/prisma/client";
 import { OPEN_VISIT, SKIP_LABEL } from "@/server/status/visit";
 
-type Action = { id: string; visitId: string; to: "EN_ROUTE" | "IN_PROGRESS" | "COMPLETED" | "SKIPPED" | "RETURN"; depthCm?: number | null; iceMeltApplied?: boolean | null; iceMeltBags?: number | null; carsCleared?: number | null; billable?: boolean; skipReason?: string; skipNote?: string; lat?: number | null; lng?: number | null; at?: number; by?: string; address?: string };
+type Action = { id: string; visitId: string; to: "EN_ROUTE" | "IN_PROGRESS" | "COMPLETED" | "SKIPPED" | "RETURN"; depthCm?: number | null; iceMeltApplied?: boolean | null; iceMeltBags?: number | null; carsCleared?: number | null; billable?: boolean; skipReason?: string; skipNote?: string; lat?: number | null; lng?: number | null; at?: number; by?: string; address?: string; hold?: number };
+const UNDO_MS = 6000; // a Done or Skip waits this long before it's sent, so a mis-tap can be taken back
 const QKEY = "etc-run-queue", PKEY = "etc-run-autotext";
 
 // ---- tiny IndexedDB store for queued photos (blobs don't fit in localStorage) ----
@@ -69,6 +70,7 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
   }, [WKEY]);
   const [note, setNote] = useState({ stop: "", text: "" }); // a note belongs to the stop it was typed for
   const [last, setLast] = useState<{ to: "COMPLETED" | "SKIPPED"; address: string } | null>(null); // the stop just finished, shown as feedback
+  const [undo, setUndo] = useState<{ ids: string[]; visitId: string; back: RunStop[] } | null>(null); // the last Done or Skip, while it can be taken back
   const cam = useRef<HTMLInputElement>(null);
   const camKind = useRef<"BEFORE" | "AFTER">("AFTER");
 
@@ -87,7 +89,9 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
     const held = new Set<string>(); // a stop whose last step didn't go through: the ones after it wait
     for (const a of mine()) {
       if (held.has(a.visitId)) continue;
-      const r = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...a, at: undefined, by: undefined, address: undefined, agoMs: a.at ? Date.now() - a.at : undefined }) }).catch(() => null);
+      const wait = (a.hold ?? 0) - Date.now();
+      if (wait > 0 && wait <= UNDO_MS) { held.add(a.visitId); continue; } // can still be undone
+      const r = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...a, at: undefined, by: undefined, address: undefined, hold: undefined, agoMs: a.at ? Date.now() - a.at : undefined }) }).catch(() => null);
       if (!r) break; // still offline
       if (r.status === 401) { setMsg("Signed out. Open the app and sign in again to send your saved updates."); break; }
       const refused = r.status >= 400 && r.status < 500 && r.status !== 429; // for good: sending it again can't help
@@ -151,7 +155,10 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
     setOnline(navigator.onLine);
     window.addEventListener("online", up); window.addEventListener("offline", down);
     // What others did since: every half minute, and when the phone is picked up again.
-    const seen = () => { if (!document.hidden) void flush(true); };
+    const seen = () => {
+      // Put away: send now, there may be no later.
+      if (document.hidden) { localStorage.setItem(QKEY, JSON.stringify(queue().map((a) => (a.hold ? { ...a, hold: 0 } : a)))); setUndo(null); void flush(); } else void flush(true);
+    };
     document.addEventListener("visibilitychange", seen);
     const t = setInterval(() => void flush(true), 30_000);
     void flush();
@@ -173,6 +180,24 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
     lastStop.current = cur?.visitId;
     stopCard.current?.scrollIntoView({ block: "start" });
   }, [cur?.visitId]);
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => { setUndo(null); void flush(); }, UNDO_MS + 50);
+    return () => clearTimeout(t);
+  }, [undo, flush]);
+  async function takeBack() {
+    if (!undo) return;
+    const still = queue().some((a) => a.id === undo.ids[0] && (a.hold ?? 0) > Date.now());
+    setUndo(null);
+    if (!still) return setMsg("That was already sent. Tell the office.");
+    localStorage.setItem(QKEY, JSON.stringify(queue().filter((a) => !undo.ids.includes(a.id))));
+    const next = stops.map((s) => undo.back.find((b) => b.visitId === s.visitId) ?? s);
+    setStops(next);
+    localStorage.setItem(cacheKey, JSON.stringify(next));
+    setLast(null);
+    setPicked(undo.visitId);
+    await countPending();
+  }
   const iceMelt = cur ? (melt.stop === cur.visitId ? melt.on : cur.iceMelt) : false; // ordered = ticked to start with
   const carsDone = cur && cars.stop === cur.visitId ? cars.n : String(cur?.cars ?? "");
   const done = stops.length - open.length;
@@ -187,18 +212,21 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
     void flush();
   }
   async function act(s: RunStop, to: Exclude<Action["to"], "RETURN">, extra: Partial<Action> = {}) {
-    const a: Action = { id: crypto.randomUUID(), visitId: s.visitId, to, at: Date.now(), by: me, address: s.address, ...extra };
+    const over = to === "COMPLETED" || to === "SKIPPED";
+    const a: Action = { id: crypto.randomUUID(), visitId: s.visitId, to, at: Date.now(), by: me, address: s.address, ...(over ? { hold: Date.now() + UNDO_MS } : {}), ...extra };
+    const ids = [a.id], back = [s];
     const add = (x: Action) => localStorage.setItem(QKEY, JSON.stringify([...queue(), x]));
     // On this phone first, at once: the location can take a few seconds, and the next tap builds on this one.
     add(a);
     let next = stops.map((x) => (x.visitId === s.visitId ? { ...x, state: to, startedBy: me } : x));
-    if (to === "COMPLETED" || to === "SKIPPED") { setLast({ to, address: s.address }); setMsg(""); }
+    if (over) { setLast({ to, address: s.address }); setMsg(""); }
     // Finishing a stop can text the next client "on my way": the one this screen goes to.
     if ((to === "COMPLETED" || to === "SKIPPED") && autoText) {
       const up = currentStop(next, me, picked);
-      if (up && up.state === "SCHEDULED") { add({ id: crypto.randomUUID(), visitId: up.visitId, to: "EN_ROUTE", at: Date.now(), by: me, address: up.address }); next = next.map((x) => (x.visitId === up.visitId ? { ...x, state: "EN_ROUTE", startedBy: me } : x)); }
+      if (up && up.state === "SCHEDULED") { const go = crypto.randomUUID(); ids.push(go); back.push(up); add({ id: go, visitId: up.visitId, to: "EN_ROUTE", at: Date.now(), by: me, address: up.address, hold: a.hold }); next = next.map((x) => (x.visitId === up.visitId ? { ...x, state: "EN_ROUTE", startedBy: me } : x)); }
     }
     setStops(next);
+    setUndo(over ? { ids, visitId: s.visitId, back } : null);
     localStorage.setItem(cacheKey, JSON.stringify(next));
     setDepth(""); setBags("");
     await countPending();
@@ -242,6 +270,7 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
         <p className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold ${last.to === "COMPLETED" ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-200" : "border-white/20 bg-white/10 text-white"}`} aria-live="polite">
           {last.to === "COMPLETED" ? <Check className="size-4 shrink-0" aria-hidden /> : <SkipForward className="size-4 shrink-0" aria-hidden />}
           <span className="min-w-0">{last.to === "COMPLETED" ? "Done" : "Skipped"}: {last.address}</span>
+          {undo && <button type="button" onClick={takeBack} className="-my-2 ml-auto inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 font-semibold underline underline-offset-2 hover:text-white focus-visible:outline-sky"><RotateCcw className="size-4" aria-hidden />Undo</button>}
         </p>
       )}
       {warnings.length > 0 && (
