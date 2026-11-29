@@ -34,17 +34,19 @@ export default async function Timesheets({ searchParams }: PageProps<"/timesheet
   const monday = mondayOf(typeof sp.week === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.week) ? sp.week : today);
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   const bid = await businessId();
-  const [entries, people] = await Promise.all([
-    db.timeEntry.findMany({ where: { businessId: bid, startedAt: { gte: new Date(`${addDays(monday, -1)}T00:00:00Z`), lt: new Date(`${addDays(monday, 8)}T00:00:00Z`) } }, include: { user: true }, orderBy: { startedAt: "asc" } }),
+  const who = typeof sp.person === "string" ? sp.person : ""; // one person, from their page
+  const [entries, everyone] = await Promise.all([
+    db.timeEntry.findMany({ where: { businessId: bid, ...(who ? { userId: who } : {}), startedAt: { gte: new Date(`${addDays(monday, -1)}T00:00:00Z`), lt: new Date(`${addDays(monday, 8)}T00:00:00Z`) } }, include: { user: true }, orderBy: { startedAt: "asc" } }),
     team(bid),
   ]);
+  const people = who ? everyone.filter((p) => p.id === who) : everyone, only = who ? `&person=${who}` : "";
   const tips = await tipsByPerson(bid, monday, days[6]);
   const inWeek = entries.filter((e) => days.includes(local(e.startedAt)));
   const jobIds = [...new Set(inWeek.map((e) => e.jobId).filter((x): x is string => !!x))];
   const jobs = new Map((jobIds.length ? await db.job.findMany({ where: { id: { in: jobIds } }, include: { client: true } }) : []).map((j) => [j.id, `#${j.number} ${j.client.firstName} ${j.client.lastName}`.trim()]));
   const now = new Date(); // request time, for running timers
   const mins = (e: (typeof inWeek)[number]) => e.minutes ?? Math.round((now.getTime() - e.startedAt.getTime()) / 60_000);
-  const back = `/timesheets?week=${monday}`, csv = `/api/export/report/timesheets?from=${monday}&to=${days[6]}`;
+  const back = `/timesheets?week=${monday}${only}`, csv = `/api/export/report/timesheets?from=${monday}&to=${days[6]}`;
   const small = "min-h-9 px-3 text-xs";
   const lbl = "mb-1 block text-xs font-medium text-ink-soft";
   const sum = (list: typeof inWeek) => list.reduce((n, e) => n + mins(e), 0);
@@ -57,14 +59,15 @@ export default async function Timesheets({ searchParams }: PageProps<"/timesheet
         sub={<><span className="font-medium tabular-nums text-navy">{utc(monday, { month: "short", day: "numeric" })} – {utc(days[6], { month: "short", day: "numeric", year: "numeric" })}</span>{isThisWeek && " · this week"}{running > 0 && <> · {running} clock{running === 1 ? "" : "s"} running</>}</>}
         actions={<>
           <div className="inline-flex items-center gap-1">
-            <Link href={`/timesheets?week=${addDays(monday, -7)}`} className={btn("secondary", "px-2.5")} aria-label="Previous week"><ChevronLeft className="size-4" strokeWidth={1.75} aria-hidden /></Link>
-            {isThisWeek ? <span aria-current="true" className="inline-flex min-h-10 items-center rounded-lg border border-blue/20 bg-blue/10 px-3 text-sm font-semibold text-blue-deep">This week</span> : <ButtonLink href="/timesheets">This week</ButtonLink>}
-            <Link href={`/timesheets?week=${addDays(monday, 7)}`} className={btn("secondary", "px-2.5")} aria-label="Next week"><ChevronRight className="size-4" strokeWidth={1.75} aria-hidden /></Link>
+            <Link href={`/timesheets?week=${addDays(monday, -7)}${only}`} className={btn("secondary", "px-2.5")} aria-label="Previous week"><ChevronLeft className="size-4" strokeWidth={1.75} aria-hidden /></Link>
+            {isThisWeek ? <span aria-current="true" className="inline-flex min-h-10 items-center rounded-lg border border-blue/20 bg-blue/10 px-3 text-sm font-semibold text-blue-deep">This week</span> : <ButtonLink href={`/timesheets?week=${mondayOf(today)}${only}`}>This week</ButtonLink>}
+            <Link href={`/timesheets?week=${addDays(monday, 7)}${only}`} className={btn("secondary", "px-2.5")} aria-label="Next week"><ChevronRight className="size-4" strokeWidth={1.75} aria-hidden /></Link>
           </div>
           <a href={csv} className={btn("secondary")}><Download className="size-4" strokeWidth={1.75} aria-hidden />Download CSV</a>
           <ButtonLink href="/time">My clock</ButtonLink>
         </>} />
       <Flash error={sp.error} />
+      {who && people[0] && <p className="mb-4 text-sm text-ink-soft">Showing <Link href={`/settings/team/${who}`} className="font-semibold text-blue hover:text-blue-deep">{people[0].name}</Link> only. <Link href={`/timesheets?week=${monday}`} className="font-semibold text-blue hover:text-blue-deep">Show everyone</Link></p>}
 
       <Card className="mb-5 overflow-hidden p-0!">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line px-4 py-3">
@@ -112,12 +115,12 @@ export default async function Timesheets({ searchParams }: PageProps<"/timesheet
           </table>
         </div>
         {!people.length && <p className="px-4 py-8 text-center text-sm text-ink-soft">No team members yet. Add people in Settings.</p>}
-        <form action={timeApprove} className="flex flex-wrap items-end gap-x-3 gap-y-2 border-t border-line bg-tint/50 px-4 py-3 text-sm">
+        {!who && <form action={timeApprove} className="flex flex-wrap items-end gap-x-3 gap-y-2 border-t border-line bg-tint/50 px-4 py-3 text-sm">
           <input type="hidden" name="back" value={back} />
           <label><span className={lbl}>Approve everyone’s time up to</span><input name="to" type="date" required defaultValue={days[6] < today ? days[6] : today} className={`${inputCls} w-auto!`} /></label>
           <Button><Check className="size-4" strokeWidth={2} aria-hidden />Approve all to date</Button>
           <span className="max-w-[48ch] basis-full text-xs text-ink-soft lg:basis-auto lg:self-center">Approved time is locked until you un-approve it. Running clocks are left alone.</span>
-        </form>
+        </form>}
       </Card>
 
       <Card title="Entries" className="mb-5">

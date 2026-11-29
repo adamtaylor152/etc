@@ -18,7 +18,7 @@ export async function saveFacts(f: FormData): Promise<{ error: string } | void> 
     throw e;
   }
   revalidatePath(PAGE);
-  redirect(`${PAGE}?saved=1`);
+  redirect(`${PAGE}?tab=answers&saved=1`);
 }
 
 /** Whether it answers, how it opens, anything extra to know, and what it may do. */

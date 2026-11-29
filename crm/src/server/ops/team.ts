@@ -3,7 +3,9 @@
 // The guards keep the caller's own owner access, so a business can never be left without an active owner.
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
+import { addDays, localDayStart, todayLocal } from "../dates";
 import { db } from "../db";
+import { personName } from "../schedule";
 import { TransitionError } from "../status/visit";
 
 type Owner = { id: string; businessId: string };
@@ -73,4 +75,21 @@ export async function saveWorkHours(user: Owner, userId: string, days: { on: boo
   }
   await db.user.updateMany({ where: { id: userId, businessId: user.businessId }, data: { workHours: hours as Prisma.InputJsonValue } });
   return hours;
+}
+
+/** Change part of a person's record (one tab of their page): what is left out keeps its value. */
+export async function updateTeamMember(user: Owner, id: string, part: Partial<Parameters<typeof saveTeamMember>[2]>) {
+  const u = await db.user.findFirst({ where: { id, businessId: user.businessId } });
+  if (!u) throw new TransitionError("That person is gone");
+  return saveTeamMember(user, id, { name: personName(u), email: u.email, phone: u.phone ?? "", color: u.color, cost: u.hourlyCostCents / 100, role: u.role, active: u.active, ...part });
+}
+
+/** The Monday of a day's week. */
+export const weekStart = (day: string) => addDays(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7));
+/** Minutes each person has logged since Monday (Calgary), a running clock included. */
+export async function weekMinutes(businessId: string, userId?: string, now = new Date()) {
+  const rows = await db.timeEntry.findMany({ where: { businessId, userId, startedAt: { gte: localDayStart(weekStart(todayLocal(now))) } }, select: { userId: true, minutes: true, startedAt: true } });
+  const by = new Map<string, number>();
+  for (const r of rows) by.set(r.userId, (by.get(r.userId) ?? 0) + (r.minutes ?? Math.max(0, Math.round((now.getTime() - r.startedAt.getTime()) / 60_000))));
+  return by;
 }

@@ -1,6 +1,7 @@
 // Settings › Calls: who rings when someone calls the business number, what happens when nobody answers, and hold music.
 import Link from "next/link";
 import { DetailHeader } from "@/components/detail-header";
+import { FilePicker } from "@/components/file-picker";
 import { KeepForm } from "@/components/keep-form";
 import { prettyPhone } from "@/components/phone";
 import { inlineCls, InlineField, numCls, Saved, SwitchRow } from "@/components/settings/fields";
@@ -12,9 +13,11 @@ import { softphoneEnabled } from "@/server/ops/softphone";
 import { voiceEnabled } from "@/server/ops/voice";
 import { parseSettings } from "@/server/settings";
 import { toE164 } from "@/server/sms";
+import { saveMissedCalls } from "../actions";
 import { saveCalls, saveHold } from "./actions";
 
 export const metadata = { title: "Calls" };
+const hours = Array.from({ length: 25 }, (_, h) => h);
 const hour = (h: number) => (h === 0 || h === 24 ? "midnight" : h === 12 ? "noon" : `${h % 12} ${h < 12 ? "a.m." : "p.m."}`);
 
 export default async function CallSettings({ searchParams }: PageProps<"/settings/calls">) {
@@ -46,7 +49,7 @@ export default async function CallSettings({ searchParams }: PageProps<"/setting
                   </label>
                 ))}
               </div>
-              <p className="mt-1.5 text-xs text-ink-soft">Numbers come from <Link href="/settings/team" className="font-semibold text-blue-deep underline">Team</Link>.</p>
+              <p className="mt-1.5 text-xs text-ink-soft">The same switch is on each person’s <Link href="/settings/team" className="font-semibold text-blue-deep underline">Phone page</Link>, where their number is too.</p>
             </fieldset>
             <fieldset className="mt-4 space-y-2">
               <legend className="mb-1.5 text-sm font-semibold">Other phones</legend>
@@ -69,7 +72,7 @@ export default async function CallSettings({ searchParams }: PageProps<"/setting
           <Card title="When nobody answers">
             <Choice name="noAnswer" value={s.callNoAnswer} options={[
               ["assistant", "The assistant answers", voiceEnabled() ? (s.aiAnswers === "on" ? "It books, answers questions and takes messages." : "It’s turned off in Phone assistant, so callers hear the message below.") : "It isn’t set up, so callers hear the message below."],
-              ["message", "Play a message and hang up", "They get the missed-call text and you get a call-back task, if those are on in Automations."],
+              ["message", "Play a message and hang up", "They get the missed-call text and you get a call-back task, if missed-call texts are on below."],
             ]} />
             <div className="mt-3"><Field label="Message"><Textarea name="message" rows={2} maxLength={300} defaultValue={s.callMessage} className="field-sizing-content" /></Field></div>
           </Card>
@@ -81,11 +84,22 @@ export default async function CallSettings({ searchParams }: PageProps<"/setting
           </Card>
           <FormActions><Button>Save calls</Button></FormActions>
         </KeepForm>
+        <Card title="Missed calls">
+          <KeepForm action={saveMissedCalls} className="scroll-mt-24">
+                <SwitchRow name="missedCallText" defaultChecked={s.missedCallText} label="Text back a caller nobody answered" description="“Sorry we missed your call! Reply here by text, or book at…”">
+                  <InlineField>Between
+                    <select name="missedCallFromHour" defaultValue={s.missedCallFromHour} aria-label="From" className={inlineCls}>{hours.slice(0, 24).map((h) => <option key={h} value={h}>{hour(h)}</option>)}</select> and
+                    <select name="missedCallToHour" defaultValue={s.missedCallToHour} aria-label="To" className={inlineCls}>{hours.slice(1).map((h) => <option key={h} value={h}>{hour(h)}</option>)}</select></InlineField>
+                  <p className="max-w-[70ch] text-xs text-ink-soft">Once per number per day, never to a number that texted STOP, and a “Call back” task lands on today. A call missed outside those hours gets its text when they start. Calls your phone’s voicemail picked up count as answered, so they get no text.</p>
+                </SwitchRow>
+            <FormActions><Button>Save missed calls</Button></FormActions>
+          </KeepForm>
+        </Card>
         <Card title="Hold music">
           <p className="mb-3 text-sm text-ink-soft">Callers hear this while they’re on hold or being transferred from the phone in the CRM. It starts over when it ends.</p>
           {s.holdMusicId && <audio controls preload="none" src={`/api/media/${s.holdMusicId}/hold`} className="mb-3 w-full" aria-label="Your hold music" />}
           <KeepForm key={s.holdMusicId} action={saveHold} className="space-y-3">
-            <Field label={s.holdMusicId ? "Replace it" : "Upload an MP3"} hint="MP3, up to 15 MB"><Input type="file" name="file" accept="audio/mpeg,.mp3" /></Field>
+            <FilePicker name="file" accept="audio/mpeg,.mp3" label={s.holdMusicId ? "Choose another MP3" : "Choose an MP3"} hint="Up to 15 MB" />
             <div className="flex flex-wrap gap-2">
               <Button>Save hold music</Button>
               {s.holdMusicId && <Button variant="secondary" name="remove" value="1">Use the standard music</Button>}

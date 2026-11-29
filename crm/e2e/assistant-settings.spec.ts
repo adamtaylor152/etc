@@ -5,7 +5,9 @@ import { STATE, unique } from "./helpers";
 test.use({ storageState: STATE.owner });
 test("a refused save keeps the answers typed, a good one saves them", async ({ page }) => {
   const q = `Do you do ${unique("roofs")}?`;
-  await page.goto("/settings/assistant");
+  await page.goto("/settings/assistant?tab=answers");
+  const openAll = () => page.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; })); // each answer is folded under its question
+  await openAll();
   const questions = page.getByPlaceholder("Add a question"), answers = page.getByPlaceholder("What the assistant should say");
   const rows = await questions.count();
   // Typing while the page is still starting up can land in front of the old answer instead of replacing it.
@@ -26,10 +28,12 @@ test("a refused save keeps the answers typed, a good one saves them", async ({ p
   await page.getByRole("button", { name: "Save answers" }).click();
   await page.waitForURL(/saved=1/);
   await page.reload();
+  await openAll();
   await expect(answers.first()).toHaveValue("An edited first answer.");
   const saved = await questions.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
   expect(saved).toEqual(expect.arrayContaining([q, "Half filled"]));
 
+  await openAll();
   // Clearing both boxes removes it, and the rows on screen are what was saved.
   const i = saved.indexOf("Half filled");
   await questions.nth(i).fill(""); await answers.nth(i).fill("");

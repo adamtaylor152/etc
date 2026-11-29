@@ -76,7 +76,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
             {email ? (
               <>
                 <CampaignBlocks initial={c.blocks as Block[]} disabled={!draft} />
-                {!biz.mailingAddress && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-950">Add your business mailing address in <Link href="/settings#business" className="underline">Settings</Link> before sending (Canada’s anti-spam law requires it).</p>}
+                {!biz.mailingAddress && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-950">Add your business mailing address in <Link href="/settings/business" className="underline">Settings</Link> before sending (Canada’s anti-spam law requires it).</p>}
               </>
             ) : (
               <div className="max-w-2xl">

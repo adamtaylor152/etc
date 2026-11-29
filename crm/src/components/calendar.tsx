@@ -39,11 +39,11 @@ const dayOf = (i: CalItem) => (i.allDay ? i.start.slice(0, 10) : ymd(new Date(i.
 const orderKey = (i: CalItem) => `${dayOf(i)}${i.allDay ? "0" : `1${i.start}`}`;
 const stateOf = (i: CalItem) => (i.done ? "done" : i.warnings?.length ? "warn" : i.late ? "late" : i.rescheduleAsked ? "ask" : i.confirmed ? "ok" : "");
 
-export function ScheduleCalendar({ items, unscheduled, team, initialDate }: { items: CalItem[]; unscheduled: CalItem[]; team: Person[]; initialDate: string }) {
+export function ScheduleCalendar({ items, unscheduled, team, initialDate, initialPerson = "" }: { items: CalItem[]; unscheduled: CalItem[]; team: Person[]; initialDate: string; initialPerson?: string }) {
   const router = useRouter();
   const drawer = useRef<HTMLDivElement>(null);
   const [kinds, setKinds] = useState<Kind[]>(["visit", "task", "event", "assessment"]);
-  const [person, setPerson] = useState<string>("");
+  const [person, setPerson] = useState<string>(initialPerson);
   const [status, setStatus] = useState<"" | "open" | "done" | "late">("");
   const [pop, setPop] = useState<Pop | null>(null);
   // null = not chosen yet: open beside the calendar on a wide screen, closed behind its button where it would stack below.

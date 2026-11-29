@@ -108,7 +108,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
       {typeof sp.error === "string" && sp.error.startsWith("The client needs an address") && <p className="mb-4"><ButtonLink href={`/clients/${q.clientId}/properties/new`}>Add an address for {first}</ButtonLink></p>}
       {sp.sent && <Notice tone="good">{sp.sent === "text" ? `Quote texted to ${prettyPhone(q.client.phone)}.` : `Quote emailed to ${q.client.email}.`}</Notice>}
       {sp.saved && <Notice tone="good">Saved.</Notice>}
-      {sp.template && <Notice tone="good">Template saved. Pick it when you start a new quote; rename or delete it in <Link href="/settings" className="underline underline-offset-2">Settings</Link>.</Notice>}
+      {sp.template && <Notice tone="good">Template saved. Pick it when you start a new quote; rename or delete it in <Link href="/settings/quotes" className="underline underline-offset-2">Settings</Link>.</Notice>}
       {q.status === "DRAFT" && <Notice>Draft. Finish the lines below, then save and send it to {first}.</Notice>}
       {q.status === "AWAITING_RESPONSE" && !expired && <Notice>Waiting for {first} to answer.{sentLine && ` ${sentLine}.`}{q.validUntil && ` Good until ${prettyDate(dateOnly(q.validUntil))}.`}</Notice>}
       {expired && <Notice tone="warn">This quote expired on {prettyDate(dateOnly(q.validUntil))} without an answer. Resend it, mark it approved if {first} said yes another way, or mark it declined under Details.</Notice>}

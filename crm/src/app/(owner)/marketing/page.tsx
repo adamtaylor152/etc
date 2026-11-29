@@ -1,49 +1,38 @@
 // Marketing dashboard: review requests (ratings, Google clicks, private feedback), referrals and credits, leads by source.
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
-import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { Flash } from "@/components/flash";
-import { InlineField, Saved, SwitchRow, inlineCls, numCls } from "@/components/settings/fields";
-import { Badge, Button, ButtonLink, Card, Empty, PageHeader, Stat, btn, figure, FormActions } from "@/components/ui";
-import { addDays, clockTime, localDayStart, prettyDate, todayLocal } from "@/server/dates";
+import { Badge, ButtonLink, Card, Empty, PageHeader, Stat, btn, figure } from "@/components/ui";
+import { addDays, localDayStart, prettyDate, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
 import { clientName } from "@/server/queries";
 import { AUTOMATION_KEYS, AUTOMATIONS } from "@/server/ops/automations";
-import { parseSettings } from "@/server/settings";
-import { SKIP_LABEL } from "@/server/status/visit";
-import { saveMarketingSettings } from "./actions";
 
 export const metadata = { title: "Marketing" };
-
-const H3 = ({ children }: { children: ReactNode }) => <h3 className="mb-1 font-display text-[0.95rem] font-semibold">{children}</h3>;
 
 export default async function Marketing({ searchParams }: PageProps<"/marketing">) {
   await requireOwner();
   const sp = await searchParams;
   const bid = await businessId();
   const since = localDayStart(addDays(todayLocal(), -90));
-  const [autos, biz, reviews, referrals, credits, leads] = await Promise.all([
+  const [autos, reviews, referrals, credits, leads] = await Promise.all([
     db.campaign.findMany({ where: { businessId: bid, automation: { not: null } }, include: { _count: { select: { recipients: true } } } }),
-    db.business.findUniqueOrThrow({ where: { id: bid } }),
     db.reviewRequest.findMany({ where: { businessId: bid, sentAt: { gte: since } }, orderBy: { sentAt: "desc" } }),
     db.referral.findMany({ where: { businessId: bid }, orderBy: { createdAt: "desc" }, take: 50 }),
     db.clientCredit.aggregate({ where: { businessId: bid }, _sum: { amountCents: true } }),
     db.client.groupBy({ by: ["leadSource"], where: { businessId: bid, createdAt: { gte: since } }, _count: true }),
   ]);
-  const s = parseSettings(biz.settings);
   const rated = reviews.filter((r) => r.rating);
   const avg = rated.length ? (rated.reduce((n, r) => n + r.rating!, 0) / rated.length).toFixed(1) : "—";
   const ids = [...new Set([...referrals.flatMap((r) => [r.referrerId, r.refereeId]), ...reviews.map((r) => r.clientId)])];
   const names = new Map((ids.length ? await db.client.findMany({ where: { id: { in: ids } } }) : []).map((c) => [c.id, clientName(c)]));
-  const hours = Array.from({ length: 25 }, (_, h) => h), hourLabel = (h: number) => (h === 0 || h === 24 ? "midnight" : h === 12 ? "noon" : clockTime(h));
   const sentOn = (d: Date) => prettyDate(d.toLocaleDateString("en-CA", { timeZone: "America/Edmonton" }));
   return (
     <>
       <PageHeader title="Marketing" sub="Reviews, referrals and where new clients come from. Last 90 days." actions={<ButtonLink href="/marketing/campaigns">Campaigns</ButtonLink>} />
       <Flash error={sp.error} />
-      <Saved when={!!sp.saved} />
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Review requests sent" value={reviews.length.toLocaleString("en-CA")} sub={`${rated.length.toLocaleString("en-CA")} rated · average ${avg}${rated.length ? " out of 5" : ""}`} />
         <Stat label="Went to Google" value={reviews.filter((r) => r.googleClickedAt).length.toLocaleString("en-CA")} sub="clicked “Leave a Google review”" />
@@ -67,7 +56,7 @@ export default async function Marketing({ searchParams }: PageProps<"/marketing"
                 </li>
               ))}
             </ul>
-          ) : <Empty action={<a href="#settings" className={btn("secondary")}>Review request settings</a>}>No review requests in the last 90 days. Turn them on and clients are asked after a visit.</Empty>}
+          ) : <Empty action={<Link href="/settings/reviews" className={btn("secondary")}>Review request settings</Link>}>No review requests in the last 90 days. Turn them on and clients are asked after a visit.</Empty>}
         </Card>
 
         <Card title="Referrals">
@@ -109,50 +98,7 @@ export default async function Marketing({ searchParams }: PageProps<"/marketing"
           ) : <Empty>No new clients in the last 90 days.</Empty>}
         </Card>
 
-        <Card id="settings" title="Reviews, referrals and notices" className="lg:col-span-2">
-          <form action={saveMarketingSettings}>
-            <div className="grid gap-x-10 gap-y-6 lg:grid-cols-2 [&>*]:min-w-0">
-              <div>
-                <H3>Review requests</H3>
-                <SwitchRow name="reviewRequests" defaultChecked={s.reviewRequests} label="Send review requests" description="By text if they get texts, otherwise email.">
-                  {!biz.googleReviewUrl && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 font-medium text-amber-950">Add your Google review link in <Link href="/settings#business" className="underline">Settings</Link> first.</p>}
-                  <InlineField>Send <input name="reviewDelayHours" type="number" min={1} max={240} defaultValue={s.reviewDelayHours} className={numCls} /> hours after a visit is done</InlineField>
-                  <InlineField>Ask after the <select name="reviewTrigger" defaultValue={s.reviewTrigger} aria-label="Ask after which job" className={inlineCls}><option value="first">first job of a season</option><option value="every">end of every job</option></select></InlineField>
-                  <InlineField>Every job: at most once per <input name="reviewCapMonths" type="number" min={1} max={36} defaultValue={s.reviewCapMonths} aria-label="Months between asks" className={numCls} /> months</InlineField>
-                  <p className="max-w-[70ch] text-xs text-ink-soft">The months only count for “every job”. First job of a season asks once per 6 months.</p>
-                  <InlineField>Never ask a client who rated us in the last <input name="reviewRatedMonths" type="number" min={1} max={60} defaultValue={s.reviewRatedMonths} className={numCls} /> months</InlineField>
-                </SwitchRow>
-                <SwitchRow name="reviewFollowUp" defaultChecked={s.reviewFollowUp} label="Remind once" description="One reminder if they haven’t rated.">
-                  <InlineField>Remind after <input name="reviewFollowUpDays" type="number" min={1} max={30} defaultValue={s.reviewFollowUpDays} className={numCls} /> days</InlineField>
-                </SwitchRow>
-                <div className="mt-5 space-y-2">
-                  <H3>Referrals</H3>
-                  <InlineField>Referrer gets $<input name="referralReward" type="number" min={0} step="1" defaultValue={s.referralRewardCents / 100} className={`${numCls} ml-1`} /> credit when the new client’s first invoice is paid</InlineField>
-                  <InlineField>New client gets $<input name="referralDiscount" type="number" min={0} step="1" defaultValue={s.referralDiscountCents / 100} className={`${numCls} ml-1`} /> off their first invoice</InlineField>
-                </div>
-              </div>
-              <div>
-                <H3>Missed calls</H3>
-                <SwitchRow name="missedCallText" defaultChecked={s.missedCallText} label="Text back a caller nobody answered" description="“Sorry we missed your call! Reply here by text, or book at…”">
-                  <InlineField>Between
-                    <select name="missedCallFromHour" defaultValue={s.missedCallFromHour} aria-label="From" className={inlineCls}>{hours.slice(0, 24).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</select> and
-                    <select name="missedCallToHour" defaultValue={s.missedCallToHour} aria-label="To" className={inlineCls}>{hours.slice(1).map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</select></InlineField>
-                  <p className="max-w-[70ch] text-xs text-ink-soft">Once per number per day, never to a number that texted STOP, and a “Call back” task lands on today. A call missed outside those hours gets its text when they start. Calls your phone’s voicemail picked up count as answered, so they get no text.</p>
-                </SwitchRow>
-                <div className="mt-5">
-                  <H3>Skipped visits</H3>
-                  <SwitchRow name="skipNotice" defaultChecked={s.skipNotice} label="Tell the client when a visit is skipped" description="By text and email, when it was skipped because:">
-                    <div className="flex flex-wrap gap-x-5">
-                      {(["BLOCKED_BY_CAR", "NO_ACCESS", "WEATHER"] as const).map((k) => [k, SKIP_LABEL[k].toLowerCase()] as const).map(([k, l]) => <label key={k} className="flex min-h-10 items-center gap-2"><input type="checkbox" name="skipNoticeReasons" value={k} defaultChecked={s.skipNoticeReasons.includes(k)} className="size-5" />{l}</label>)}
-                    </div>
-                    <p className="max-w-[70ch] text-xs text-ink-soft">Says what happened, that there’s no charge, and what to do next. Never sent for “already cleared”, “below the trigger depth”, “client cancelled” or “other”. Goes 3 minutes after the skip; reopening the visit in that time stops it.</p>
-                  </SwitchRow>
-                </div>
-              </div>
-            </div>
-            <FormActions className="mt-5"><Button>Save marketing settings</Button></FormActions>
-          </form>
-        </Card>
+        <Card id="settings" className="lg:col-span-2"><p className="text-sm text-ink-soft">When clients are asked for a review, and what a referral is worth, are in <Link href="/settings/reviews" className="font-semibold text-blue hover:text-blue-deep">Settings, Reviews &amp; referrals</Link>.</p></Card>
       </div>
     </>
   );
