@@ -26,7 +26,7 @@ const date = z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).t
 const cm = z.coerce.number().int().min(0).max(300);
 const bags = z.coerce.number().min(0).max(999).transform((b) => Math.round(b * 100) / 100);
 
-async function run(f: FormData, fn: () => Promise<unknown>, said?: string) {
+async function run(f: FormData, fn: () => Promise<unknown>, done?: string | (() => string | undefined)) {
   try {
     await fn();
   } catch (e) {
@@ -38,6 +38,7 @@ async function run(f: FormData, fn: () => Promise<unknown>, said?: string) {
     throw e;
   }
   revalidatePath("/", "layout");
+  const said = typeof done === "function" ? done() : done;
   redirect(said ? `${back(f)}${back(f).includes("?") ? "&" : "?"}done=${said}` : back(f));
 }
 
@@ -156,7 +157,8 @@ export async function planPause(f: FormData) {
 
 export async function jobClose(f: FormData) {
   const user = await requireOwner();
-  await run(f, () => setJobClosed(user, str(f, "id"), str(f, "closed") === "1", str(f, "reason").slice(0, 300)));
+  let drafts = 0; // a season plan reopened: the instalments it made as drafts, said back so they aren't left unsent
+  await run(f, async () => { ({ drafts } = await setJobClosed(user, str(f, "id"), str(f, "closed") === "1", str(f, "reason").slice(0, 300))); }, () => (drafts ? `drafts-${drafts}` : undefined));
 }
 
 // ---------- storms ----------

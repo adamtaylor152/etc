@@ -7,6 +7,8 @@ import { MAX_CARS_DONE } from "@/server/billing/charges";
 import { crewSize } from "@/server/ops/drive-size";
 import { todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
+import { enqueue, kickOutbox } from "@/server/email/outbox";
+import { env } from "@/server/env";
 import { clientIp } from "@/server/http";
 import { saveAnswers } from "@/server/ops/checklists";
 import { saveSignature } from "@/server/ops/signatures";
@@ -70,12 +72,18 @@ export async function POST(req: Request) {
     try {
       if (!OPEN_VISIT.includes(v.state)) throw new TransitionError("it was already finished");
       if (a.data.to === "CHECKLIST") await saveAnswers(user, v.id, a.data.answers ?? {});
-      // Sent again (the answer to the first was lost): the signature we have stands.
-      else if (!(await db.signature.count({ where: { businessId: user.businessId, visitId: v.id, kind: "VISIT" } }))) await saveSignature({
-        businessId: user.businessId, kind: "VISIT", visitId: v.id, clientId: (await db.job.findUniqueOrThrow({ where: { id: v.jobId }, select: { clientId: true } })).clientId,
-        dataUrl: a.data.signature ?? "", signerName: a.data.name ?? "", ip: clientIp(req), userAgent: req.headers.get("user-agent"), inPerson: true, actorUserId: user.id,
-        signedAt: new Date(Math.max(tapped.getTime(), Date.now() - 86_400_000)),
-      });
+      // Sent again (the answer to the first was lost): the signature we have stands. One at a time for a visit, so the
+      // same one sent twice at once is still stored once.
+      // ponytail: the lock's transaction holds one connection while saveSignature writes on another; the save is quick.
+      else await db.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sign:${v.id}`}))`;
+        if (await db.signature.count({ where: { businessId: user.businessId, visitId: v.id, kind: "VISIT" } })) return;
+        await saveSignature({
+          businessId: user.businessId, kind: "VISIT", visitId: v.id, clientId: (await db.job.findUniqueOrThrow({ where: { id: v.jobId }, select: { clientId: true } })).clientId,
+          dataUrl: a.data.signature ?? "", signerName: a.data.name ?? "", ip: clientIp(req), userAgent: req.headers.get("user-agent"), inPerson: true, actorUserId: user.id,
+          signedAt: new Date(Math.max(tapped.getTime(), Date.now() - 86_400_000)),
+        });
+      }, { timeout: 20_000 });
     } catch (e) {
       if (e instanceof TransitionError) return Response.json({ error: e.message.replace(/\.$/, "") }, { status: 409 });
       throw e;
@@ -83,15 +91,29 @@ export async function POST(req: Request) {
     return Response.json({ ok: true });
   }
   const to = a.data.to;
-  let unskipped: typeof v.skippedAt = null;
+  let undo: { state: "SKIPPED"; skipReason: "BELOW_TRIGGER"; skippedAt: Date } | { state: "CANCELLED" } | null = null;
   if (a.data.agoMs != null && (await db.activityEvent.count({ where: { entityType: "Visit", entityId: v.id, type: "visit.scheduled", at: { gt: tapped } } }))) return Response.json({ error: "the office reopened it after that" }, { status: 409 });
   // Done at a stop taken off since: never thrown away without a word. One skipped only because a depth was lowered was
-  // cleared all the same, so it is done.
+  // cleared all the same, so it is done; so is one taken off because its plan was paused after the tap (the plan stays
+  // paused). One whose job was closed after the tap stays refused (a closed job takes no work), and the owner is told.
   if (to === "COMPLETED" && (v.state === "SKIPPED" || v.state === "CANCELLED")) {
     const byDepth = v.state === "SKIPPED" && v.skipReason === "BELOW_TRIGGER" && !(await skippedByPerson(db, [v.id])).size;
-    if (!byDepth) return Response.json({ error: v.state === "SKIPPED" ? "it was skipped" : "it was cancelled" }, { status: 409 });
-    await db.visit.updateMany({ where: { id: v.id, state: "SKIPPED" }, data: { state: "SCHEDULED", skippedAt: null, skipReason: null } });
-    unskipped = v.skippedAt ?? new Date();
+    const since = new Date(Math.max(tapped.getTime(), Date.now() - 86_400_000)); // as a Done's own time: a day back at most
+    const off = v.state !== "CANCELLED" ? null : (await db.activityEvent.findMany({ where: { entityType: "Job", entityId: v.jobId, type: { in: ["plan.paused", "job.closed"] }, at: { gt: since } }, orderBy: { at: "desc" }, select: { type: true, data: true } }))
+      .find((e) => (e.data as { cancelled?: string[] } | null)?.cancelled?.includes(v.id));
+    if (!byDepth && off?.type !== "plan.paused") {
+      if (off) {
+        const at = await db.property.findUniqueOrThrow({ where: { id: v.propertyId }, select: { formatted: true } });
+        for (const owner of env.ownerEmails) await enqueue(db, {
+          businessId: user.businessId, template: "owner.notice", to: owner, priority: 2, dedupeKey: `visit:${v.id}:done-before-close:${owner}`,
+          props: { title: `${at.formatted.split(",")[0]} was done before its job was closed`, body: "The crew’s phone had no signal, so its Done reached us after the job was closed, and it wasn’t saved. Nothing was billed for it. If the work should be billed, reopen the job and mark the visit done.", path: `/visits/${v.id}` },
+        });
+        kickOutbox();
+      }
+      return Response.json({ error: v.state === "SKIPPED" ? "it was skipped" : "it was cancelled" }, { status: 409 });
+    }
+    await db.visit.updateMany({ where: { id: v.id, state: v.state }, data: { state: "SCHEDULED", skippedAt: null, skipReason: null } });
+    undo = byDepth ? { state: "SKIPPED", skipReason: "BELOW_TRIGGER", skippedAt: v.skippedAt ?? new Date() } : { state: "CANCELLED" };
     v.state = "SCHEDULED";
   }
   // Replays and out-of-order sends: already there (or past it) means nothing to do.
@@ -108,7 +130,7 @@ export async function POST(req: Request) {
       skipReason: (a.data.skipReason ?? undefined) as SkipReason | undefined, skipNote: a.data.skipNote ?? undefined, lat: a.data.lat ?? null, lng: a.data.lng ?? null, agoMs: a.data.agoMs, passed: a.data.passed,
     });
   } catch (e) {
-    if (unskipped) await db.visit.updateMany({ where: { id: v.id, state: "SCHEDULED" }, data: { state: "SKIPPED", skipReason: "BELOW_TRIGGER", skippedAt: unskipped } }); // not done after all: as it was
+    if (undo) await db.visit.updateMany({ where: { id: v.id, state: "SCHEDULED" }, data: undo }); // not done after all: as it was
     if (e instanceof TransitionError) {
       const now = await db.visit.findUnique({ where: { id: v.id }, select: { state: true } });
       if (now?.state === to) return Response.json({ ok: true, state: to, noop: true }); // the same tap sent twice at once: the other got there

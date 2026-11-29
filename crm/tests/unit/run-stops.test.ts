@@ -1,7 +1,7 @@
 // Which stop the crew's phone shows, and what a reload keeps.
 import { expect, it } from "vitest";
 import { currentStop, withQueued } from "@/components/route-runner";
-import { withPhotos } from "@/server/ops/stop-forms";
+import { touchedAnswers, withPhotos } from "@/server/ops/stop-forms";
 import type { RunStop } from "@/server/runner";
 
 const stop = (visitId: string, state = "SCHEDULED", startedBy: string | null = null) => ({ visitId, state, startedBy }) as RunStop;
@@ -31,4 +31,11 @@ it("keeps a checklist and signature taken on the phone over a reload, and says w
   const two = withQueued(one, [{ id: "2", visitId: "a", to: "SIGN", name: "Pat" }], "me");
   expect(two[0]).toMatchObject({ state: "SCHEDULED", sign: null, needs: "the checklist" });
   expect(withPhotos(two, [{ visitId: "a", caption: "checklist:p" }, { visitId: "a" }, { visitId: "b", caption: "checklist:p" }])[0]).toMatchObject({ needs: null, checklist: { photos: ["p"] } });
+});
+
+it("sends only the checklist answers touched on this phone, not its old copy of the rest", () => {
+  const onPhone = { gate: true, note: "as it was an hour ago", bags: 2 };
+  expect(touchedAnswers(onPhone, ["bags"])).toEqual({ bags: 2 });
+  expect(touchedAnswers(onPhone, [])).toEqual({});
+  expect(touchedAnswers({ ...onPhone, gate: false }, new Set(["gate", "bags"]))).toEqual({ gate: false, bags: 2 });
 });

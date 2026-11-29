@@ -81,6 +81,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   const rule = job.rrule ? fromRRule(job.rrule) : null;
   const fixedMonthly = job.kind === "RECURRING" && job.billingType === "FIXED_PRICE";
   const closed = !!job.closedAt;
+  const drafts = Number(/^drafts-(\d+)$/.exec(String(sp.done ?? ""))?.[1] ?? 0); // just reopened (jobClose)
   const charges = job.visits.flatMap((v) => v.charges.map((c) => ({ ...c, date: dateOnly(v.scheduledDate) })));
   const unbilled = charges.filter((c) => !c.invoiceLineItemId);
   // Snow plan billing: same lock rule as updatePlan; seasonal plans show their instalment schedule against the invoices made so far.
@@ -144,6 +145,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
       <Saved when={!!sp.saved} />
       {job.sizeHoldAt && !closed && <Notice tone="warn">Off the route: a new driveway price is waiting on {(job.pendingPrice as { quote?: boolean } | null)?.quote ? "your quote" : "the client’s OK"}. <Link href="/snow/sizes" className="underline underline-offset-2">Open Size check</Link></Notice>}
       {sp.made && <Notice tone="good">Job #{job.number} made from the quote.</Notice>}
+      {drafts > 0 && <Notice tone="warn">Plan reopened. {drafts === 1 ? "1 instalment that came due while it was ended is now a draft invoice" : `${drafts} instalments that came due while it was ended are now draft invoices`}. Nothing was sent: check {drafts === 1 ? "it" : "them"} below and send {drafts === 1 ? "it" : "them"} yourself.</Notice>}
       {sp.spent && <Notice tone="good">Expense added.</Notice>}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         {/* Left: the work, and what it has earned. */}

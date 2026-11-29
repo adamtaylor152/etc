@@ -68,24 +68,30 @@ export async function visitChecklist(businessId: string, visitId: string, tx: Tx
   if (!v?.job.checklistTemplateId) return null;
   const t = await tx.checklistTemplate.findFirst({ where: { id: v.job.checklistTemplateId, businessId } });
   if (!t) return null;
-  return tx.visitChecklist.upsert({ where: { visitId }, update: {}, create: { businessId, visitId, templateName: t.name, items: t.items as Prisma.InputJsonValue } }); // two people opening it at once
+  await tx.visitChecklist.createMany({ data: [{ businessId, visitId, templateName: t.name, items: t.items as Prisma.InputJsonValue }], skipDuplicates: true }); // two people opening it at once: one copy, and no error
+  return tx.visitChecklist.findUniqueOrThrow({ where: { visitId } });
 }
 
 const photoTags = async (tx: Tx, visitId: string) => (await tx.attachment.findMany({ where: { visitId, deletedAt: null, caption: { startsWith: "checklist:" } }, select: { caption: true } })).map((a) => a.caption!);
 
+/** Save some of a visit's answers: only the items given change, so send the ones that were changed, not the whole set. */
 export async function saveAnswers(user: Actor, visitId: string, answers: Answers) {
-  const vc = await visitChecklist(user.businessId, visitId);
-  if (!vc) throw new TransitionError("This visit has no checklist");
-  const items = vc.items as ChecklistItem[];
-  const clean: Answers = {};
-  for (const i of items) if (i.id in answers) clean[i.id] = typeof answers[i.id] === "string" ? String(answers[i.id]).slice(0, 1000) : answers[i.id];
-  const merged = { ...(vc.answers as Answers), ...clean };
-  const done = missingRequired(items, merged, await photoTags(db, visitId)).length === 0;
-  await db.visitChecklist.update({ where: { visitId }, data: { answers: merged as Prisma.InputJsonValue, completedAt: done ? vc.completedAt ?? new Date() : null } });
-  if (done && !vc.completedAt) {
-    const v = await db.visit.findUniqueOrThrow({ where: { id: visitId }, include: { job: true } });
-    await logActivity(db, { businessId: user.businessId, type: "visit.checklist_done", entityType: "Visit", entityId: visitId, actorType: "USER", actorUserId: user.id, clientId: v.job.clientId, jobId: v.jobId, data: { name: vc.templateName } });
-  }
+  if (!(await visitChecklist(user.businessId, visitId))) throw new TransitionError("This visit has no checklist");
+  await db.$transaction(async (tx) => {
+    // Two saves at once (the stop page and the phone's queue, or two people): the second waits, then adds to what the first saved.
+    await tx.$queryRaw`SELECT id FROM "VisitChecklist" WHERE "visitId" = ${visitId} FOR UPDATE`;
+    const vc = await tx.visitChecklist.findUniqueOrThrow({ where: { visitId } });
+    const items = vc.items as ChecklistItem[];
+    const clean: Answers = {};
+    for (const i of items) if (i.id in answers) clean[i.id] = typeof answers[i.id] === "string" ? String(answers[i.id]).slice(0, 1000) : answers[i.id];
+    const merged = { ...(vc.answers as Answers), ...clean };
+    const done = missingRequired(items, merged, await photoTags(tx, visitId)).length === 0;
+    await tx.visitChecklist.update({ where: { visitId }, data: { answers: merged as Prisma.InputJsonValue, completedAt: done ? vc.completedAt ?? new Date() : null } });
+    if (done && !vc.completedAt) {
+      const v = await tx.visit.findUniqueOrThrow({ where: { id: visitId }, include: { job: true } });
+      await logActivity(tx, { businessId: user.businessId, type: "visit.checklist_done", entityType: "Visit", entityId: visitId, actorType: "USER", actorUserId: user.id, clientId: v.job.clientId, jobId: v.jobId, data: { name: vc.templateName } });
+    }
+  });
 }
 
 /** Called inside visit completion: throws if required items are missing. */

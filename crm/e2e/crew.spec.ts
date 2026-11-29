@@ -228,7 +228,7 @@ test("with no signal the checklist and the client's signature are taken on the p
   await newJob(op, client.id, { title: unique("Offline"), start: "00:40", end: "00:55", crew: true });
   const visit = (await op.locator("a[href^='/visits/']").first().getAttribute("href"))!.split("/").pop()!.split("?")[0];
   await owner.close();
-  const [b] = await sql<{ id: string }>('SELECT id FROM "Business" LIMIT 1'), tpl = unique("tpl").replace(" ", "");
+  const [b] = await sql<{ id: string }>('SELECT "businessId" AS id FROM "Visit" WHERE id = $1', [visit]), tpl = unique("tpl").replace(" ", "");
   await sql('INSERT INTO "ChecklistTemplate" (id,"businessId",name,items) VALUES ($1,$2,\'Walk\',$3)', [tpl, b.id, JSON.stringify([{ id: "a", label: "Gate shut", type: "CHECKBOX", required: true }, { id: "b", label: "Ice melt put down", type: "YESNO", required: true }, { id: "c", label: "Anything to flag", type: "TEXT", required: false }])]);
   await sql('UPDATE "Job" SET "checklistTemplateId" = $2, "requireSignature" = true WHERE id = (SELECT "jobId" FROM "Visit" WHERE id = $1)', [visit, tpl]);
   // The visit was made before its job had a checklist, so it gets its copy here (a visit is given one when it is made).

@@ -62,6 +62,9 @@ export async function seasonFor(tx: Tx, businessId: string, day: string) {
   });
 }
 
+/** The same booking sent again inside this long is the first one sent twice, not a second booking. */
+const RESEND_MS = 10 * 60_000;
+
 export async function createBooking(b: Booking, meta: BookingMeta) {
   const { businessId } = meta;
   const community = await communityFor(b.lat, b.lng);
@@ -71,6 +74,9 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
   const result = await db.$transaction(async (tx) => {
     // 1. Client: match on email. Never overwrite an existing name from a public form.
     const email = b.email.toLowerCase();
+    // One booking at a time for a client, so the same one sent twice at once is seen below (and a new client is made once).
+    const guarded = meta.source !== "IMPORT" && (meta.clientId ?? email);
+    if (guarded) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`booking:${businessId}:${guarded}`}))`;
     let client = meta.clientId
       ? await tx.client.findFirstOrThrow({ where: { id: meta.clientId, businessId } })
       : email ? await tx.client.findFirst({ where: { businessId, email }, orderBy: { createdAt: "asc" } }) : null; // no email (by phone) is not a match on everyone without one
@@ -114,17 +120,31 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
     }
 
     // 3. Request: always, with the raw payload and the exact estimate string the customer saw.
-    const number = meta.number ?? (await nextNumber(tx, businessId, "REQUEST"));
     // Oversized driveways (acreage, lanes, commercial) are quoted like any other job.
     const size = property.driveSize ?? sizeFromLabel(b.size);
     const shovelPicked = b.services.includes("Snow shovelling");
     const shovel = shovelPicked && size !== "OVERSIZED";
     const quoted = b.services.filter((s) => s !== "Snow shovelling" || !shovel);
+    const snowPlan = !shovelPicked ? null : b.plan === "Every snowfall" ? "EVERY_SNOWFALL" as const : "ONE_TIME" as const;
+    // The same booking again within a few minutes (a double tap, or a retry when the answer to the first was lost): the
+    // first one stands, and is what they are told about. No second request, job, visit or email. The same in every word:
+    // someone else typing a client's email into the public form with other notes is still a request of its own.
+    // ponytail: a booking by phone with no email and no client isn't checked (nothing to match it on).
+    const twin = !guarded || clientCreated ? null : await tx.request.findFirst({
+      where: { businessId, clientId: client.id, propertyId: property.id, source: meta.source, services: { equals: b.services }, snowPlan, iceMelt: b.icemelt, notes: b.notes || null, accessNotes: b.access || null, estimateText: b.estimate, clearCars: b.clearCars, preferredDate: b.date ? toDbDate(b.date) : null, createdAt: { gt: new Date(Date.now() - RESEND_MS) } },
+      orderBy: { createdAt: "desc" }, select: { id: true, number: true },
+    });
+    if (twin) {
+      const made = await tx.activityEvent.findFirst({ where: { entityType: "Request", entityId: twin.id, type: "booking.received" }, select: { jobId: true } });
+      const again = quoted.length && meta.sendEmails !== false ? await mintToken(tx, businessId, "PHOTO_UPLOAD", { requestId: twin.id }) : null;
+      return { requestId: twin.id, number: twin.number, clientId: client.id, clientCreated, jobId: made?.jobId ?? null, replaced: 0, uploadUrl: again ? `${env.appUrl}/u/${again}` : null };
+    }
+    const number = meta.number ?? (await nextNumber(tx, businessId, "REQUEST"));
     const request = await tx.request.create({
       data: {
         businessId, number, clientId: client.id, propertyId: property.id, source: meta.source,
         title: b.services.join(", "), services: b.services,
-        snowPlan: !shovelPicked ? null : b.plan === "Every snowfall" ? "EVERY_SNOWFALL" : "ONE_TIME",
+        snowPlan,
         iceMelt: b.icemelt, clearCars: b.clearCars, preferredDate: b.date ? toDbDate(b.date) : null, preferredPayment: PAYMENT[b.payment],
         notes: b.notes || null, accessNotes: b.access || null, estimateText: b.estimate,
         rawPayload: (meta.raw ?? null) as Prisma.InputJsonValue, ip: meta.ip, userAgent: meta.userAgent?.slice(0, 300),

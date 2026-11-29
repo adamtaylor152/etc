@@ -1,6 +1,6 @@
 // What a completed visit charges, written to the database. One place builds it, so completing a visit, reopening a
 // sibling push of the same storm, and correcting a done visit's depth all price the same way.
-import { chargesForVisit, parseOverrides, STORM_CHARGE, WALK_PREFIX } from "../billing/charges";
+import { chargesForVisit, isCars, parseOverrides, STORM_CHARGE, WALK_PREFIX } from "../billing/charges";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Tx } from "../db";
 
@@ -28,17 +28,22 @@ const driveway = (p: PricedAs) => (p.pricePerPushCents ?? 0) + p.lineItems.filte
 
 /**
  * What a visit done now is priced with. A bigger driveway price agreed or set after `at` (a phone out of signal sends its Done
- * later) isn't for it; nor, for one done before and reopened to correct it, is a price agreed since.
+ * later) isn't for it; nor, for one done before and reopened to correct it, is a price agreed since. A plan changed after
+ * `at` also leaves the cars, ice melt and deep-snow prices as they stood at `at`: the work is priced as it was done (terms 3.6).
  */
 export async function priceForDone(tx: Tx, v: { pricedAs: unknown; job: Priced & { id: string } }, at: Date): Promise<PricedAs> {
   const now = await pricedNow(tx, v.job);
   // The first change since: the client's yes to a new price, or the owner's own edit of the plan (updatePlan keeps `was` too).
   const since = await tx.activityEvent.findMany({ where: { entityType: "Job", entityId: v.job.id, type: { in: ["job.price_accepted", "plan.updated"] }, at: { gt: at } }, orderBy: { at: "asc" }, select: { data: true } });
-  const was = (since.map((e) => (e.data as { was?: PricedAs } | null)?.was).find(Boolean) ?? v.pricedAs) as PricedAs | null;
-  if (!was || driveway(was) >= driveway(now)) return now;
-  // The driveway's price and its sidewalk as they were; the rest (cars, ice melt, the owner's own lines) as it is now.
+  const late = since.map((e) => (e.data as { was?: PricedAs } | null)?.was).find(Boolean);
+  const was = (late ?? v.pricedAs) as PricedAs | null;
+  if (!was) return now;
+  // The driveway's price and its sidewalk as they were, when that is less; the owner's own lines as they are now.
   const own = (l: { name: string }) => l.name.startsWith(WALK_PREFIX) || l.name.startsWith("Snow shovelling");
-  return { ...now, pricePerPushCents: was.pricePerPushCents, depthTiers: was.depthTiers, lineItems: [...was.lineItems.filter(own), ...now.lineItems.filter((l) => !own(l))] };
+  const p = driveway(was) >= driveway(now) ? now : { ...now, pricePerPushCents: was.pricePerPushCents, depthTiers: was.depthTiers, lineItems: [...was.lineItems.filter(own), ...now.lineItems.filter((l) => !own(l))] };
+  if (!late) return p; // reopened to correct it: the add-ons as the plan has them now
+  const cars = (l: { name: string }) => isCars(l.name);
+  return { ...p, iceMelt: late.iceMelt, depthTiers: late.depthTiers, lineItems: [...p.lineItems.filter((l) => !cars(l)), ...late.lineItems.filter(cars)] };
 }
 
 /**

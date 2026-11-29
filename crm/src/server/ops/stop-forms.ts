@@ -18,6 +18,10 @@ export function missingRequired(items: FormItem[], answers: Answers, photoTags: 
 }
 export const missingAt = (c: StopChecklist) => missingRequired(c.items, c.answers, c.photos.map((id) => `checklist:${id}`));
 
+/** Only the answers touched on this phone are sent: its copy of the rest may be hours old, and must not overwrite what
+ *  the office or another phone saved since. Pure, unit-tested. */
+export const touchedAnswers = (answers: Answers, touched: Iterable<string>): Answers => { const ids = new Set(touched); return Object.fromEntries(Object.entries(answers).filter(([id]) => ids.has(id))); };
+
 /** What Done waits for, in words. */
 export const needsWords = (list: boolean, sign: boolean) => (list && sign ? "the checklist and the client’s signature" : list ? "the checklist" : sign ? "the client’s signature" : null);
 
