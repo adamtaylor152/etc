@@ -156,6 +156,7 @@ export async function addPush(user: Actor, id: string, agreed: { push: number; v
     const { count } = await tx.snowEvent.updateMany({ where: { id, status: "ACTIVE", pushCount: ev.pushCount }, data: { pushCount: push } }); // a second tap finds it already added
     if (!count) throw changed();
     const created = await generate(tx, ev, depthOf(ev), push, todayLocal(), user.id);
+    if (created !== visits) throw changed(); // a plan was paused, added or re-triggered at this very moment: undone, and asked again
     await logActivity(tx, { businessId: user.businessId, type: "storm.push", entityType: "SnowEvent", entityId: id, actorType: "USER", actorUserId: user.id, snowEventId: id, data: { push, created } });
     return created;
   });
