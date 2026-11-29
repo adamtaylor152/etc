@@ -200,7 +200,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
                   ))}
                   {(carsCents != null || cars > 0) && (
                     <li><form action={hubPlanAddOn} className="flex items-center justify-between gap-3 py-2">{hidden}<input type="hidden" name="jobId" value={p.id} /><input type="hidden" name="addon" value="clearCars" /><input type="hidden" name="on" value="1" />
-                      <span className="min-w-0"><span className="block font-semibold">Clean off cars</span><span className="block text-sm text-ink-soft tabular-nums">{cars > 0 ? `${cars} on · ` : "+"}{cad(carsLine?.unitPriceCents ?? carsCents ?? 0)} a car, per visit{cars > 0 && carsCents != null && carsCents !== carsLine!.unitPriceCents && <span className="block">Add a car and they’re all {cad(carsCents)} each</span>}</span></span>
+                      <span className="min-w-0"><span className="block font-semibold">Clean off cars</span><span className="block text-sm text-ink-soft tabular-nums">{cars > 0 ? `${cars} on · ` : "+"}{cad(carsLine?.unitPriceCents ?? carsCents ?? 0)} a car, per visit</span></span>
                       <span className="flex shrink-0 items-center gap-2"><CarsSelect name="cars" from={0} value={cars} /><Tap>Save</Tap></span>
                     </form></li>
                   )}
