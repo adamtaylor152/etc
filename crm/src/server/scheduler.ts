@@ -220,7 +220,7 @@ async function snowAlert() {
   const hit = plansTriggered(plans, Math.floor(peak), season.defaultTriggerCm).length;
   if (!hit) return;
   const first = days.find((d) => d.cm >= 1)!.day;
-  // Storm prep: a FORECAST storm is waiting on the Snow page, so storm morning is one tap ("Start").
+  // Storm prep: a FORECAST storm is waiting on the Snow page, so storm morning is the real depth and one tap ("Start").
   const open = await db.snowEvent.findFirst({ where: { businessId: biz.id, OR: [{ status: { in: ["FORECAST", "ACTIVE"] } }, { snowStartedAt: toDbDate(first) }] } });
   const owner = open ? null : await db.user.findFirst({ where: { businessId: biz.id, active: true }, orderBy: { createdAt: "asc" } });
   if (owner) await createStorm(owner, { forecastCm: Math.round(peak), day: first, notes: AUTO_NOTE });
