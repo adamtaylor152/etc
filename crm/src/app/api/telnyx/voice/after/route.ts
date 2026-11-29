@@ -2,7 +2,7 @@
 // if it was answered or they've gone, else the assistant (or a sorry).
 import { businessId, db } from "@/server/db";
 import { followUpMissed } from "@/server/ops/calls";
-import { finish, holdUrl, noAnswerDoc, roomDoc, stillRinging, waitDoc } from "@/server/ops/softphone";
+import { finish, holdUrl, noAnswerDoc, roomDoc, stillRinging, stopRinging, waitDoc } from "@/server/ops/softphone";
 import { afterDial, callStatus, recordCall, voiceEnabled } from "@/server/ops/voice";
 import { telnyxForm, texml } from "../../texml";
 
@@ -11,15 +11,18 @@ export async function POST(req: Request) {
   if (form instanceof Response) return form;
   // By the signed call id, not the URL: the signature doesn't cover the query.
   const sids = [form.get("CallSid"), form.get("CallSidLegacy")].filter((x): x is string => !!x);
-  const live = sids.length ? await db.liveCall.findFirst({ where: { customerSid: { in: sids } } }) : null;
+  const read = async () => (sids.length ? db.liveCall.findFirst({ where: { customerSid: { in: sids } } }) : null);
+  let live = await read();
+  const left = form.get("CallStatus") === "completed"; // they hung up: Telnyx calls that "no answer" too
+  if (live && !left && stillRinging(live)) return texml(waitDoc());
+  // Nobody took it: close it to anyone pressing 1 from here on. If someone just did, it's theirs.
+  if (live?.state === "RINGING") { await stopRinging(live.id); live = await read(); }
   // The browser was just moved to its room for a hold or transfer, which ends this Dial: the customer follows it in.
   if (live?.moving && !live.customerIn && live.state === "ACTIVE") {
     const doc = roomDoc(live, "customer", await holdUrl(live.businessId)); // first: only a customer we really send counts as sent
     await db.liveCall.update({ where: { id: live.id }, data: { customerSent: true } });
     return texml(doc);
   }
-  const left = form.get("CallStatus") === "completed"; // they hung up: Telnyx calls that "no answer" too
-  if (live && !left && stillRinging(live)) return texml(waitDoc());
   const said = form.get("DialCallStatus") ?? "";
   const dial = live?.answeredAt ? "completed" : left && said !== "completed" && said !== "answered" ? "canceled" : said;
   const call = await recordCall(form, callStatus(dial, voiceEnabled()));

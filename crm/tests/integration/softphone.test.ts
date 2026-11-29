@@ -37,7 +37,7 @@ beforeEach(async () => {
     const path = decodeURIComponent(String(url).replace(/^https:\/\/api\.telnyx\.com\/v2/, "").replace("/texml/Accounts/org", "")), b = init?.body;
     const body = b instanceof URLSearchParams ? Object.fromEntries(b) : b ? JSON.parse(String(b)) : {};
     if (fail && `${init?.method} ${path}`.includes(fail)) return new Response('{"errors":[]}', { status: 500 });
-    if (path === "/Calls" && /^\+/.test(body.To ?? "")) { sent.push({ method: "POST", path, body }); return Response.json({ from: body.From, to: body.To, status: "queued" }); } // as Telnyx answers it: no id
+    if (path === "/Calls") { sent.push({ method: "POST", path, body }); return Response.json({ from: body.From, to: body.To, status: "queued" }); } // as Telnyx answers it: no id
     if (path === "/whoami") return Response.json({ data: { organization_id: "org" } });
     if (hold && path.endsWith("/Participants")) await hold();
     sent.push({ method: init?.method ?? "GET", path, body });
@@ -464,6 +464,49 @@ describe("browser phone", () => {
       expect(posts(/^\/Calls\/v3:late/)[0].body).toEqual({ Status: "completed" });
     });
 
+    it("1 pressed just as the ringing ends: it's theirs, and not logged as missed", async () => {
+      const c = await ringing();
+      await ev(c.id, "ask", { CallSid: "v3:cell" }, "office");
+      await db.liveCall.update({ where: { id: c.id }, data: { startedAt: new Date(Date.now() - 28_000) } });
+      const real = db.liveCall.findFirst.bind(db.liveCall);
+      const spy = vi.spyOn(db.liveCall, "findFirst").mockImplementationOnce(((a: never) => real(a).then(async (r) => { await ev(c.id, "accept", { CallSid: "v3:cell", Digits: "1" }, "office"); return r; })) as never);
+      expect(await afterRing(c.sid)).toContain('participantLabel="customer"');
+      spy.mockRestore();
+      expect(await get(c.id)).toMatchObject({ state: "ACTIVE", cellState: "taken" });
+      expect(await db.callLog.count({ where: { providerId: c.sid } })).toBe(0);
+    });
+
+    it("pressed 1 after it was given up on: too late", async () => {
+      const c = await ringing();
+      await rangOut(c.id);
+      expect(await afterRing(c.sid)).toContain("<Say>Sorry");
+      expect(await ev(c.id, "accept", { CallSid: "v3:cell", Digits: "1" }, "office")).toContain("Someone else has this call");
+    });
+
+    it("a browser and the office leg's id at the same moment: the leg is still ended", async () => {
+      const sid = `v3:p1${++n}${tag}`;
+      await voice(req("", { CallSid: sid, From: number }));
+      const c = await db.liveCall.findUniqueOrThrow({ where: { customerSid: sid } }), p = await db.softphone.findFirstOrThrow({ where: { userId: owner.id } });
+      sent = [];
+      await Promise.all([ev(c.id, "leg", { CallSid: "v3:agent", CallStatus: "in-progress" }, p.id), ev(c.id, "cell", { CallSid: "v3:same", CallStatus: "initiated" }, "office")]);
+      expect(posts(/^\/Calls\/v3:same/).length).toBeGreaterThan(0);
+    });
+
+    it("the caller was moved but noting it failed: whoever pressed 1 still joins them", async () => {
+      const c = await ringing();
+      await ev(c.id, "ask", { CallSid: "v3:cell" }, "office");
+      const bad = vi.spyOn(db.liveCall, "update").mockRejectedValueOnce(new Error("db down"));
+      expect(await ev(c.id, "accept", { CallSid: "v3:cell", Digits: "1" }, "office")).toContain('participantLabel="agent"');
+      bad.mockRestore();
+      expect(await get(c.id)).toMatchObject({ state: "ACTIVE", cellState: "taken" });
+    });
+
+    it("the office phone can be a SIP address, even one that looks like a number", async () => {
+      vi.stubEnv("VOICE_FORWARD_TO", "sip:4035550188@sip.telnyx.com");
+      await ringing().catch(() => {});
+      expect(sent.find((x) => x.path === "/Calls")?.body.To).toBe("sip:4035550188@sip.telnyx.com");
+    });
+
     it("Telnyx won't move the caller: they keep ringing, and someone else can answer", async () => {
       const c = await ringing();
       fail = `/Calls/${c.sid}`;
@@ -537,6 +580,9 @@ describe("browser phone", () => {
     await voice(req("", { CallSid: sid2, From: number }));
     await status(req("/status", { CallSid: sid2, CallStatus: "no-answer" }));
     expect(await db.callLog.findUnique({ where: { providerId: sid2 } })).toMatchObject({ status: "missed" });
+    expect(await db.task.count({ where: { businessId: bid } })).toBe(1);
+    await db.task.deleteMany({ where: { businessId: bid } }); // the first delivery's follow-up failed: the next one does it
+    await status(req("/status", { CallSid: sid2, CallStatus: "no-answer" }));
     expect(await db.task.count({ where: { businessId: bid } })).toBe(1);
     await db.business.update({ where: { id: bid }, data: { settings: {} } });
     expect((await status(req("/status", { CallSid: sid2, CallStatus: "completed" }, false))).status).toBe(401);
