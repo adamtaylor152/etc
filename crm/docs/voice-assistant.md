@@ -86,7 +86,8 @@ How it identifies callers and handles payment:
    - Put it in an Insight Group with the webhook `https://app.etccrew.ca/api/telnyx/assistant/insights`, and choose that
      group in the assistant's insight settings.
    - Needs `TELNYX_API_KEY` (already set for texting): the CRM uses it to fetch the transcript.
-5. **The office** is the `ring_office` tool below, not Telnyx's own Transfer: it follows Settings › Calls. Add the dynamic
+5. **The office** is the `ring_office` tool below, not Telnyx's own Transfer: it follows Settings › Calls. If the assistant has an
+   `office` Transfer tool from before, remove it, or it can still send callers to the old number. Add the dynamic
    variables `office` and `extra_instructions` (defaults: "call ring_office", "none").
 6. **Create a TeXML app.** Voice → TeXML Applications → Create.
    - Voice URL: `https://app.etccrew.ca/api/telnyx/voice`, method POST

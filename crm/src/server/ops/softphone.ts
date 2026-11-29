@@ -126,11 +126,12 @@ async function placeAsked(callId: string, o: { to: string; x: string; seconds: n
     StatusCallback: eventUrl(callId, "cell", o.x), StatusCallbackEvent: "initiated answered completed",
   });
 }
-/** Ring these phones together, for the call itself or (with a label) for a transfer. How many are ringing. */
-async function ringLegs(callId: string, phones: Phone[], seconds: number, label: string | null = null) {
-  const tries = await Promise.all(phones.map(async (p) => {
-    const leg = await db.ringLeg.create({ data: { callId, label, name: p.name, to: p.to } });
-    try { await placeAsked(callId, { to: p.to, x: leg.id, seconds }); return true; } catch (e) {
+/** Note the phones about to ring, for the call itself or (with a label) for a transfer. */
+const noteLegs = (callId: string, phones: Phone[], label: string | null = null) => db.ringLeg.createManyAndReturn({ data: phones.map((p) => ({ callId, label, name: p.name, to: p.to })) });
+/** Ring them together. How many are ringing. */
+async function ringLegs(callId: string, legs: RingLeg[], seconds: number) {
+  const tries = await Promise.all(legs.map(async (leg) => {
+    try { await placeAsked(callId, { to: leg.to, x: leg.id, seconds }); return true; } catch (e) {
       console.error("ring phone", e);
       await db.ringLeg.update({ where: { id: leg.id }, data: { state: "gone" } });
       return false;
@@ -281,7 +282,10 @@ async function ring(c: LiveCall, name: string | null): Promise<string | null> {
   const [phones, cells] = await Promise.all([s.callBrowsers === "on" ? readyPhones(c.businessId).then((x) => x.slice(0, 8)) : [], officePhones(c.businessId)]);
   if (!phones.length && !cells.length) return null;
   const first = (await db.liveCall.updateMany({ where: { id: c.id, state: { in: ["ENDED", "ACTIVE"] } }, data: { state: "RINGING", ringAt: new Date(), endedAt: null, rung: phones.map((p) => p.id) } })).count;
-  if (first && cells.length) void ringLegs(c.id, cells, s.callRingSeconds).catch((e) => console.error("ring phones", e)); // legs of their own; the browsers don't wait for them
+  if (first && cells.length) {
+    const legs = await noteLegs(c.id, cells); // noted now, rung in their own time: the caller and the browsers don't wait for them
+    void ringLegs(c.id, legs, s.callRingSeconds).catch((e) => console.error("ring phones", e));
+  }
   return phones.length ? ringAll({ callId: c.id, phones, seconds: s.callRingSeconds, name }) : waitDoc();
 }
 
@@ -325,17 +329,17 @@ async function popNotices(businessId: string, c: LiveCall, name: string | null) 
 const going = (id: string) => db.liveCall.findFirst({ where: { id, state: { in: ["RINGING", "ACTIVE", "TRANSFERRED"] } } });
 
 /** The call ended: log it (once; the phone-line callback may have already) and close the row. */
-export async function finish(id: string) {
+export async function finish(id: string, at = new Date()) {
   const c = await db.liveCall.findUnique({ where: { id } });
   if (!c) return;
   const answered = !!c.answeredAt, ours = smsFrom();
   const data = {
     businessId: c.businessId, clientId: c.clientId, direction: c.direction, from: c.direction === "IN" ? c.number : ours, to: c.direction === "IN" ? ours : c.number,
-    status: answered ? "answered" : c.direction === "IN" ? "missed" : "no_answer", startedAt: c.startedAt, durationSec: answered ? Math.max(1, Math.round((Date.now() - c.answeredAt!.getTime()) / 1000)) : null, loggedById: c.userId,
+    status: answered ? "answered" : c.direction === "IN" ? "missed" : "no_answer", startedAt: c.startedAt, durationSec: answered ? Math.max(1, Math.round((at.getTime() - c.answeredAt!.getTime()) / 1000)) : null, loggedById: c.userId,
   };
   // Closed and logged together, so a failure leaves both for the next event to do again.
   const close = () => db.$transaction(async (tx) => {
-    const closed = await tx.liveCall.updateMany({ where: { id, state: { not: "ENDED" } }, data: { state: "ENDED", endedAt: new Date() } });
+    const closed = await tx.liveCall.updateMany({ where: { id, state: { not: "ENDED" } }, data: { state: "ENDED", endedAt: at } });
     if (closed.count && c.customerSid) await tx.callLog.upsert({ where: { providerId: c.customerSid }, create: { ...data, providerId: c.customerSid }, update: {} });
   });
   void endLegs(id).catch((e) => console.error("end phones", e)); // any still ringing, or being asked
@@ -395,9 +399,11 @@ export async function advance(id: string) {
   if (c.customerIn && !c.wantHold && c.held) await once(id, { held: true, wantHold: false }, { held: false }, { held: true }, () => participant(c, "customer", { Hold: "false" }));
   if (c.started && c.customerIn && c.targetTo && !c.targetSid && c.targetAsk && (await db.liveCall.updateMany({ where: { id, targetSid: null, targetLabel: c.targetLabel }, data: { targetSid: "asking" } })).count) try {
     const phones = c.targetTo === "office" ? await officePhones(c.businessId) : [{ name: c.targetName ?? "", to: c.targetTo }];
-    if (!(await ringLegs(id, phones, 25, c.targetLabel))) throw new Error("no phone could be rung");
+    if (!(await ringLegs(id, await noteLegs(id, phones, c.targetLabel), 25))) throw new Error("no phone could be rung");
     await db.liveCall.updateMany({ where: { id, targetLabel: c.targetLabel, targetSid: "asking" }, data: { targetSid: "unknown" } });
     if (!(await db.liveCall.count({ where: { id, targetLabel: c.targetLabel } }))) await endLegs(id, { label: c.targetLabel }); // called off while we were asking
+    // Every phone stopped, or couldn't be rung, while the others were still being placed: nothing else will say so.
+    if (!(await db.ringLeg.count({ where: { callId: id, label: c.targetLabel, state: { not: "gone" } } }))) await targetGone(id, c.targetLabel!);
   } catch (e) { await db.liveCall.updateMany({ where: { id, targetLabel: c.targetLabel }, data: NO_TARGET }); throw e; }
   if (c.started && c.customerIn && c.targetTo && !c.targetSid && !c.targetAsk && (await db.liveCall.updateMany({ where: { id, targetSid: null, targetLabel: c.targetLabel }, data: { targetSid: "asking" } })).count) try {
     const r = await texmlApi(`/Conferences/${encodeURIComponent(c.roomSid!)}/Participants`, {
@@ -532,9 +538,30 @@ export async function stopRinging(id: string) {
 }
 
 /** The call's own ending, as Telnyx reports it for our number: the one thing said however it ends. */
-export async function callEnded(sids: string[]) {
+export async function callEnded(businessId: string, sids: string[], at?: Date) {
   const c = await db.liveCall.findFirst({ where: { customerSid: { in: sids }, state: { not: "ENDED" } } });
-  if (c) await customerGone(c.id);
+  if (c) await customerGone(c.id, at);
+  // From the log, so a delivery after a failed one still follows up; it sends one text a day per number and keeps one open task.
+  const missed = await db.callLog.findFirst({ where: { businessId, providerId: { in: sids }, direction: "IN", status: "missed" } });
+  if (missed) await followUpMissed(businessId, [missed]);
+}
+
+/**
+ * Every minute: ask Telnyx about each call we think is going on. Its "it's over" can be lost (a deploy, an outage), which would
+ * leave the call on screen, and whoever had it busy, for hours. Only a plain "not alive" ends it, never an error.
+ */
+export async function reconcileCalls(now = new Date()) {
+  if (!softphoneEnabled()) return;
+  const open = await db.liveCall.findMany({ where: { state: { not: "ENDED" }, startedAt: { gte: new Date(now.getTime() - LIVE_MS), lt: new Date(now.getTime() - 60_000) } } });
+  for (const c of open) try {
+    const sid = c.customerSid ?? c.agentSid; // calling out, before the customer is rung: our own side
+    if (!sid) continue;
+    const t = (await telnyx(`/calls/${encodeURIComponent(sid)}`, "GET")).data as { is_alive?: boolean; end_time?: string } | undefined;
+    if (t?.is_alive !== false) continue;
+    const at = t.end_time && !Number.isNaN(Date.parse(t.end_time)) ? new Date(t.end_time) : now;
+    if (c.customerSid) await callEnded(c.businessId, [sid], at);
+    else await db.liveCall.updateMany({ where: { id: c.id, customerSid: null, agentSid: sid, state: { not: "ENDED" } }, data: { state: "ENDED", endedAt: at } });
+  } catch (e) { console.error("softphone reconcile", e); }
 }
 
 /** A browser we rang is in. An outgoing call: ring the customer now. A transfer that came back: take the customer off hold. */
@@ -552,10 +579,10 @@ async function agentJoined(id: string) {
   } else if (!c.moving) await db.liveCall.updateMany({ where: { id, state: "ACTIVE", targetTo: null }, data: { wantHold: false, tried: [] } });
 }
 
-async function customerGone(id: string) {
+async function customerGone(id: string, at?: Date) {
   const c = await db.liveCall.findUnique({ where: { id } });
   if (!c || c.state === "ENDED") return;
-  await finish(id);
+  await finish(id, at);
   await Promise.all([endLeg(c.agentSid), endLeg(c.targetSid)]); // nobody left talking to an empty room
 }
 

@@ -9,7 +9,7 @@ import { db } from "@/server/db";
 import { officePhones } from "@/server/ops/call-settings";
 import { callStart, tools } from "@/server/ops/voice";
 import { TransitionError } from "@/server/status/visit";
-import { callOut, cancelTransfer, completeTransfer, eventUrl, finish, hangUp, holdCall, phoneState, softphoneToken, sweepSoftphones, timing, transferCall } from "@/server/ops/softphone";
+import { callOut, cancelTransfer, completeTransfer, eventUrl, finish, hangUp, holdCall, phoneState, reconcileCalls, softphoneToken, sweepSoftphones, timing, transferCall } from "@/server/ops/softphone";
 
 // Its own business, so the settings it changes don't reach other tests; the phone line answers as that one.
 vi.mock("@/server/forecast", async (orig) => ({ ...(await orig<typeof import("@/server/forecast")>()), forecast: async () => [] }));
@@ -20,7 +20,7 @@ const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const tag = `sp${Date.now().toString(36)}`;
 const ENV = { TELNYX_API_KEY: "k", TELNYX_PUBLIC_KEY: publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("base64"), TELNYX_FROM: "+14036568200", TELNYX_SOFTPHONE_CONNECTION_ID: "conn", TELNYX_TEXML_APP_ID: "app", TELNYX_ASSISTANT_ID: "" };
 const SET = { callNumbers: [{ name: "Shop", number: "+15873305279" }], callRingSeconds: 15 };
-let bid = "", hold: (() => Promise<void>) | null = null, sent: { method: string; path: string; body: Record<string, string> }[] = [], n = 0, fail = "";
+let dead: Record<string, object> = {}, bid = "", hold: (() => Promise<void>) | null = null, sent: { method: string; path: string; body: Record<string, string> }[] = [], n = 0, fail = "";
 let owner: { id: string; businessId: string; role: "OWNER" | "CREW" }, crew: typeof owner, client: { id: string };
 const number = `+1403${String(Date.now()).slice(-7).replace(/^[01]/, "5")}`;
 
@@ -35,7 +35,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   for (const [k, v] of Object.entries(ENV)) vi.stubEnv(k, v);
-  sent = []; fail = ""; hold = null;
+  sent = []; fail = ""; hold = null; dead = {};
   await db.softphone.updateMany({ where: { userId: { in: [owner.id, crew.id] } }, data: { ready: true, seenAt: new Date() } });
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     const path = decodeURIComponent(String(url).replace(/^https:\/\/api\.telnyx\.com\/v2/, "").replace("/texml/Accounts/org", "")), b = init?.body;
@@ -45,6 +45,7 @@ beforeEach(async () => {
     if (path === "/whoami") return Response.json({ data: { organization_id: "org" } });
     if (hold && path.endsWith("/Participants")) await hold();
     sent.push({ method: init?.method ?? "GET", path, body });
+    if (path.startsWith("/calls/") && dead[path.slice(7)]) return Response.json({ data: dead[path.slice(7)] });
     if (path.endsWith("/token")) return new Response("header.payload.sig");
     if (path === "/telephony_credentials") return Response.json({ data: { id: `cred-${++n}`, sip_username: `gennew${n}` } });
     return Response.json({ call_sid: `v3:new${++n}` });
@@ -402,6 +403,31 @@ describe("browser phone", () => {
     expect(posts(/Participants\/customer/)[0].body).toEqual({ Hold: "false" });
   });
 
+  it("Telnyx's ending never came: it's asked, and only a call it says is over is closed", async () => {
+    const sid = `v3:lost${++n}${tag}`, begun = new Date(Date.now() - 104 * 60_000), end = new Date(begun.getTime() + 7000);
+    const c = await db.liveCall.create({ data: { businessId: bid, clientId: client.id, direction: "IN", number, state: "ACTIVE", elsewhere: true, customerSid: sid, startedAt: begun, answeredAt: begun } });
+    const shown = async () => { const s = await phoneState(owner, {}); return s.enabled && s.calls.some((x) => x.id === c.id); };
+    await reconcileCalls(); // no plain answer
+    dead[sid] = { is_alive: true };
+    await reconcileCalls();
+    dead[sid] = { is_alive: false, end_time: end.toISOString() };
+    fail = `GET /calls/${sid}`;
+    await reconcileCalls();
+    expect(await shown()).toBe(true);
+    fail = "";
+    await reconcileCalls();
+    expect(await shown()).toBe(false);
+    expect(await get(c.id)).toMatchObject({ state: "ENDED", endedAt: end });
+    expect(await db.callLog.findUnique({ where: { providerId: sid } })).toMatchObject({ status: "answered", durationSec: 7 });
+  });
+
+  it("a lost call out frees whoever placed it", async () => {
+    const c = await db.liveCall.create({ data: { businessId: bid, direction: "OUT", number, state: "RINGING", userId: owner.id, agentSid: "v3:lostout", startedAt: new Date(Date.now() - 5 * 60_000) } });
+    dead["v3:lostout"] = { is_alive: false, end_time: null as unknown as string };
+    await reconcileCalls();
+    expect((await get(c.id)).state).toBe("ENDED");
+  });
+
   describe("press 1", () => {
     /** An incoming call, ringing; the office phone's leg is known by its first event. */
     async function ringing() {
@@ -633,6 +659,25 @@ describe("browser phone", () => {
       expect(await get(c.id)).toMatchObject({ targetTo: null, state: "ACTIVE" });
     });
 
+    it("one phone stops while another is still being placed, and that one can't be: the transfer is over", async () => {
+      const c = await held();
+      await db.business.update({ where: { id: bid }, data: { settings: TWO } });
+      let go = () => {}, waiting = false;
+      const real = fetch;
+      vi.stubGlobal("fetch", vi.fn(async (u: string, i?: RequestInit) => {
+        if (String(u).endsWith("/Calls") && String(i?.body).includes("4035550142")) { waiting = true; await new Promise<void>((r) => { go = r; }); return new Response("{}", { status: 500 }); } // Van: slow, then refused
+        return real(u, i);
+      }));
+      const placing = transferCall(owner, c.id, "office");
+      await vi.waitFor(() => expect(waiting).toBe(true));
+      const label = (await get(c.id)).targetLabel!, shop = (await legs(c.id)).find((l) => l.label === label && l.name === "Shop")!;
+      await hit(c.id, "cell", shop.id, { CallSid: "v3:s", CallStatus: "busy" });
+      expect((await get(c.id)).targetLabel).toBe(label);
+      go();
+      await placing;
+      expect(await get(c.id)).toMatchObject({ targetTo: null, targetLabel: null, state: "ACTIVE" });
+    });
+
     it("quiet hours, people who left, and our own number aren't rung", async () => {
       const at = (h: number) => new Date(`2026-11-28T${String((h + 6) % 24).padStart(2, "0")}:30:00Z`);
       await db.user.update({ where: { id: crew.id }, data: { phone: "403-555-0188" } });
@@ -666,7 +711,7 @@ describe("browser phone", () => {
       sent = [];
       expect(await tools.ring_office(bid, number, {}, c.sid)).toMatchObject({ ok: true });
       await vi.waitFor(() => expect(posts(new RegExp(`^/Calls/${c.sid}$`))[0]?.body.Texml).toContain("ringback.mp3")); // off the assistant, hearing it ring
-      expect(posts(/^\/Calls$/)[0].body.To).toBe("+15873305279");
+      await vi.waitFor(() => expect(posts(/^\/Calls$/)[0]?.body.To).toBe("+15873305279"));
       expect(await ev(c.id, "accept", { CallSid: "v3:cell", Digits: "1" }, "office")).toContain('participantLabel="agent"');
       expect(await get(c.id)).toMatchObject({ state: "ACTIVE", answeredBy: "Shop" });
       await ev(c.id, "end", { CallSid: c.sid });
