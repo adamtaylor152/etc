@@ -10,7 +10,7 @@ import { Button, Card, Empty, Field, Input, FormActions } from "@/components/ui"
 import { business, businessId, db } from "@/server/db";
 import { env } from "@/server/env";
 import { parseSettings } from "@/server/settings";
-import { saveCommunityOrder, saveRouteSettings } from "../actions";
+import { autoOrderCommunities, saveCommunityOrder, saveRouteSettings } from "../actions";
 
 export const metadata = { title: "Route settings" };
 
@@ -33,6 +33,12 @@ export default async function RouteSettings({ searchParams }: PageProps<"/settin
           {area.length === 0 && <Empty>No communities in your service area yet.</Empty>}
           <ReorderList action={saveCommunityOrder} saves={[{ label: "Save order", scope: "order" }]}
             items={area.map((a) => ({ id: a.communityCode, quiet: !used.has(a.communityCode), node: <p className="flex min-h-11 items-center py-2 text-sm font-semibold"><span className="reorder-n mr-3 inline-block w-6 text-right font-medium tabular-nums text-ink-soft" />{a.community.name}</p> }))} />
+          {used.size > 1 && (
+            <form action={autoOrderCommunities} className="mt-3 border-t border-line pt-3">
+              <Button variant="secondary">Order by drive time</Button>
+              <p className="mt-2 max-w-[70ch] text-xs text-ink-soft">Replaces the order above with one drive from the depot through every community that has a client, and back. You can still move any of them afterwards.</p>
+            </form>
+          )}
         </Card>
         <Card title="Estimated times">
           <KeepForm action={saveRouteSettings} className="space-y-3">

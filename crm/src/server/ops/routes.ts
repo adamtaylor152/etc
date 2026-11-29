@@ -4,7 +4,7 @@
 import { db } from "../db";
 import { routeEnds } from "../routing";
 import { travelMatrix } from "../routing-matrix";
-import { matrixDist, orderGroup, type LatLng } from "../routing/order";
+import { matrixDist, orderCommunities, orderGroup, type LatLng } from "../routing/order";
 
 type Actor = { id: string; businessId: string };
 const openJobs = { archivedAt: null, jobs: { some: { closedAt: null } } };
@@ -80,4 +80,23 @@ export async function reorderStops(user: Actor, visitIds: string[], scope: "day"
 export async function saveCommunityOrder(user: Actor, codes: string[]) {
   await db.$transaction(codes.map((communityCode, i) =>
     db.serviceCommunity.updateMany({ where: { businessId: user.businessId, communityCode }, data: { sortOrder: i } })));
+}
+
+/**
+ * Work out the community order instead of dragging it: one drive from the depot through every community with a client
+ * (by its centre) and back, by road when ROUTING_URL is set. Communities with nobody in them keep their place at the end.
+ * Returns how many were ordered. The stops inside each community are untouched: Auto-order on the Route page re-plans those.
+ */
+export async function autoOrderCommunities(user: Actor) {
+  const [{ start, end }, area, homes] = await Promise.all([
+    routeEnds(user.businessId),
+    db.serviceCommunity.findMany({ where: { businessId: user.businessId, active: true }, include: { community: true }, orderBy: [{ sortOrder: "asc" }, { communityCode: "asc" }] }),
+    db.property.groupBy({ by: ["communityCode"], where: { businessId: user.businessId, communityCode: { not: null }, archivedAt: null, client: { archivedAt: null } } }),
+  ]);
+  const used = new Set(homes.map((p) => p.communityCode));
+  const list = area.map((a) => ({ code: a.communityCode, lat: a.community.centroidLat, lng: a.community.centroidLng, used: used.has(a.communityCode) }));
+  const pts = [start, ...list.filter((c) => c.used), end];
+  const ordered = orderCommunities(start, list, matrixDist(pts, (await travelMatrix(pts)).minutes), end);
+  await saveCommunityOrder(user, ordered.map((c) => c.code));
+  return pts.length - 2;
 }

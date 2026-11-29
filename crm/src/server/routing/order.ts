@@ -63,3 +63,7 @@ export function orderGroup<T extends LatLng & { priority?: boolean }>(start: Lat
   const first = orderStops(start, stops.filter((s) => s.priority), dist, rest.length ? null : end);
   return [...first, ...orderStops(first.at(-1) ?? start, rest, dist, end)];
 }
+
+/** Communities first to last: the ones with clients as the best drive from `start` round to `end`, then the empty ones as they were. */
+export const orderCommunities = <T extends LatLng & { used: boolean }>(start: LatLng, list: T[], dist: Dist = haversineKm, end?: LatLng | null) =>
+  [...orderStops(start, list.filter((c) => c.used), dist, end), ...list.filter((c) => !c.used)];
