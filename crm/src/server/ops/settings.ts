@@ -65,11 +65,11 @@ export async function saveTax(user: Owner, t: z.infer<typeof TaxInput>) {
 }
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-export const SeasonInput = z.object({ id: z.string().nullable().optional(), name: z.string().trim().min(1).max(60), startsOn: day, endsOn: day, defaultTriggerCm: z.number().int().min(0).max(50) });
+export const SeasonInput = z.object({ id: z.string().nullable().optional(), name: z.string().trim().min(1, "Give the season a name").max(60, "Keep the name to 60 characters"), startsOn: day, endsOn: day, defaultTriggerCm: z.number().int("The trigger is a whole number of centimetres").min(0, "The trigger is from 0 to 50 cm").max(50, "The trigger is from 0 to 50 cm") });
 
 /** Adds a snow season, or (with an id of this business's) updates one. Ends before it starts: TransitionError. */
 export async function saveSeason(user: Owner, s: z.infer<typeof SeasonInput>) {
-  const d = SeasonInput.parse(s);
+  const d = parsed(SeasonInput, s);
   if (d.endsOn < d.startsOn) throw new TransitionError("The season ends before it starts");
   const data = { name: d.name, startsOn: toDbDate(d.startsOn), endsOn: toDbDate(d.endsOn), defaultTriggerCm: d.defaultTriggerCm };
   if (d.id) await db.season.updateMany({ where: { id: d.id, businessId: user.businessId }, data });

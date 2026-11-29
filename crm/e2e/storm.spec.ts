@@ -5,6 +5,7 @@ import { sql, STATE } from "./helpers";
 test.use({ storageState: STATE.owner, viewport: { width: 390, height: 844 } });
 
 test("with a storm going, /snow leads with it and a second one has to be ticked", async ({ page }) => {
+  await sql(`update "SnowEvent" set status = 'CANCELLED' where status = 'ACTIVE'`); // the unit tests may have left one going on this throwaway database
   await page.goto("/snow");
   await page.getByLabel("How much snow (cm)?").fill("10");
   await page.getByRole("button", { name: "Start storm" }).click();
