@@ -1,9 +1,12 @@
 // What a phone still has to send (taps and photos), shared by the route runner and, on every other page, QueueSender:
 // walking off the route must not leave a Done unsent. One sender at a time, whichever page it is on.
 import type { DriveSize } from "@/generated/prisma/client";
+import type { Answers } from "@/server/ops/stop-forms";
 
-export type Action = { id: string; visitId: string; to: "EN_ROUTE" | "IN_PROGRESS" | "COMPLETED" | "SKIPPED" | "RETURN" | "SIZE"; size?: DriveSize; leave?: boolean; depthCm?: number | null; iceMeltApplied?: boolean | null; iceMeltBags?: number | null; carsCleared?: number | null; billable?: boolean; skipReason?: string; skipNote?: string; lat?: number | null; lng?: number | null; at?: number; by?: string; address?: string; hold?: number };
-export type Photo = { id: string; visitId: string; by?: string; kind: string; blob: Blob };
+export type Action = { id: string; visitId: string; to: "EN_ROUTE" | "IN_PROGRESS" | "COMPLETED" | "SKIPPED" | "RETURN" | "SIZE" | "CHECKLIST" | "SIGN"; answers?: Answers; name?: string; size?: DriveSize; leave?: boolean; depthCm?: number | null; iceMeltApplied?: boolean | null; iceMeltBags?: number | null; carsCleared?: number | null; billable?: boolean; skipReason?: string; skipNote?: string; lat?: number | null; lng?: number | null; at?: number; by?: string; address?: string; hold?: number };
+export type Photo = { id: string; visitId: string; by?: string; kind: string; caption?: string; blob: Blob };
+/** A client's signature waits with the photos (images don't fit in localStorage) under its SIGN action's id, and is sent with that action. */
+export const SIGNATURE = "SIGNATURE";
 export const UNDO_MS = 6000; // a Done or Skip waits this long before it's sent, so a mis-tap can be taken back
 export const holdUntil = () => Date.now() + UNDO_MS;
 const QKEY = "etc-run-queue";
@@ -31,7 +34,7 @@ export async function photoQueue(op: "add" | "all" | "del", v?: Photo | string) 
     r.onerror = () => rej(r.error);
   });
 }
-export const myPhotos = async (me: string) => (await photoQueue("all").catch(() => [])).filter((p) => !p.by || p.by === me);
+export const myPhotos = async (me: string) => (await photoQueue("all").catch(() => [])).filter((p) => (!p.by || p.by === me) && p.kind !== SIGNATURE);
 
 // ---- what the office didn't take: kept per person until read ----
 const wkey = (me: string) => `etc-run-warnings-${me}`;
@@ -72,12 +75,19 @@ async function once(me: string): Promise<Sent> {
     const a = queue().find((x) => x.id === id); // as it is now: it may have been taken back while the last one was sending
     if (!a || held.has(a.visitId)) continue;
     if (holding(a)) { held.add(a.visitId); continue; }
-    const r = await fetch("/api/run", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...a, at: undefined, by: undefined, address: undefined, hold: undefined, leave: undefined, agoMs: a.at ? Date.now() - a.at : undefined }) }).catch(() => null);
+    // A checklist's photos go before the stop's Done, which is refused without a required one.
+    if (a.to === "COMPLETED" && !(await sendPhotos(me, out, (p) => p.visitId === a.visitId && !!p.caption))) { held.add(a.visitId); continue; }
+    const signature = a.to === "SIGN" ? await (await photoQueue("all").catch(() => [])).find((p) => p.id === a.id)?.blob.text() : undefined;
+    // "On my way" with a later step for the stop already waiting: they're there or gone, so the client isn't told.
+    const passed = (a.to === "EN_ROUTE" && queue().some((x) => x.visitId === a.visitId && ["IN_PROGRESS", "COMPLETED", "SKIPPED"].includes(x.to))) || undefined;
+    const big = a.to === "SIGN"; // keepalive bodies are capped at 64 KB by browsers
+    const r = await fetch("/api/run", { method: "POST", keepalive: !big, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...a, at: undefined, by: undefined, address: undefined, hold: undefined, leave: undefined, agoMs: a.at ? Date.now() - a.at : undefined, signature, passed }) }).catch(() => null);
     if (!r) break; // no signal
     if (r.status === 401) { out.signedOut = true; break; }
     const refused = r.status >= 400 && r.status < 500 && r.status !== 429; // for good: sending it again can't help
     if (!r.ok && !refused) held.add(a.visitId);
     if (r.ok || refused) setQueue(queue().filter((x) => x.id !== a.id));
+    if (big && (r.ok || refused)) await photoQueue("del", a.id).catch(() => {});
     const said = ((r.ok || refused) && (await r.json().catch(() => ({})))) as { error?: string; noop?: boolean; state?: string; by?: string; on?: string; checked?: DriveSize; held?: boolean };
     const at = a.address ?? "A stop";
     if (refused) {
@@ -97,13 +107,20 @@ async function once(me: string): Promise<Sent> {
       out.changed = true;
     }
   }
-  for (const p of await myPhotos(me)) {
+  await sendPhotos(me, out);
+  return out;
+}
+/** Queued photos (`which` of them). False when some are still waiting: no signal, signed out, or the server couldn't take one now. */
+async function sendPhotos(me: string, out: Sent, which: (p: Photo) => boolean = () => true) {
+  let all = true;
+  for (const p of (await myPhotos(me)).filter(which)) {
     const body = new FormData(); body.append("visitId", p.visitId); body.append("kind", p.kind); body.append("id", p.id); body.append("file", p.blob, "photo.jpg");
+    if (p.caption) body.append("caption", p.caption);
     const r = await fetch("/api/uploads", { method: "POST", body }).catch(() => null);
-    if (!r || r.status === 429) break; // no signal, or too many at once: next time
-    if (r.status === 401) { out.signedOut = true; break; } // kept
-    if (r.ok || r.status < 500) await photoQueue("del", p.id);
+    if (!r || r.status === 429) return false; // no signal, or too many at once: next time
+    if (r.status === 401) { out.signedOut = true; return false; } // kept
+    if (r.ok || r.status < 500) await photoQueue("del", p.id); else all = false;
     if (!r.ok && r.status < 500) warn(me, `A photo wasn’t saved: ${r.status === 404 ? "its stop is no longer on your route" : (await r.json().catch(() => ({}))).error ?? "it was refused"}. Tell the office.`);
   }
-  return out;
+  return all;
 }

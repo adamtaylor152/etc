@@ -1,6 +1,6 @@
 // Who sees what: signed-out visitors sign in first; crew get their route and their time, never prices, billing or clients.
 import { expect, test } from "@playwright/test";
-import { expectPhoneFriendly, newClient, newJob, sql, STATE, unique } from "./helpers";
+import { drawSignature, expectPhoneFriendly, newClient, newJob, sql, STATE, unique } from "./helpers";
 
 test("signed-out visitors are sent to sign in", async ({ page }) => {
   for (const path of ["/", "/invoices", "/run"]) {
@@ -218,6 +218,59 @@ test("the crew say how big a driveway is where they stand; a bigger one waits fo
   await size.getByRole("button", { name: "Ask the client and move on" }).click();
   await expect(page.getByText("the client is being asked")).toBeVisible();
   await expect.poll(async () => (await sql<{ h: Date | null }>('SELECT j."sizeHoldAt" AS h FROM "Job" j JOIN "Visit" v ON v."jobId" = j.id WHERE v.id = $1', [visits[0]]))[0].h).not.toBeNull();
+  await crew.close();
+});
+
+test("with no signal the checklist and the client's signature are taken on the phone, and sent before the stop's Done", async ({ browser }) => {
+  const owner = await browser.newContext({ storageState: STATE.owner });
+  const op = await owner.newPage();
+  const client = await newClient(op, "Offline");
+  await newJob(op, client.id, { title: unique("Offline"), start: "00:40", end: "00:55", crew: true });
+  const visit = (await op.locator("a[href^='/visits/']").first().getAttribute("href"))!.split("/").pop()!.split("?")[0];
+  await owner.close();
+  const [b] = await sql<{ id: string }>('SELECT id FROM "Business" LIMIT 1'), tpl = unique("tpl").replace(" ", "");
+  await sql('INSERT INTO "ChecklistTemplate" (id,"businessId",name,items) VALUES ($1,$2,\'Walk\',$3)', [tpl, b.id, JSON.stringify([{ id: "a", label: "Gate shut", type: "CHECKBOX", required: true }, { id: "b", label: "Ice melt put down", type: "YESNO", required: true }, { id: "c", label: "Anything to flag", type: "TEXT", required: false }])]);
+  await sql('UPDATE "Job" SET "checklistTemplateId" = $2, "requireSignature" = true WHERE id = (SELECT "jobId" FROM "Visit" WHERE id = $1)', [visit, tpl]);
+  // The visit was made before its job had a checklist, so it gets its copy here (a visit is given one when it is made).
+  await sql('INSERT INTO "VisitChecklist" (id,"businessId","visitId","templateName",items,answers,"updatedAt") SELECT $1 || \'v\', "businessId", $2, name, items, \'{}\'::jsonb, now() FROM "ChecklistTemplate" WHERE id = $1', [tpl, visit]);
+  const saved = async () => (await sql<{ state: string; answers: unknown; signed: string }>('SELECT v.state, (SELECT answers FROM "VisitChecklist" WHERE "visitId" = v.id) AS answers, (SELECT count(*) FROM "Signature" WHERE "visitId" = v.id) AS signed FROM "Visit" v WHERE v.id = $1', [visit]))[0];
+
+  const crew = await browser.newContext({ storageState: STATE.crew, viewport: { width: 390, height: 844 } });
+  const page = await crew.newPage();
+  await page.goto("/run");
+  const stop = page.getByRole("region", { name: "Current stop" });
+  if (!(await stop.innerText()).includes(client.first)) {
+    await page.getByRole("button", { name: /^All stops/ }).click();
+    await page.getByRole("button", { name: new RegExp(`^Go to this stop.*${client.first}`) }).click();
+  }
+  await expect(stop).toContainText(client.first);
+  await expect(stop.getByRole("button", { name: "Checklist and signature first" })).toBeDisabled();
+
+  await crew.setOffline(true);
+  await expect(page.getByText(/^No signal/).first()).toBeVisible();
+  await stop.getByRole("button", { name: "Checklist and signature", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Checklist and signature" });
+  await expect(sheet.getByText("2 required left")).toBeVisible();
+  await sheet.getByRole("checkbox", { name: /Gate shut/ }).check();
+  await sheet.getByRole("group", { name: "Ice melt put down" }).getByRole("radio", { name: "No" }).check();
+  await sheet.getByRole("textbox", { name: "Anything to flag" }).fill("Ice by the steps");
+  await expectPhoneFriendly(page);
+  await sheet.getByRole("button", { name: "Save checklist" }).click();
+  await expect(sheet.getByText("Checklist saved on this phone")).toBeVisible();
+  await sheet.getByRole("button", { name: "Save signature" }).click(); // nothing drawn yet
+  await expect(sheet.getByText("Sign in the box first")).toBeVisible();
+  await drawSignature(page);
+  await sheet.getByRole("button", { name: "Save signature" }).click();
+  await expect(sheet.getByText(/^Signed by/)).toBeVisible();
+  await sheet.getByRole("button", { name: "Back to the stop to mark it done" }).click();
+  await stop.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(stop.getByText(client.first)).toHaveCount(0);
+  expect(await saved()).toMatchObject({ state: "SCHEDULED", answers: {}, signed: "0" }); // all of it is still on the phone
+
+  await crew.setOffline(false);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("etc-run-queue")), { timeout: 20_000 }).toBe("[]");
+  expect(await saved()).toMatchObject({ state: "COMPLETED", answers: { a: true, b: "no", c: "Ice by the steps" }, signed: "1" });
+  await expect(page.getByText("wasn’t updated")).toHaveCount(0);
   await crew.close();
 });
 

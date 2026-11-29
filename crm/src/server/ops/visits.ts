@@ -33,7 +33,10 @@ export type TransitionExtra = {
   skipReason?: SkipReason; skipNote?: string; depthCm?: number | null; iceMeltApplied?: boolean | null;
   lat?: number | null; lng?: number | null; iceMeltBags?: number | null; carsCleared?: number | null;
   agoMs?: number | null; // how long before it reached us it was tapped (a phone with no signal)
+  passed?: boolean | null; // "on my way" from a phone that has a later step for this stop waiting to send: they're there, or gone
 };
+/** An "on my way" that reaches us this long after it was tapped is recorded, and the client isn't told. */
+export const LATE_ON_MY_WAY_MS = 10 * 60_000;
 
 export async function transitionVisit(user: Actor, visitId: string, to: VisitState, extra: TransitionExtra = {}) {
   const updated = await transitionTx(user, visitId, to, extra);
@@ -131,7 +134,10 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
       const billTo = issuedId ? (await billingEmailFor(tx, client)).trim() : "";
       if (issuedId && billTo && !(carrier?.status === "QUEUED" && billTo.toLowerCase() === client.email.trim().toLowerCase()) && !(client.emailBouncedAt && billTo.toLowerCase() === client.email.trim().toLowerCase())) await sendInvoice(user, issuedId, tx);
     }
-    if ((to === "EN_ROUTE" || to === "COMPLETED") && (await getSettings(tx, user.businessId)).smsUpdates) {
+    // "On my way" from a phone with no signal can reach us after the crew got there. The time above stands; the client
+    // isn't texted or emailed about something that's over.
+    const late = to === "EN_ROUTE" && ((extra.agoMs ?? 0) > LATE_ON_MY_WAY_MS || !!extra.passed);
+    if ((to === "EN_ROUTE" || to === "COMPLETED") && !late && (await getSettings(tx, user.businessId)).smsUpdates) {
       const client = await tx.client.findUniqueOrThrow({ where: { id: v.job.clientId } });
       await enqueueSms(tx, {
         businessId: user.businessId, client, props: { visitId }, entityType: "Visit", entityId: visitId,
@@ -140,7 +146,7 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
           : { template: "sms.visit_done" as const, dedupeKey: `visit:${visitId}:sms-done`, sendAfter: new Date(Date.now() + 5 * 60_000) }),
       });
     }
-    if (to === "EN_ROUTE" && (await getSettings(tx, user.businessId)).onMyWayEmail) {
+    if (to === "EN_ROUTE" && !late && (await getSettings(tx, user.businessId)).onMyWayEmail) {
       const client = await tx.client.findUniqueOrThrow({ where: { id: v.job.clientId } });
       if (client.email && !client.emailBouncedAt) {
         await enqueue(tx, {
