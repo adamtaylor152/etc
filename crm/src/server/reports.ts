@@ -206,10 +206,10 @@ export const REPORTS: Record<string, Report> = {
       const rows = await propertyProfit(businessId, r);
       return {
         columns: [["Property", "text"], ["Client", "text"], ["Visits done", "num"], ["Avg minutes on site", "text"], ["Revenue", "money"], ["Labour", "money"], ["Expenses", "money"], ["Profit", "money"], ["Margin", "text"], ["Rests on estimates", "text"]],
-        rows: rows.map((p) => [p.property.formatted.replace(/, Calgary.*$/, ""), clientName(p.property.client), p.visits, p.avgMinutes == null ? "" : String(p.avgMinutes), p.revenueCents, p.labourCents, p.expenseCents, p.profitCents, pct(p.profitCents, p.revenueCents), p.estimated]),
+        rows: rows.map((p) => [p.property.formatted.replace(/, Calgary.*$/, ""), clientName(p.property.client), p.visits, p.avgMinutes == null ? "" : String(p.avgMinutes), p.revenueCents, p.labourCents, p.expenseCents, p.profitCents, p.uncosted.length ? "Labour not costed" : pct(p.profitCents, p.revenueCents), p.estimated]),
         note: "Revenue = the charges of visits completed in the period (invoiced or not) + invoiced job work that has no visit charge (fixed and monthly prices, by invoice date), less discounts; deposits, void and written-off invoices left out. "
           + "A seasonal snow plan counts its season price spread evenly over the season’s days, not its instalment invoices. Labour = time entries in the period × each person’s hourly cost; "
-          + "a visit nobody timed uses its minutes on site (Arrived to Done), else the property’s usual minutes, × the hourly cost of each person on it. Expenses are the ones linked to the property’s jobs. The last column says which rows rest on estimates.",
+          + "a visit nobody timed uses its minutes on site (Arrived to Done), else the property’s usual minutes, × the hourly cost of each person on it. Expenses are the ones linked to the property’s jobs. The last column says which rows rest on estimates. “Labour not costed”: someone on its visits has no hourly cost, so their time counted as $0 and no margin is shown; set it on their page (Settings, People).",
       };
     },
   },

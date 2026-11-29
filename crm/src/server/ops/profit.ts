@@ -67,7 +67,7 @@ export async function propertyProfit(businessId: string, r: Days, only: { proper
   const [{ stops }, jobs, users] = await Promise.all([
     doneStops(businessId, r, only),
     db.job.findMany({ where: { businessId, propertyId: only.propertyIds ? { in: only.propertyIds } : undefined }, select: { id: true, propertyId: true, snowBillingMode: true, seasonalPriceCents: true, season: { select: { startsOn: true, endsOn: true } } } }),
-    db.user.findMany({ where: { businessId }, select: { id: true, hourlyCostCents: true } }),
+    db.user.findMany({ where: { businessId }, select: { id: true, hourlyCostCents: true, name: true, email: true } }),
   ]);
   const jobOf = new Map(jobs.map((j) => [j.id, j])), cost = new Map(users.map((u) => [u.id, u.hourlyCostCents]));
   const spread = (j: (typeof jobs)[number]) => j.snowBillingMode === "SEASONAL" && !!j.seasonalPriceCents && !!j.season;
@@ -82,10 +82,10 @@ export async function propertyProfit(businessId: string, r: Days, only: { proper
     db.invoice.findMany({ where: { businessId, ...issued, discountCents: { gt: 0 } }, select: { discountCents: true, lineItems: work } }),
   ]);
 
-  type Row = { visits: number; onSite: number[]; revenueCents: number; time: { minutes: number | null; hourlyCostCents: number }[]; expenses: { amountCents: number }[]; est: { seasonCents: number; onSite: number; usual: number; none: number; uncosted: boolean } };
+  type Row = { visits: number; onSite: number[]; revenueCents: number; time: { minutes: number | null; hourlyCostCents: number }[]; expenses: { amountCents: number }[]; est: { seasonCents: number; onSite: number; usual: number; none: number; uncosted: boolean }; noCost: Set<string> };
   const rows = new Map<string, Row>();
-  const row = (propertyId: string) => rows.get(propertyId) ?? rows.set(propertyId, { visits: 0, onSite: [], revenueCents: 0, time: [], expenses: [], est: { seasonCents: 0, onSite: 0, usual: 0, none: 0, uncosted: false } }).get(propertyId)!;
-  const labour = (x: Row, userId: string, minutes: number | null) => { const c = cost.get(userId) ?? 0; if (!c && minutes) x.est.uncosted = true; x.time.push({ minutes, hourlyCostCents: c }); };
+  const row = (propertyId: string) => rows.get(propertyId) ?? rows.set(propertyId, { visits: 0, onSite: [], revenueCents: 0, time: [], expenses: [], est: { seasonCents: 0, onSite: 0, usual: 0, none: 0, uncosted: false }, noCost: new Set() }).get(propertyId)!;
+  const labour = (x: Row, userId: string, minutes: number | null) => { const c = cost.get(userId) ?? 0; if (!c && minutes) { x.est.uncosted = true; x.noCost.add(userId); } x.time.push({ minutes, hourlyCostCents: c }); };
 
   for (const c of charges) row(c.visit.propertyId).revenueCents += c.totalCents;
   for (const l of lines) {
@@ -117,19 +117,21 @@ export async function propertyProfit(businessId: string, r: Days, only: { proper
   const properties = await db.property.findMany({ where: { businessId, id: { in: [...rows.keys()] } }, select: { id: true, formatted: true, client: { select: { id: true, firstName: true, lastName: true, companyName: true } } } });
   return properties.map((p) => {
     const x = rows.get(p.id)!;
-    return { property: p, visits: x.visits, avgMinutes: x.onSite.length ? Math.round(x.onSite.reduce((a, b) => a + b, 0) / x.onSite.length) : null, ...profitOf(x.revenueCents, x.time, x.expenses), est: x.est, estimated: estimateWords(x.est) };
+    // Whose time counted as $0 (no hourly cost on their page): the profit and margin are too high by their labour.
+    const uncosted = users.filter((u) => x.noCost.has(u.id)).map((u) => ({ id: u.id, name: u.name || u.email.split("@")[0] }));
+    return { property: p, uncosted, visits: x.visits, avgMinutes: x.onSite.length ? Math.round(x.onSite.reduce((a, b) => a + b, 0) / x.onSite.length) : null, ...profitOf(x.revenueCents, x.time, x.expenses), est: x.est, estimated: estimateWords(x.est, uncosted.map((u) => u.name)) };
   }).sort((a, b) => a.profitCents - b.profitCents);
 }
 
 /** What a property's figures rest on, in words ("" when everything was recorded). */
-function estimateWords(e: { seasonCents: number; onSite: number; usual: number; none: number; uncosted: boolean }) {
+function estimateWords(e: { seasonCents: number; onSite: number; usual: number; none: number }, uncosted: string[]) {
   const n = (k: number) => `${k} visit${k === 1 ? "" : "s"}`;
   return [
     e.seasonCents > 0 && "season price spread by days",
     e.onSite > 0 && `${n(e.onSite)} costed from time on site`,
     e.usual > 0 && `${n(e.usual)} costed from the usual time`,
     e.none > 0 && `${n(e.none)} with no time: no labour counted`,
-    e.uncosted && "someone has no hourly cost",
+    uncosted.length > 0 && `no hourly cost set for ${uncosted.join(" or ")}`,
   ].filter(Boolean).join("; ");
 }
 

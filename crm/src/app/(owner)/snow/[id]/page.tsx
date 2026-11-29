@@ -115,7 +115,8 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
       )}
       <div className="grid items-start gap-5 lg:grid-cols-3 lg:grid-rows-[auto_1fr]">
         {/* Status and routine controls: top of the side column on a desk. On a phone they come first, unless there are stops to do. */}
-        <div className="space-y-5 lg:col-start-3 lg:row-start-1">
+        {/* While stops are being worked, a phone shows the pace, then the stops, then the rest of these cards. */}
+        <div className={`space-y-5 lg:col-start-3 lg:row-start-1 ${live && open > 0 ? "max-lg:contents" : ""}`}>
           {ev.status !== "FORECAST" && ev.status !== "CANCELLED" && (
             <section className={`rounded-xl border p-4 shadow-card sm:p-5 ${tone.box}`}>
               <div className="mb-2 flex items-center justify-between gap-2">
@@ -139,7 +140,7 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
               </form>
             </section>
           )}
-          {pace.length > 0 && <Card title="Pace so far today"><TeamPace rows={pace} /></Card>}
+          {pace.length > 0 && <Card title="Pace so far today" className="max-lg:order-first"><TeamPace rows={pace} storm /></Card>}
           {ev.status === "FORECAST" && (
             <Card title="Start the storm">
               <form action={stormStart} className="space-y-3">{hidden}

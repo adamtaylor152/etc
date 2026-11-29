@@ -310,10 +310,17 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
             {jobs.length > 0 && (
               <details className="mt-3 border-t border-line-soft pt-3 text-sm">
                 <summary className="inline-flex min-h-8 cursor-pointer items-center font-semibold text-blue hover:text-blue-deep max-sm:min-h-11">Link to a job</summary>
-                <form action={invoiceLinkJob} className="mt-2 grid items-end gap-3 sm:grid-cols-[1fr_auto]">
+                {/* A button per job, so the question it asks can name the job: linking can't be undone. */}
+                <form action={invoiceLinkJob} className="mt-1">
                   {hidden}
-                  <Field label="Job"><select name="jobId" required className={inputCls}>{jobs.map((j) => <option key={j.id} value={j.id}>#{j.number} {j.title}</option>)}</select></Field>
-                  <Button variant="secondary">Link invoice</Button>
+                  <ul className="divide-y divide-line-soft">
+                    {jobs.map((j) => (
+                      <li key={j.id} className="flex items-center justify-between gap-3 py-1.5">
+                        <span className="min-w-0 font-medium">#{j.number} {j.title}</span>
+                        <ConfirmButton name="jobId" value={j.id} aria-label={`Link to job #${j.number} ${j.title}`} message={`Link invoice #${inv.number} to job #${j.number} ${j.title}? It can’t be moved to another job afterwards.`} className={btn("secondary", "shrink-0")}>Link</ConfirmButton>
+                      </li>
+                    ))}
+                  </ul>
                 </form>
                 <p className="mt-2 max-w-[70ch] text-xs text-ink-soft">The invoice then shows on that job and counts as its billing. Nothing on the invoice changes, and it can’t be moved to another job afterwards.</p>
               </details>

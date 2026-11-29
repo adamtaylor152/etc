@@ -244,11 +244,11 @@ test("with no signal the checklist and the client's signature are taken on the p
     await page.getByRole("button", { name: new RegExp(`^Go to this stop.*${client.first}`) }).click();
   }
   await expect(stop).toContainText(client.first);
-  await expect(stop.getByRole("button", { name: "Checklist and signature first" })).toBeDisabled();
+  await expect(stop.getByRole("button", { name: "Checklist and signature first" })).toBeEnabled(); // it opens the sheet (below)
 
   await crew.setOffline(true);
   await expect(page.getByText(/^No signal/).first()).toBeVisible();
-  await stop.getByRole("button", { name: "Checklist and signature", exact: true }).click();
+  await stop.getByRole("button", { name: "Checklist and signature first" }).click();
   const sheet = page.getByRole("dialog", { name: "Checklist and signature" });
   await expect(sheet.getByText("2 required left")).toBeVisible();
   await sheet.getByRole("checkbox", { name: /Gate shut/ }).check();

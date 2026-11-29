@@ -129,10 +129,8 @@ export function ScheduleCalendar({ items, unscheduled, team, colors, initialDate
             initialView={phone ? "listDay" : "timeGridWeek"}
             datesSet={(d) => { setView({ list: d.view.type.startsWith("list"), from: ymd(d.start), to: ymd(d.end) }); setShowAll(false); }}
             initialDate={initialDate}
-            headerToolbar={{ left: "today prev,next", center: "title", right: phone ? "dayGridMonth,listWeek,timeGridDay,listDay" : "dayGridMonth,timeGridWeek,timeGridDay,listWeek" }}
+            headerToolbar={{ left: "today prev,next", center: "title", right: phone ? "dayGridMonth,listWeek,listDay" : "dayGridMonth,timeGridWeek,timeGridDay,listWeek" }}
             firstDay={1} height="auto" slotMinTime="06:00:00" slotMaxTime="21:00:00" nowIndicator allDayText="Any time"
-            // A one-hour block is a 44px target on a phone (two half-hour slots); a desk keeps the theme's height.
-            {...(phone ? { slotMinHeight: 23 } : {})}
             // Times read as they do everywhere else in the app: "6:30 a.m.", and "6:30 – 7:30 a.m." for a block.
             eventTimeFormat={({ start, end }) => {
               const from = clockTime(start.hour, start.minute);
@@ -143,9 +141,10 @@ export function ScheduleCalendar({ items, unscheduled, team, colors, initialDate
             slotHeaderFormat={({ date }) => clockTime(date.hour, date.minute).replace(":00", "")}
             editable droppable eventResizableFromStart={false}
             // A busy day stays readable: a few blocks, then "+N more" (which opens the full list for that day or slot).
-            // A phone's month has no room for names: each day shows how many, and a tap opens that day's list. Its week is a list too.
-            dayMaxEvents={phone ? 0 : 4} eventMaxStack={3} {...(phone ? { moreLinkClick: "listDay" } : {})}
-            moreLinkContent={(m) => (m.isNarrow ? m.numericText : m.text).replace(String(m.num), m.num.toLocaleString("en-CA"))}
+            // A phone's month has no room for names: each day shows how many (a plain number), and a tap opens that day's list.
+            // Its week and its day are lists too: an hour grid hid a storm day's any-time stops behind one "more" link.
+            dayMaxEvents={phone ? 0 : 4} eventMaxStack={3} {...(phone ? { moreLinkClick: "listDay", moreLinkHint: (n: number) => `${n.toLocaleString("en-CA")} on this day` } : {})}
+            moreLinkContent={(m) => (phone ? m.num.toLocaleString("en-CA") : (m.isNarrow ? m.numericText : m.text).replace(String(m.num), m.num.toLocaleString("en-CA")))}
             // Our class hooks, styled in schedule/calendar.css.
             className="etc-fc" viewClass="etc-fc-view" toolbarClass="etc-fc-toolbar" toolbarSectionClass="etc-fc-section" toolbarTitleClass="etc-fc-title" buttonGroupClass="etc-fc-group"
             buttonClass={(b) => `etc-fc-btn${b.isSelected ? " is-on" : ""}${b.isIconOnly ? " is-icon" : ""}${b.isDisabled ? " is-off" : ""}`}
@@ -155,7 +154,7 @@ export function ScheduleCalendar({ items, unscheduled, team, colors, initialDate
             listItemEventClass="etc-fc-item" listItemEventTimeClass="etc-fc-ev-time" listItemEventTitleClass="etc-fc-ev-title"
             columnMoreLinkClass="etc-fc-more" rowMoreLinkClass="etc-fc-more" popoverClass="etc-fc-popover"
             listDayHeaderClass="etc-fc-listday" listDayHeaderInnerClass="etc-fc-listday-inner"
-            views={{ list: { listItemEventClass: "etc-fc-item etc-fc-list-item", noEventsClass: "etc-fc-empty" } }} {...(phone ? { buttons: { listWeek: { text: "Week" } } } : {})}
+            views={{ list: { listItemEventClass: "etc-fc-item etc-fc-list-item", noEventsClass: "etc-fc-empty" } }} {...(phone ? { buttons: { listWeek: { text: "Week" }, listDay: { text: "Day" } } } : {})}
             events={[...off.filter((o) => !o.userId || !person || o.userId === person).map((o) => ({ id: `off:${o.id}`, title: o.title, start: o.from, end: o.to, allDay: true, editable: false, color: "#94a3b8", contrastColor: "#14213d", extendedProps: { off: true } })), ...drawn.map((i) => {
               const state = stateOf(i);
               return {

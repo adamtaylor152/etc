@@ -67,6 +67,10 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
   const times = { people: runs.flatMap((r) => r.people), road: runs.every((r) => r.road), serviceMin: runs[0].serviceMin, usual: new Map(runs.flatMap((r) => [...r.usual])) };
   const etas = (id: string) => runs.flatMap((r, i) => { const t = r.stops.get(id); return t ? [{ ...t, name: nameOf(drivers[i]) }] : []; });
   const mixed = !who && drivers.length > 1;
+  // Mixed, a stop is told apart by its person's colour, in the list and on the map: a number would be its place among everyone's.
+  const dot = (v: (typeof visits)[number]) => times.people.find((p) => p.id === (v.assignees[0]?.userId ?? ""))?.color ?? "#94a3b8";
+  // Where each person is now. The list keeps the route's order (it is what the reorder arrows move), so this goes above it.
+  const nowStops = drivers.flatMap((id) => open.filter((v) => v.state !== "SCHEDULED" && isOn(v, id)).sort((a, b) => nowAt(a) - nowAt(b)).slice(0, 1).map((v) => ({ id, v })));
   // Ahead or behind, while the route is being worked (today's, or a storm still going). It needs the done stops too.
   const live = storm ? storm.status === "ACTIVE" : day === todayLocal();
   const pace = live && open.length ? (await teamPace(bid, showDone ? all.visits : (await routeVisits(bid, storm ? { snowEventId: storm.id } : onDay(day))).visits)).filter((p) => !who || p.id === who) : [];
@@ -74,7 +78,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
   const codes = groups.map((g) => g.code).filter((c): c is string => !!c);
   const areas = codes.length ? await db.community.findMany({ where: { code: { in: codes } }, select: { code: true, name: true, geometry: true } }) : [];
   const stops = visits.filter((v) => v.property.lat != null && v.property.lng != null).map((v) => ({
-    id: v.id, n: stopNo.get(v.id)!, lat: v.property.lat!, lng: v.property.lng!, label: v.property.formatted, done: v.state === "COMPLETED",
+    id: v.id, lat: v.property.lat!, lng: v.property.lng!, label: v.property.formatted, done: v.state === "COMPLETED", ...(mixed ? { color: dot(v) } : { n: stopNo.get(v.id)! }),
   }));
   // One tap opens Google Maps with the next stops in order (phones handle ~3 waypoints reliably).
   const starters = team.filter((u) => u.startLat != null && u.startLng != null);
@@ -166,7 +170,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
               <div className="-mx-1 overflow-x-auto px-1">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="text-xs font-medium text-ink-soft"><th scope="col" className="pb-2 text-left font-medium">Person</th><th scope="col" className="pb-2 pl-3 text-right font-medium">Stops</th><th scope="col" className="pb-2 pl-3 text-right font-medium max-sm:hidden">Driving</th><th scope="col" className="pb-2 pl-3 text-right font-medium">In all</th><th scope="col" className="pb-2 pl-3 text-right font-medium">Back around</th></tr>
+                    <tr className="text-xs font-medium text-ink-soft"><th scope="col" className="pb-2 text-left font-medium">Person</th><th scope="col" className="pb-2 pl-3 text-right font-medium">Stops</th><th scope="col" className="pb-2 pl-3 text-right font-medium max-sm:hidden">Driving</th><th scope="col" className="pb-2 pl-3 text-right font-medium">In all</th><th scope="col" className="pb-2 pl-3 text-right font-medium">Back, as planned</th></tr>
                   </thead>
                   <tbody className="divide-y divide-line-soft border-t border-line-soft">
                     {times.people.map((p) => (
@@ -181,10 +185,22 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
                   </tbody>
                 </table>
               </div>
-              {pace.length > 0 && <div className="no-print mt-4 border-t border-line-soft pt-3"><h3 className="mb-2 text-xs font-medium text-ink-soft">Pace so far today</h3><TeamPace rows={pace} /></div>}
-              <p className="mt-3 max-w-[70ch] text-xs text-ink-soft">Setting off {prettyTime(from)}, {times.serviceMin} min a stop (or what a property usually takes, once it has 3 timed visits), including the drive back. {times.road ? "Road drive times." : "Straight-line estimates at 30 km/h (no road routing)."} Times are estimates.</p>
+              {pace.length > 0 && <div className="no-print mt-4 border-t border-line-soft pt-3"><h3 className="mb-2 text-xs font-medium text-ink-soft">Pace so far today</h3><TeamPace rows={pace} storm={!!storm} /></div>}
+              <p className="mt-3 max-w-[70ch] text-xs text-ink-soft">Setting off {prettyTime(from)}, {times.serviceMin} min a stop (or what a property usually takes, once it has 3 timed visits), including the drive back. {times.road ? "Road drive times." : "Straight-line estimates at 30 km/h (no road routing)."} Times are estimates.{pace.length > 0 && " “Back, as planned” is the plan from here; the pace line is how today is going, to the last stop and not the drive back, so the two can differ."}</p>
             </Card>
           )}
+        {nowStops.length > 0 && (
+          <Card title="Now" className="no-print">
+            <ul className="-my-1 divide-y divide-line-soft text-sm">
+              {nowStops.map(({ id, v }) => (
+                <li key={`${id}${v.id}`} className="flex items-center gap-2.5 py-1.5">
+                  <span className="size-2.5 shrink-0 rounded-full" style={{ background: times.people.find((p) => p.id === (id === "none" ? "" : id))?.color ?? "#94a3b8" }} aria-hidden />
+                  <span className="min-w-0"><span className="font-semibold">{id === "none" ? "Someone" : nameOf(id)}</span> is {v.state === "IN_PROGRESS" ? "on site at" : "on the way to"} <Link href={`/visits/${v.id}`} className="font-semibold text-blue hover:text-blue-deep">{v.property.formatted.replace(/, Calgary.*$/, "")}</Link>{!mixed && <span className="text-ink-soft"> (stop {stopNo.get(v.id)})</span>}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
         {groups.length ? (
           <div className="space-y-5">
             {groups.map((g) => (
@@ -202,7 +218,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
                       return { id: v.id, node: (
                         <div className={`flex items-start gap-3 py-3 ${done ? "opacity-60" : ""}`}>
                           {mixed
-                            ? <span className="mt-2 size-3 shrink-0 rounded-full print:hidden" style={{ background: times.people.find((p) => p.id === (v.assignees[0]?.userId ?? ""))?.color ?? "#94a3b8" }} aria-hidden />
+                            ? <span className="mt-2 size-3 shrink-0 rounded-full print:hidden" style={{ background: dot(v) }} aria-hidden />
                             : <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-navy text-xs font-semibold tabular-nums text-white"><span className="sr-only">Stop </span><span className="reorder-n" /></span>}
                           <Link href={`/visits/${v.id}`} className="group min-w-0 flex-1 rounded-md">
                             <span className="block font-semibold group-hover:text-blue-deep">{v.property.formatted.replace(/, Calgary.*$/, "")}</span>

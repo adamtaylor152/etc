@@ -246,6 +246,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
   // Night presentation (the runner is used before dawn): white on navy, one emerald "Done", amber for anything to watch.
   const tileBase = "flex min-h-14 items-center justify-center gap-2 rounded-xl border px-3 text-base font-semibold hover:bg-white/10 active:bg-white/15 focus-visible:outline-sky";
   const tile = `${tileBase} border-white/20 bg-white/[0.06] text-white`;
+  const toForms = "flex min-h-16 w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/[0.06] px-3 text-xl font-semibold text-white hover:bg-white/10 active:bg-white/15 focus-visible:outline-sky"; // where Done is, while Done waits
   const tileNext = `${tileBase} border-sky bg-sky/10 text-sky`; // the step that comes next in the sequence
   const field = "h-14 w-full rounded-xl border border-white/25 bg-white px-3 text-xl text-night tabular-nums focus-visible:outline-sky";
   const tick = "accent-emerald-400 [color-scheme:dark]"; // the browser's own dark box, not a white one
@@ -255,9 +256,9 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
     <div className="mx-auto max-w-lg text-white lg:grid lg:max-w-none lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start lg:gap-6">
      <div className="min-w-0 space-y-3">
       <div>
-        <div className="mb-1.5 flex items-center justify-between gap-3 text-sm tabular-nums text-white/70">
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 text-sm tabular-nums text-white/70">{/* the status keeps to one line: it drops under the count when both don't fit */}
           <span>{cur ? `${n(open.length)} stop${open.length === 1 ? "" : "s"} left` : `All ${n(stops.length)} done`}{cur && <span className="text-white/60"> · {n(done)} finished</span>}</span>
-          <span role="status" className={`inline-flex items-center gap-1.5 ${online ? "" : "font-semibold text-amber-300"}`}>
+          <span role="status" className={`inline-flex items-center gap-1.5 whitespace-nowrap ${online ? "" : "font-semibold text-amber-300"}`}>
             {online ? <span className={`size-2 rounded-full ${pending > 0 ? "bg-sky" : "bg-emerald-400"}`} aria-hidden /> : <WifiOff className="size-4" aria-hidden />}
             {online ? (pending > 0 ? `Sending ${n(pending)} saved update${pending === 1 ? "" : "s"}…` : "Online") : pending > 0 ? `No signal · ${n(pending)} saved on this phone` : "No signal · saves on this phone"}
           </span>
@@ -271,7 +272,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
         <p className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold ${last.to === "COMPLETED" ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-200" : "border-white/20 bg-white/10 text-white"}`} aria-live="polite">
           {last.to === "COMPLETED" ? <Check className="size-4 shrink-0" aria-hidden /> : <SkipForward className="size-4 shrink-0" aria-hidden />}
           <span className="min-w-0">{last.asked ?? `${last.to === "COMPLETED" ? "Done" : "Skipped"}: ${last.address}`}</span>
-          {undo && <button type="button" onClick={takeBack} className="-my-1 ml-auto inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-current/40 px-3 font-semibold hover:bg-white/10 hover:text-white focus-visible:outline-sky"><RotateCcw className="size-4" aria-hidden />Undo</button>}
+          {undo && <button type="button" onClick={takeBack} className="-my-1 ml-auto inline-flex min-h-14 shrink-0 items-center gap-1.5 rounded-xl border border-current/40 px-4 text-base font-semibold hover:bg-white/10 hover:text-white focus-visible:outline-sky"><RotateCcw className="size-4" aria-hidden />Undo</button>}
         </p>
       )}
       {warnings.length > 0 && (
@@ -314,11 +315,11 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
                 </div>
               </> : bigger.clear ? <>
                 <p className="text-base font-semibold">Clear only the booked {SIZE_WORD[cur.size.booked].toLowerCase()} size, plus the front walk and steps.</p>
-                <p className="text-sm text-white/75">It’s charged as booked. The client is asked about the bigger size for next time.</p>
+                <p className="mt-1 text-base text-white/90">It’s charged as booked. The client is asked about the bigger size for next time.</p>
                 <button type="button" onClick={() => setBigger(null)} className="mt-1 min-h-11 rounded-lg text-sm font-semibold text-sky underline underline-offset-2 focus-visible:outline-sky">Change</button>
               </> : <>
                 <p className="text-base font-semibold">{SIZE_WORD[bigger.size]}, but booked as {SIZE_WORD[cur.size.booked].toLowerCase()}. The client has to OK the price first.</p>
-                <p className="text-sm text-white/75">{bigger.size === "OVERSIZED" ? "The office sends them a quote." : "They get it by text or email now."}{cur.phone && " You can call them too: the stop comes back here as soon as they accept."}</p>
+                <p className="mt-1 text-base text-white/90">{bigger.size === "OVERSIZED" ? "The office sends them a quote." : "They get it by text or email now."}{cur.phone && " You can call them too: the stop comes back here as soon as they accept."}</p>
                 <div className="mt-2 grid gap-2">
                   <button type="button" onClick={() => void confirmSize(cur, bigger.size, true)} className={tileNext}>Ask the client and move on</button>
                   <button type="button" onClick={() => setBigger({ ...bigger, clear: true })} className={tile}>Clear the booked size now</button>
@@ -367,8 +368,14 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
             {cur.needs && <p className="mb-3 rounded-xl bg-amber-300 p-3 text-base font-medium text-amber-950">Before Done: {cur.needs}. {cur.checklist || cur.sign
               ? <button type="button" onClick={() => setForms(cur.visitId)} className="inline-flex min-h-11 items-center rounded-lg font-semibold underline underline-offset-2 focus-visible:outline-amber-950">Open it</button>
               : <><a href={`/stop/${cur.visitId}`} className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2">Open it</a>{!online && " It needs signal, so you can go to another stop and come back."}</>}</p>}
-            <button type="button" disabled={settling || !!cur.needs || (bigger?.stop === cur.visitId && !bigger.clear)} onClick={() => act(cur, "COMPLETED", { ...(cur.cars > 0 && carsDone !== "" ? { carsCleared: Math.min(cur.cars, Number(carsDone)) } : {}), depthCm: depth ? Number(depth) : null, iceMeltApplied: cur.snow ? iceMelt : null, iceMeltBags: cur.snow && iceMelt && Number(bags) > 0 ? Math.min(999, Number(bags)) : null })}
-              className={`flex min-h-16 w-full items-center justify-center gap-2 rounded-xl text-xl font-semibold focus-visible:outline-white ${cur.needs ? "bg-white/10 text-white/70" : "bg-emerald-400 text-night hover:bg-emerald-300 active:bg-emerald-500 disabled:opacity-60"}`}>{cur.needs ? `${first.charAt(0).toUpperCase()}${first.slice(1)} first` : <><Check className="size-6" aria-hidden />Done</>}</button>
+            {/* Waiting on the checklist or signature, the big button is the way to them, not a dead one. */}
+            {cur.needs ? (cur.checklist || cur.sign
+              ? <button type="button" onClick={() => setForms(cur.visitId)} className={toForms}><ClipboardCheck className="size-6" aria-hidden />{first.charAt(0).toUpperCase()}{first.slice(1)} first</button>
+              : <a href={`/stop/${cur.visitId}`} className={toForms}><ClipboardCheck className="size-6" aria-hidden />{first.charAt(0).toUpperCase()}{first.slice(1)} first</a>
+            ) : (
+              <button type="button" disabled={settling || (bigger?.stop === cur.visitId && !bigger.clear)} onClick={() => act(cur, "COMPLETED", { ...(cur.cars > 0 && carsDone !== "" ? { carsCleared: Math.min(cur.cars, Number(carsDone)) } : {}), depthCm: depth ? Number(depth) : null, iceMeltApplied: cur.snow ? iceMelt : null, iceMeltBags: cur.snow && iceMelt && Number(bags) > 0 ? Math.min(999, Number(bags)) : null })}
+                className="flex min-h-16 w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 text-xl font-semibold text-night hover:bg-emerald-300 focus-visible:outline-white active:bg-emerald-500 disabled:opacity-60"><Check className="size-6" aria-hidden />Done</button>
+            )}
           </div>
 
           {/* Its own per stop: left open, it must not be waiting under the thumb on the next one. */}

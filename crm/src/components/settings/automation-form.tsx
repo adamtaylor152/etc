@@ -8,7 +8,7 @@ import { smsEnabled } from "@/server/sms";
 import { stripeEnabled } from "@/server/stripe";
 import { InlineField, inlineCls, Keep, numCls, SwitchRow } from "./fields";
 
-export function AutomationForm({ title, keys, settings, back, children }: { title: string; keys: ToggleKey[]; settings: Settings; back: string; children?: ReactNode }) {
+export function AutomationForm({ title, keys, settings, back, save, children }: { title: string; keys: ToggleKey[]; settings: Settings; back: string; /** The button, where "Save " + the title would misread ("Save new bookings"). */ save?: string; children?: ReactNode }) {
   const cards = stripeEnabled(), texting = smsEnabled();
   return (
     <Card title={title}>
@@ -17,7 +17,7 @@ export function AutomationForm({ title, keys, settings, back, children }: { titl
         {keys.map((k) => <input key={k} type="hidden" name="keys" value={k} />)}
         {children}
         {keys.map((k) => <Toggle key={k} k={k} settings={settings} cards={cards} describe={(t) => settingDescription(t, { texting, cards })} />)}
-        <FormActions><Button>Save {title.charAt(0).toLowerCase() + title.slice(1)}</Button></FormActions>
+        <FormActions><Button>{save ?? `Save ${title.charAt(0).toLowerCase()}${title.slice(1)}`}</Button></FormActions>
       </KeepForm>
     </Card>
   );
