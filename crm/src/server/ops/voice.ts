@@ -4,6 +4,8 @@
 // ponytail: caller ID is trusted as the account (owner's call: $35 jobs, nobody spoofs a number for snow shovelling).
 // A caller on a number we don't have says their account phone or address once (identify), then passes `account`.
 import { createHash } from "node:crypto";
+import { locate, splitUnit, withUnit, type Located } from "../booking/area";
+import type { Area } from "../communities";
 import { bookingMenu, bookingPrices, normalizeAddress, placeBooking } from "../booking/create";
 import { claimReschedule, clientMovesVisit, publicTimes, redoTimes, rescheduleTimes, slotText } from "../booking/slots";
 import { CARS_KEY, carsOn, MAX_CARS } from "../billing/charges";
@@ -270,17 +272,54 @@ const dayOf = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? `on ${prettyDate(d
  * A booking in words, said to the caller before it's saved: every answer that changes the price, yes or no, so a wrong
  * one is heard. `when` is the day or on-site look, if one was picked. Pure, unit-tested.
  */
-export function readBack(b: Pick<Booking, "services" | "plan" | "size" | "extraWalk" | "icemelt" | "clearCars" | "payment" | "estimate">, where: string, when: string) {
+export function readBack(b: Pick<Booking, "services" | "plan" | "size" | "extraWalk" | "icemelt" | "clearCars" | "payment" | "estimate">, where: string, when: string, warning = "") {
   const snow = b.services.includes("Snow shovelling");
   const drive = !snow ? "" : b.size === "Oversized" ? ", an oversized driveway, which is quoted after a look"
     : `, a driveway for ${b.size === "Large" ? "3 or more cars" : "1 or 2 cars"}, ${b.extraWalk ? "with" : "no"} extra sidewalk, ${b.icemelt ? "with" : "no"} ice melt, ${b.clearCars ? `snow cleaned off ${b.clearCars} car${b.clearCars === 1 ? "" : "s"}` : "no cars cleaned off"}`;
   const time = when || (!snow ? "" : b.plan === "Every snowfall" ? "after every snowfall" : "after the next snowfall");
-  return `${b.services.join(", ")}${snow ? `, ${b.plan === "Every snowfall" ? "every snowfall" : "one time"}` : ""}, at ${where}${drive}${time ? `; ${time}` : ""}; paying by ${b.payment}. The estimate is ${b.estimate}. ${TERMS_LINE} Shall I book it?`;
+  return `${b.services.join(", ")}${snow ? `, ${b.plan === "Every snowfall" ? "every snowfall" : "one time"}` : ""}, at ${where}${drive}${time ? `; ${time}` : ""}; paying by ${b.payment}. The estimate is ${b.estimate}. ${warning && `${warning} `}${TERMS_LINE} Shall I book it?`;
 }
 
 // ---------- tools ----------
 /** A count the model passed as a number or digits; null when it isn't one. */
 const carCount = (v: unknown) => { const n = typeof v === "number" ? v : /^\s*\d{1,3}\s*$/.test(String(v ?? "")) ? Number(v) : NaN; return Number.isFinite(n) ? Math.round(n) : null; };
+const AREA_WORDS: Partial<Record<Area, string>> = { just_outside: "just outside our service area", outside: "outside our service area", not_serviced: "in an area we don't service" };
+/** What they hear when we'll take the booking but it's off our routes; "" when it's on them. Pure, unit-tested. */
+export const areaWarning = (area: Area) => (AREA_WORDS[area] ? `It looks like you might be ${AREA_WORDS[area]}. A team member will contact you to discuss your booking.` : "");
+/** An address as the model passed it, written our way: house number in digits, a unit before it ("112-1200 Main Street"). */
+const heard = (v: unknown) => { const { unit, street } = splitUnit(writtenNumber(str(v))); return withUnit(unit, street); };
+
+/**
+ * A new address, before anything is booked there. `stop` is what to tell the model instead of booking: a quadrant is
+ * missing, the map can't find it (asked once a call; after that it's booked unchecked and flagged), or it's outside
+ * Calgary, which we turn down and put on the waiting list. Otherwise where it is.
+ */
+async function checkAddress(bid: string, caller: string, callId: string, said: string, who: { name: string; email: string; clientId?: string }): Promise<{ stop: Record<string, unknown> } | { at: Located }> {
+  const town = said.split(",")[1]?.trim().toLowerCase(), parts = streetParts(said);
+  // 1200 6 Street is four different houses in Calgary, and a map quietly picks one.
+  if ((!town || CITY.has(town)) && !parts.quad && /^\d+$/.test(parts.name)) return { stop: { error: "Not booked: that address needs its quadrant. Ask if it's Southwest, Southeast, Northwest or Northeast, then call again with it in the address." } };
+  const at = await locate(bid, said);
+  if (!at.found) {
+    if (at.why === "not_found" && !(await limited(`voice-addr:${callId || caller}`, 1, HOUR / 4)))
+      return { stop: { error: "Not booked: that address isn't on the map. Ask them to say the house number, street and quadrant again, and to spell the street name; if it isn't in Calgary, the town too. For a unit, pass the unit first: 112-1200 Main Street SW. Then call again." } };
+    return { at };
+  }
+  if (at.area !== "outside_calgary") return { at };
+  const where = at.town || "that area", reach = toE164(caller) || who.email, name = who.name || caller;
+  if (reach) {
+    const title = `Waiting list (${where}): ${name}`;
+    if (!(await db.task.count({ where: { businessId: bid, title, completedAt: null } }))) {
+      await db.task.create({ data: { businessId: bid, title, clientId: who.clientId, instructions: `Phone assistant, ${caller}: asked to book at ${at.address}, outside Calgary. Tell them when we have a route there.${who.email ? ` Email: ${who.email}.` : ""}` } });
+      for (const to of env.ownerEmails) await enqueue(db, { businessId: bid, template: "owner.notice", to, priority: 2, props: { title, body: `${caller} asked to book at ${at.address}. Not booked: outside Calgary.`, path: "/tasks" } });
+      kickOutbox();
+    }
+  }
+  return { stop: {
+    booked: false, outside_calgary: true, error: `Not booked: ${where} is outside Calgary, and we only have routes in Calgary. Don't book it, and don't offer a call back to book it.`,
+    say: `I'm sorry, we don't have a route in ${where} yet.${reach ? " I've put you on our list, and we'll let you know when we do." : ""}`,
+  } };
+}
+
 type Args = Record<string, unknown>;
 type Tool = (businessId: string, caller: string, a: Args, callId?: string) => Promise<Record<string, unknown>>;
 type Visit = Awaited<ReturnType<typeof upcoming>>[number];
@@ -359,9 +398,15 @@ export const tools: Record<string, Tool> = {
    *  the email on file, if any, and their saved address when it's one of theirs. */
   async book(bid, caller, a, callId = "") {
     const known = await whoIs(bid, caller, a);
-    const said = writtenNumber(str(a.address)), matches = known && said ? (await addressesOf(known.id)).filter((p) => sameAddress(said, p.formatted)) : [];
+    const said = heard(a.address), matches = known && said ? (await addressesOf(known.id)).filter((p) => sameAddress(said, p.formatted)) : [];
     if (matches.length > 1) return { error: `That could be ${matches.map((p) => place(p.formatted, callId)).join(" or ")}. Ask which one, then call book with that address.` };
     const saved = matches[0];
+    // A place we don't have yet: on the map, in Calgary and on our routes? (One of theirs is already ours.)
+    const checked_at = !saved && said ? await checkAddress(bid, caller, callId, said, { name: str(a.name, 100) || (known ? clientName(known) : ""), email: known?.email || str(a.email, 200), clientId: known?.id }) : null;
+    if (checked_at && "stop" in checked_at) return checked_at.stop;
+    const at = checked_at?.at, geo = at?.found ? at : null, warning = geo ? areaWarning(geo.area) : "";
+    const flag = warning ? `\n(${geo!.community ?? "Calgary"}: ${AREA_WORDS[geo!.area]}, about ${Math.max(1, Math.round(geo!.km))} km from the nearest community we serve. Call them to discuss it.)`
+      : at && !at.found && at.why !== "off" ? "\n(Address not found on the map: check it with them.)" : "";
     const picked = Array.isArray(a.services) ? a.services.map((s) => str(s, 80)) : [];
     // Booking a plan they already have would change nothing, add-ons included.
     if (saved && picked.includes("Snow shovelling") && str(a.plan, 40) === "Every snowfall" && await openPlan(bid, known!.id, saved.id)) {
@@ -387,8 +432,9 @@ export const tools: Record<string, Tool> = {
     let b;
     try {
       b = validate({
-        name: str(a.name, 100) || (known ? clientName(known) : ""), email: known?.email || str(a.email, 200), phone: theirs ? caller : "", address: saved?.formatted ?? said, access: str(a.access),
-        notes: `${str(a.notes, 1800)}\n(Booked with the assistant${theirs ? "" : `, from ${caller}`}.)`.trim(), plan: str(a.plan, 40), payment: str(a.payment, 20),
+        name: str(a.name, 100) || (known ? clientName(known) : ""), email: known?.email || str(a.email, 200), phone: theirs ? caller : "", address: saved?.formatted ?? geo?.address ?? said, access: str(a.access),
+        lat: geo?.lat, lng: geo?.lng, placeId: geo?.placeId, postalCode: geo?.postalCode,
+        notes: `${str(a.notes, 1700)}\n(Booked with the assistant${theirs ? "" : `, from ${caller}`}.)${flag}`.trim(), plan: str(a.plan, 40), payment: str(a.payment, 20),
         date: str(a.date, 10), size, extraWalk, services: picked, icemelt: bool(a.icemelt) ?? false, clearCars: carCount(a.clear_cars) ?? 0,
       }, todayLocal(), bookingLabels(services), prices, !!known || !!toE164(caller)); // the price book, like the website form; no email needed when there's a number to reach them on
     } catch (e) {
@@ -401,7 +447,7 @@ export const tools: Record<string, Tool> = {
     const same = createHash("sha256").update(JSON.stringify([b.address, b.services, b.plan, b.date, b.size, b.extraWalk, b.icemelt, b.clearCars, b.payment, slot])).digest("hex").slice(0, 32);
     const seen = await limited(`voice-book:${callId || caller}:${same}`, 1, HOUR / 4);
     if (bool(a.confirmed) !== true || !seen) {
-      return { booked: false, read_back: readBack(b, place(b.address, callId), slot ? `an on-site look ${dayOf(slot.date)}` : b.date ? dayOf(b.date) : ""), next: "NOT BOOKED YET. Say read_back to them: every item and the price, nothing added. Then wait for their answer. If yes, call book again with exactly the same details and confirmed true. If they change something, call book again with the change." };
+      return { booked: false, read_back: readBack(b, place(b.address, callId), slot ? `an on-site look ${dayOf(slot.date)}` : b.date ? dayOf(b.date) : "", warning), next: "NOT BOOKED YET. Say read_back to them: every item and the price, nothing added. Then wait for their answer. If yes, call book again with exactly the same details and confirmed true. If they change something, call book again with the change." };
     }
     const res = await placeBooking(b, slot, { businessId: bid, source: "PHONE", clientId: known?.id, propertyId: saved?.id, raw: { ...a, via: "phone assistant", caller } });
     if (!res) {
@@ -414,12 +460,31 @@ export const tools: Record<string, Tool> = {
     const texted = onCall(callId) && theirs && !!toE164(caller) && !(await textStopped(bid, caller, known))
       && await enqueueSms(db, { businessId: bid, template: "sms.booking_confirmed", client: { id: res.clientId, phone: caller, smsOptIn: true, smsOptOutAt: known?.smsOptOutAt }, props: { requestId: res.requestId }, entityType: "Request", entityId: res.requestId, dedupeKey: `booked:${res.requestId}` });
     if (texted) kickOutbox();
+    if (warning) { // "a team member will contact you": on today's list, so someone does
+      const title = `Out-of-area booking #${res.number}: call ${b.name}`;
+      await db.task.create({ data: { businessId: bid, title, date: toDbDate(todayLocal()), clientId: res.clientId, instructions: `Phone assistant: booked at ${b.address}, ${AREA_WORDS[geo!.area]} (${geo!.community ?? "Calgary"}). They were told a team member would contact them to discuss it.` } });
+      for (const to of env.ownerEmails) await enqueue(db, { businessId: bid, template: "owner.notice", to, priority: 2, props: { title, body: `${b.address}: ${AREA_WORDS[geo!.area]}. They were told a team member would contact them.`, path: `/requests/${res.requestId}` } });
+      kickOutbox();
+    }
     const sent = [b.email && `Emailed to ${b.email}.`, texted && "Texted to the number they're calling from."].filter(Boolean).join(" ");
     return {
       ok: true, booking_number: res.number, estimate: b.estimate, booked: serviceLines(b), where: place(b.address, callId), when: res.slot ? `On-site look ${slotText(res.slot)}` : whenText(b),
       confirmation: sent || "Not emailed (no email given). Say the team will confirm it.",
       ...(res.replaced ? { note: "Their one-time shovel that was waiting for the next snowfall there is cancelled: the plan covers it. Tell them." } : {}), ...(await stormOffer(b)),
+      ...(warning ? { area: `${warning} Make sure they heard that.` } : {}),
     };
+  },
+
+  /** A new address as soon as they give it, so nobody answers every question and is then turned down. book checks it again. */
+  async check_address(bid, caller, a, callId = "") {
+    const known = await whoIs(bid, caller, a), said = heard(a.address);
+    if (!said) return { error: "Pass the address: house number, street and quadrant." };
+    if (known && (await addressesOf(known.id)).some((p) => sameAddress(said, p.formatted))) return { ok: true, note: "That's an address on their account." };
+    const res = await checkAddress(bid, caller, callId, said, { name: str(a.name, 100) || (known ? clientName(known) : ""), email: known?.email || str(a.email, 200), clientId: known?.id });
+    if ("stop" in res) return res.stop;
+    if (!res.at.found) return { ok: true, note: "Couldn't check it on the map. Carry on with the booking; the team will check it." };
+    const warning = areaWarning(res.at.area);
+    return { ok: true, address: place(res.at.address, callId), note: "Use this address for book. If it isn't what they said, ask which is right.", ...(warning ? { say: warning } : {}) };
   },
 
   /** Their upcoming visits (with when we'll arrive) and what they owe. */
