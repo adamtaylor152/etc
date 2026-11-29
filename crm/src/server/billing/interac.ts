@@ -21,7 +21,7 @@ export function parseInterac(subject: string, body: string): InteracNotice {
   return { amountCents, sender, refs, message, ...(interacRef ? { interacRef } : {}) };
 }
 
-type Candidate = { id: string; etransferRef: string; balanceCents: number; clientName: string; allowPartial?: boolean };
+type Candidate = { id: string; etransferRef: string; balanceCents: number; clientName: string; allowPartial?: boolean; tips?: number[] /* extras that would be a tip */ };
 
 /**
  * Best invoice for a notice. A reference alone is not enough (anyone can type someone else's ETC- number): the amount
@@ -31,14 +31,15 @@ type Candidate = { id: string; etransferRef: string; balanceCents: number; clien
 export function matchInvoice(n: InteracNotice, open: Candidate[]): Candidate | null {
   const last = n.sender?.trim().toLowerCase().split(/\s+/).at(-1) ?? "";
   const named = (c: Candidate) => last.length > 1 && c.clientName.toLowerCase().split(/[\s-]+/).includes(last);
+  const exact = (c: Candidate) => n.amountCents === c.balanceCents || (!!c.tips && n.amountCents != null && c.tips.includes(n.amountCents - c.balanceCents));
   for (const ref of n.refs) {
     const hit = open.find((c) => c.etransferRef.toUpperCase() === ref.toUpperCase());
     if (!hit) continue;
-    const fits = n.amountCents != null && n.amountCents > 0 && (n.amountCents === hit.balanceCents || (!!hit.allowPartial && n.amountCents < hit.balanceCents));
+    const fits = n.amountCents != null && n.amountCents > 0 && (exact(hit) || (!!hit.allowPartial && n.amountCents < hit.balanceCents));
     return fits || named(hit) ? hit : null;
   }
   if (n.amountCents == null || !last) return null;
-  const byAmountAndName = open.filter((c) => c.balanceCents === n.amountCents && named(c));
+  const byAmountAndName = open.filter((c) => exact(c) && named(c));
   return byAmountAndName.length === 1 ? byAmountAndName[0] : null;
 }
 

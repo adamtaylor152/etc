@@ -166,6 +166,7 @@ const ROUTES: Record<string, "owner" | "crew" | "public" | "owner-or-signed"> = 
   push: "crew", // signed in, crew included: only ever the caller's own device
   healthz: "public", // uptime monitor: counts only
   "cal/[key]": "public", "m/c/[t]": "public", "m/o/[t]": "public", // the link carries a signature
+  "before-after/[visitId]/[file]": "public", // a signed link (the "all done" email, the visit page)
   "media/[id]/[variant]": "owner-or-signed", // a signed link (emails, client pages), else an owner session
   "interac": "public", "interac/email": "public", // the Email Worker's shared secret (inboundAuthorized)
   "stripe/webhook": "public", "telnyx/webhook": "public", // the provider's signature
@@ -192,6 +193,7 @@ const ROUTES: Record<string, "owner" | "crew" | "public" | "owner-or-signed"> = 
 const PUBLIC_CHECK: Record<string, RegExp> = {
   "cal/[key]": /\bfeedUser\(/, "m/c/[t]": /\bverifySigned\(/, "m/o/[t]": /\bverifySigned\(/,
   interac: /\binboundAuthorized\(req\)/, "interac/email": /\binboundAuthorized\(req\)/,
+  "before-after/[visitId]/[file]": /\bverifyVideoSig\(/,
   "stripe/webhook": /constructEvent|webhooks\./, "telnyx/webhook": /\bverify\w*\(/, "public/uploads/[token]": /\bpeekToken\(/,
   "telnyx/voice": /\btelnyxForm\(req\)/, "telnyx/voice/after": /\btelnyxForm\(req\)/, "telnyx/assistant/[tool]": /\bverifyTelnyx\(/, "telnyx/assistant/start": /\bverifyTelnyx\(/, "telnyx/assistant/insights": /\bverifyTelnyx\(/,
   "tap/pair": /\bconsumeToken\(/, "app/verify": /\bconsumeToken\(/,

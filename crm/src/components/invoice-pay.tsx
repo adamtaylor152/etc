@@ -2,29 +2,55 @@
 // (Stripe Checkout, when it is switched on), then cash.
 // One block for the invoice page and for the quote page, where the deposit is due right after approving. It draws no
 // card of its own: the page puts it inside one.
-import { payByCard } from "@/app/(public)/i/[token]/actions";
-import { cad } from "@/server/money";
-import { TIP_PERCENTS, tipCents } from "@/server/billing/adjustments";
+import { chooseTip, payByCard } from "@/app/(public)/i/[token]/actions";
+import { cad, money } from "@/server/money";
+import { MAX_TIP_CENTS, tipOptions } from "@/server/billing/adjustments";
 import { stripeEnabled } from "@/server/stripe";
 import { CopyField } from "./public/copy-field";
-import { Cta, TickRow } from "./public/kit";
+import { Cta, Tap, TickRow } from "./public/kit";
 import { inputCls } from "./ui";
 
-const chip = "flex min-h-[52px] cursor-pointer flex-col items-center justify-center rounded-lg border border-line bg-white px-2 text-center font-semibold leading-tight hover:border-ink-faint/60 has-[:checked]:border-blue has-[:checked]:bg-blue has-[:checked]:text-white has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-blue";
+const chip = (on: boolean) => `flex min-h-[60px] w-full flex-col items-center justify-center rounded-lg border px-2 text-center font-semibold leading-tight ${on ? "border-blue bg-blue text-white" : "border-line bg-white hover:border-ink-faint/60"}`;
 const h3 = "font-display text-[1.05rem] font-semibold";
+
+/** Pick a tip: big buttons (each its own submit, so it works without JavaScript), plus any amount. */
+function TipPicker({ token, totalCents, tip }: { token: string; totalCents: number; tip: number }) {
+  const options = tipOptions(totalCents), custom = tip > 0 && !options.some((o) => o.cents === tip);
+  return (
+    <section id="tip" aria-labelledby="pay-tip" className="scroll-mt-4">
+      <h3 id="pay-tip" className={h3}>Add a tip? <span className="font-normal text-ink-soft">Optional</span></h3>
+      <p className="mt-1 text-ink-soft">Happy with the job? Tips are split between the crew who did it.</p>
+      <form action={chooseTip} className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <input type="hidden" name="t" value={token} />
+        <button name="tip" value="" aria-pressed={!tip} className={chip(!tip)}>No tip</button>
+        {options.map((o) => (
+          <button key={o.pct} name="tip" value={o.pct} aria-pressed={tip === o.cents} className={chip(tip === o.cents)}>
+            <span className="text-lg tabular-nums">{money(o.cents)}</span><span className="text-sm font-normal opacity-80">{o.pct}%</span>
+          </button>
+        ))}
+      </form>
+      <form action={chooseTip} className="mt-2 flex items-center justify-between gap-3">
+        <input type="hidden" name="t" value={token} /><input type="hidden" name="tip" value="custom" />
+        <label htmlFor="tip-custom" className="font-semibold">Other amount</label>
+        <span className="flex items-center gap-1.5">$<input id="tip-custom" key={tip} name="tipCustom" type="number" step="0.01" min="0.01" max={MAX_TIP_CENTS / 100} required inputMode="decimal" defaultValue={custom ? (tip / 100).toFixed(2) : undefined} className={`${inputCls} min-h-11 w-24 text-right tabular-nums`} /><Tap>Set</Tap></span>
+      </form>
+    </section>
+  );
+}
 
 /** `token` is the invoice's link token; `quoteToken` (deposits) sends the client back to their quote after paying. */
 /** `offerSave`: saved cards are switched on and this client has none yet, so offer to keep this one (their own tick boxes). */
-export function InvoicePay({ token, quoteToken, balanceCents, allowPartial, etransfer, etransferRef, offerSave, tipOn }: {
-  /** Tips are switched on: the invoice total the percentages are worked out from. */
-  tipOn?: number; offerSave?: boolean; token: string; quoteToken?: string; balanceCents: number; allowPartial: boolean; etransfer: string | null; etransferRef: string | null;
+export function InvoicePay({ token, quoteToken, balanceCents, allowPartial, etransfer, etransferRef, offerSave, tipOn, tip = 0 }: {
+  /** Tips are switched on: the invoice total the percentages are worked out from. `tip`: the one picked so far. */
+  tipOn?: number; tip?: number; offerSave?: boolean; token: string; quoteToken?: string; balanceCents: number; allowPartial: boolean; etransfer: string | null; etransferRef: string | null;
 }) {
   return (
     <div className="no-print divide-y divide-line-soft [&>*]:py-5 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
+      {tipOn != null && <TipPicker token={token} totalCents={tipOn} tip={tip} />}
       {etransfer && (
         <section aria-labelledby="pay-etransfer">
           <h3 id="pay-etransfer" className={h3}>Interac e-Transfer</h3>
-          <p className="mt-1 text-ink-soft">Send <b className="font-semibold text-navy tabular-nums">{cad(balanceCents)}</b> from your bank’s app or website.</p>
+          <p className="mt-1 text-ink-soft">Send <b className="font-semibold text-navy tabular-nums">{cad(balanceCents + tip)}</b> from your bank’s app or website{tip > 0 && <> ({cad(balanceCents)} plus your {cad(tip)} tip)</>}.</p>
           <div className="mt-3 space-y-3">
             <CopyField label="Send to" value={etransfer} />
             {etransferRef && <CopyField label="Message" value={etransferRef} hint="Put this in the message so we can match it." />}
@@ -39,25 +65,14 @@ export function InvoicePay({ token, quoteToken, balanceCents, allowPartial, etra
               <span className="flex items-center gap-1.5">$<input name="amount" type="number" step="0.01" min="0.50" max={balanceCents / 100} defaultValue={(balanceCents / 100).toFixed(2)} inputMode="decimal" className={`${inputCls} min-h-[52px] w-32 text-right text-lg! tabular-nums`} /></span>
             </label>
           )}
-          {tipOn != null && (
-            <fieldset>
-              <legend className="mb-2 font-semibold">Add a tip for the crew? <span className="font-normal text-ink-soft">Optional</span></legend>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <label className={chip}><input type="radio" name="tip" value="" defaultChecked className="sr-only" />No tip</label>
-                {TIP_PERCENTS.map((p) => <label key={p} className={chip}><input type="radio" name="tip" value={p} className="sr-only" />{p}%<span className="text-sm font-normal tabular-nums opacity-80">{cad(tipCents(tipOn, String(p)))}</span></label>)}
-              </div>
-              <label className="mt-2 flex items-center justify-between gap-3 font-semibold">Other amount
-                <span className="flex items-center gap-1.5">$<input name="tipCustom" type="number" step="0.01" min="0" max="500" inputMode="decimal" className={`${inputCls} min-h-11 w-28 text-right tabular-nums`} /></span>
-              </label>
-            </fieldset>
-          )}
+          {tip > 0 && <input type="hidden" name="tipCents" value={tip} />}
           {offerSave && (
             <div className="space-y-2">
               <TickRow name="save">Save this card for future invoices</TickRow>
               <TickRow name="autopay">Charge this card automatically for my future invoices. We’ll email each invoice first, with the date the card will be charged; you can turn this off any time on your etc. page.</TickRow>
             </div>
           )}
-          <Cta>{allowPartial || tipOn != null ? "Pay by card" : `Pay ${cad(balanceCents)} by card`}</Cta>
+          <Cta>{allowPartial ? `Pay by card${tip ? ` (plus ${cad(tip)} tip)` : ""}` : `Pay ${cad(balanceCents + tip)} by card`}</Cta>
           <p className="text-center text-sm text-ink-soft">You’ll type your card on Stripe’s secure page.</p>
         </form>
       )}

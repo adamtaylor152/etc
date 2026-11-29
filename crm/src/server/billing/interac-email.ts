@@ -11,6 +11,8 @@ import { enqueue, kickOutbox } from "../email/outbox";
 import { env } from "../env";
 import { money } from "../money";
 import { recordPayment } from "../ops/invoices";
+import { getSettings } from "../settings";
+import { etransferTips } from "./adjustments";
 import { queueUnmatched } from "../ops/unmatched";
 import { clientName } from "../queries";
 import { classifyInterac, matchInvoice, parseInterac } from "./interac";
@@ -81,8 +83,9 @@ export async function handleInteracNotice(subject: string, text: string, deposit
   const note = [n.sender, n.message].filter(Boolean).join(" · ").slice(0, 300);
   // No Interac reference number = nothing to tell a redelivery from a second payment, so never record it automatically.
   if (n.amountCents && n.interacRef) {
+    const { tipsEnabled } = await getSettings(db, bid);
     const open = await db.invoice.findMany({ where: { businessId: bid, status: { in: ["AWAITING_PAYMENT", "DRAFT"] } }, include: { client: true } });
-    const hit = matchInvoice(n, open.map((i) => ({ id: i.id, etransferRef: i.etransferRef, balanceCents: i.totalCents - i.amountPaidCents, clientName: clientName(i.client), allowPartial: i.allowPartial })));
+    const hit = matchInvoice(n, open.map((i) => ({ id: i.id, etransferRef: i.etransferRef, balanceCents: i.totalCents - i.amountPaidCents, clientName: clientName(i.client), allowPartial: i.allowPartial, tips: etransferTips(i, tipsEnabled) })));
     const { amountCents, interacRef } = n;
     try {
       // The unique (business, providerRef) row is the claim: a redelivery, or the same notice arriving on the other

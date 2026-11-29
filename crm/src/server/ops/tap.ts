@@ -2,11 +2,13 @@
 // The app reports back (settle) and so does the webhook (payment_intent.succeeded): whichever comes first records it,
 // the other finds it already there (recordPayment is idempotent on the PaymentIntent id).
 import type Stripe from "stripe";
+import { sessionTip, tipOptions } from "@/server/billing/adjustments";
 import { db } from "@/server/db";
 import { enqueue, kickOutbox } from "@/server/email/outbox";
 import { env } from "@/server/env";
 import { recordPayment } from "@/server/ops/invoices";
 import { clientName } from "@/server/queries";
+import { getSettings } from "@/server/settings";
 import { TransitionError } from "@/server/status/visit";
 import { tapCancel, tapIntent, tapPi } from "@/server/stripe";
 
@@ -14,30 +16,32 @@ import { tapCancel, tapIntent, tapPi } from "@/server/stripe";
  * The Stripe idempotency key for a new Tap to Pay intent: the invoice, what it owes, and the intent it replaces. Two
  * creates for the same situation can only ever make one intent, and a replacement always gets a new one. Pure, unit-tested.
  */
-export const tapIntentKey = (inv: { id: string; totalCents: number; amountPaidCents: number }, replacing: string | null) =>
-  `tap:${inv.id}:${inv.totalCents}:${inv.amountPaidCents}:${replacing ?? "first"}`;
+export const tapIntentKey = (inv: { id: string; totalCents: number; amountPaidCents: number }, replacing: string | null, tipCents = 0) =>
+  `tap:${inv.id}:${inv.totalCents}:${inv.amountPaidCents}:${replacing ?? "first"}${tipCents ? `:tip${tipCents}` : ""}`;
 
 export type TapStart =
-  | { ok: true; id: string; clientSecret: string; amountCents: number }
+  | { ok: true; id: string; clientSecret: string; amountCents: number; tipCents: number }
   | { ok: true; paid: true; number: number; amountCents: number; recorded: boolean }
   | { ok: false; status: number; error: string };
 
 const REUSABLE = ["requires_payment_method", "requires_confirmation", "requires_action"];
 
 /**
- * The intent to collect for an invoice's whole balance. Each invoice keeps its intent (Invoice.tapPaymentIntentId), so
+ * The intent to collect for an invoice's whole balance, plus the tip the client chose on the phone (0 = none). Each invoice keeps its intent (Invoice.tapPaymentIntentId), so
  * every phone, restart and retry gets that same one, and its status is always Stripe's current one (never a cached
  * creation response). One that went through but wasn't recorded is recorded now ("paid"), never charged again; one
- * for an amount that's no longer owed is cancelled and replaced. The invoice row is locked meanwhile, so two asks at
+ * for an amount that's no longer owed (or another tip) is cancelled and replaced. The invoice row is locked meanwhile, so two asks at
  * once take turns.
  */
-export async function startTap(businessId: string, invoiceId: string): Promise<TapStart> {
+export async function startTap(businessId: string, invoiceId: string, tip = 0): Promise<TapStart> {
   type Settle = { settle: string; number: number; amountCents: number };
   const step = await db.$transaction(async (tx): Promise<TapStart | Settle> => {
     await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${invoiceId} FOR UPDATE`;
     const inv = await tx.invoice.findFirst({ where: { id: invoiceId, businessId } });
     if (!inv) return { ok: false as const, status: 404, error: "Invoice not found" };
     const balanceCents = inv.totalCents - inv.amountPaidCents;
+    // No tips on a deposit (no work has been done yet), or when the owners turned tips off.
+    const tipCents = tip > 0 && inv.kind === "STANDARD" && (await getSettings(tx, businessId)).tipsEnabled ? tip : 0;
     // Only an open invoice that owes something may be charged: a void (or paid) one gets no new tap and no reused one.
     const payable = ["DRAFT", "AWAITING_PAYMENT"].includes(inv.status) && balanceCents > 0;
     const nothing = { ok: false as const, status: 409, error: inv.status === "VOID" ? `Invoice #${inv.number} is void.` : `Invoice #${inv.number} has nothing owing.` };
@@ -47,14 +51,14 @@ export async function startTap(businessId: string, invoiceId: string): Promise<T
     if (!id && !payable) return nothing;
     for (let tries = 0; tries < 2; tries++) {
       if (!id) {
-        id = (await tapIntent({ id: inv.id, businessId, number: inv.number, balanceCents }, tapIntentKey(inv, inv.tapPaymentIntentId))).id;
+        id = (await tapIntent({ id: inv.id, businessId, number: inv.number, balanceCents, tipCents }, tapIntentKey(inv, inv.tapPaymentIntentId, tipCents))).id;
         await tx.invoice.update({ where: { id: inv.id }, data: { tapPaymentIntentId: id } });
       }
       const pi = await tapPi(id);
       // Went through: always recorded, even if the invoice was voided since (settleTap then asks the owners to refund it).
       if (pi.status === "succeeded") return { settle: pi.id, number: inv.number, amountCents: pi.amount_received };
       if (pi.status === "processing") return { ok: false as const, status: 409, error: "The last tap for this invoice is still going through. Wait a moment, then try again." };
-      if (REUSABLE.includes(pi.status) && payable && pi.amount === balanceCents) return { ok: true as const, id: pi.id, clientSecret: pi.client_secret!, amountCents: pi.amount };
+      if (REUSABLE.includes(pi.status) && payable && pi.amount === balanceCents + tipCents && sessionTip(pi.metadata, pi.amount) === tipCents) return { ok: true as const, id: pi.id, clientSecret: pi.client_secret!, amountCents: pi.amount, tipCents };
       if (REUSABLE.includes(pi.status)) await tapCancel(pi.id); // voided, paid, or the amount changed: this one can't be used
       inv.tapPaymentIntentId = pi.id; // the next one replaces it (and gets its own idempotency key)
       id = null;
@@ -68,7 +72,7 @@ export async function startTap(businessId: string, invoiceId: string): Promise<T
   return { ok: true, paid: true, number: step.number, amountCents: step.amountCents, recorded: done?.recorded ?? true };
 }
 
-export type TapInvoice = { id: string; number: number; clientName: string; balanceCents: number; draft: boolean };
+export type TapInvoice = { id: string; number: number; clientName: string; balanceCents: number; draft: boolean; tips: { pct: number; cents: number }[] | null /* null: no tips here */ };
 
 /** Open invoices with something owing, newest first. Drafts too: the job may have just been finished in the driveway. */
 export async function openInvoices(businessId: string, q = ""): Promise<TapInvoice[]> {
@@ -85,7 +89,8 @@ export async function openInvoices(businessId: string, q = ""): Promise<TapInvoi
     },
     include: { client: true }, orderBy: { createdAt: "desc" }, take: 100,
   });
-  return rows.map((i) => ({ id: i.id, number: i.number, clientName: clientName(i.client), balanceCents: i.totalCents - i.amountPaidCents, draft: i.status === "DRAFT" }))
+  const { tipsEnabled } = await getSettings(db, businessId);
+  return rows.map((i) => ({ id: i.id, number: i.number, clientName: clientName(i.client), balanceCents: i.totalCents - i.amountPaidCents, draft: i.status === "DRAFT", tips: tipsEnabled && i.kind === "STANDARD" ? tipOptions(i.totalCents) : null }))
     .filter((i) => i.balanceCents > 0).slice(0, 50);
 }
 
@@ -108,9 +113,10 @@ export async function settleTap(piId: string): Promise<{ invoiceId: string; numb
   if (!inv || inv.businessId !== pi.metadata.businessId) return null;
   const charge = pi.latest_charge as Stripe.Charge | null;
   const fee = (charge?.balance_transaction as Stripe.BalanceTransaction | null)?.fee;
+  const tip = sessionTip(pi.metadata, pi.amount_received); // kept off the invoice
   try {
     await recordPayment({ id: null, businessId: inv.businessId }, {
-      invoiceId: inv.id, method: "CARD", amountCents: pi.amount_received, stripePaymentIntentId: pi.id,
+      invoiceId: inv.id, method: "CARD", amountCents: pi.amount_received - tip, tipCents: tip, stripePaymentIntentId: pi.id,
       reference: tapLabel(charge?.payment_method_details), feeCents: fee ?? undefined,
     });
     return { invoiceId: inv.id, number: inv.number, recorded: true };

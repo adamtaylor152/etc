@@ -46,10 +46,13 @@ export async function removeCredit(user: Owner, creditId: string) {
 export async function recordPaymentKeepingExtra(user: Owner, input: { invoiceId: string; method: PaymentMethod; amountCents: number; reference?: string; note?: string; keepExtra: boolean }) {
   const result = await db.$transaction(async (tx) => {
     const inv = await tx.invoice.findFirstOrThrow({ where: { id: input.invoiceId, businessId: user.businessId } });
-    const { appliedCents, creditCents } = splitOverpayment(inv.totalCents - inv.amountPaidCents, input.amountCents);
+    const split = splitOverpayment(inv.totalCents - inv.amountPaidCents, input.amountCents);
+    // Over by exactly the tip they picked on the invoice page: it's the tip.
+    const tip = split.creditCents > 0 && split.creditCents === inv.tipChosenCents ? split.creditCents : 0;
+    const appliedCents = split.appliedCents, creditCents = split.creditCents - tip;
     if (appliedCents <= 0) throw new TransitionError("This invoice has nothing owing. Add the money as account credit on the client instead.");
     if (creditCents > 0 && !input.keepExtra) throw new TransitionError(`That's ${cad(creditCents)} more than this invoice owes. Tick “keep the extra as account credit” to record it anyway.`);
-    const p = await recordPayment(user, { invoiceId: inv.id, method: input.method, amountCents: appliedCents, reference: input.reference, note: input.note }, tx);
+    const p = await recordPayment(user, { invoiceId: inv.id, method: input.method, amountCents: appliedCents, reference: input.reference, note: input.note, tipCents: tip }, tx);
     if (p && creditCents > 0) {
       const reason = `Credit from overpayment on invoice #${inv.number}`;
       await tx.clientCredit.create({ data: { businessId: user.businessId, clientId: inv.clientId, amountCents: creditCents, reason, paymentId: p.id } });

@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireOwner } from "@/server/auth";
+import { forgetVideos } from "@/server/before-after";
 import { db } from "@/server/db";
 import { enqueue, kickOutbox } from "@/server/email/outbox";
 import { env } from "@/server/env";
@@ -9,9 +10,16 @@ import { safePath } from "@/server/safe-path";
 
 const back = (f: FormData) => { const p = String(f.get("back") ?? "/"); return safePath(p, "/"); };
 
+/** A photo the client may no longer see: the before & after video made from it goes too. */
+async function forgetVideo(businessId: string, id: string) {
+  const a = await db.attachment.findFirst({ where: { id, businessId }, select: { visitId: true } });
+  if (a?.visitId) await forgetVideos(businessId, a.visitId);
+}
+
 export async function photoShare(f: FormData) {
   const user = await requireOwner();
   await db.attachment.updateMany({ where: { id: String(f.get("id")), businessId: user.businessId }, data: { sharedWithClient: f.get("shared") === "1" } });
+  if (f.get("shared") !== "1") await forgetVideo(user.businessId, String(f.get("id")));
   revalidatePath(back(f));
 }
 
@@ -19,6 +27,7 @@ export async function photoShare(f: FormData) {
 export async function photoDelete(f: FormData) {
   const user = await requireOwner();
   await db.attachment.updateMany({ where: { id: String(f.get("id")), businessId: user.businessId }, data: { deletedAt: new Date() } });
+  await forgetVideo(user.businessId, String(f.get("id")));
   revalidatePath(back(f));
 }
 

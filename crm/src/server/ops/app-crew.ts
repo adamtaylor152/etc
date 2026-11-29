@@ -1,5 +1,6 @@
 // The phone app's crew screens: one stop's checklist and signature, and the person's own week of time. Same rules as
 // the crew web pages (src/app/(crew)/stop/[id], /time): only a visit on their own route, and never a price or cost.
+import { tipsByPerson } from "./tips";
 import { addDays, localDayStart, mondayOf, todayLocal, TZ } from "@/server/dates";
 import { db } from "@/server/db";
 import { saveAnswers, visitChecklist, type Answers, type ChecklistItem } from "@/server/ops/checklists";
@@ -81,6 +82,7 @@ export async function myWeek(user: { id: string; businessId: string }, week?: st
   const t = clockTotals(entries, now);
   return {
     monday, prev: addDays(monday, -7), next: addDays(monday, 7), days,
+    tipCents: (await tipsByPerson(user.businessId, monday, addDays(monday, 6), user.id)).get(user.id) ?? 0, // their share of tips that came in this week
     totals: { minutes: t.total, approvedMinutes: clockTotals(entries.filter((e) => e.approvedAt), now).total },
     running: running ? { since: running.startedAt, onVisit: !isGeneral(running) } : null,
   };
