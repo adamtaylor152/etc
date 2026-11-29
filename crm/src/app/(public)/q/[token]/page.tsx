@@ -3,7 +3,7 @@
 import { Download } from "lucide-react";
 import { InvoicePay } from "@/components/invoice-pay";
 import { KeepForm } from "@/components/keep-form";
-import { Done, Help, LinkProblem, PageTitle, Tap, textLink } from "@/components/public/kit";
+import { Done, Help, ExpiredLink, LinkProblem, PageTitle, Tap, textLink } from "@/components/public/kit";
 import { QuoteApprove } from "@/components/quote-approve";
 import { cad } from "@/server/money";
 import { signedMediaPath } from "@/server/media";
@@ -23,7 +23,7 @@ export default async function PublicQuote({ params, searchParams }: PageProps<"/
   const { token } = await params;
   const sp = await searchParams;
   const t = await peekToken(db, token, ["QUOTE"]);
-  if (!t.ok || !t.token.quoteId) return <LinkProblem title="This link has expired">Email {env.helpEmail} and we’ll send a fresh one.</LinkProblem>;
+  if (!t.ok || !t.token.quoteId) return <ExpiredLink />;
   const q = await db.quote.findUniqueOrThrow({ where: { id: t.token.quoteId }, include: { client: true, property: true, lineItems: { orderBy: { sortOrder: "asc" } } } });
   if (q.status === "DRAFT" || q.status === "ARCHIVED") return <LinkProblem title="This quote isn’t available">Get in touch if you have questions: {env.helpEmail}.</LinkProblem>;
   const expired = quoteExpired({ status: q.status, validUntil: dateOnly(q.validUntil) }, todayLocal());

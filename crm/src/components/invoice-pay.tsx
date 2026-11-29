@@ -1,5 +1,5 @@
 // How to pay an invoice balance: Interac e-Transfer with the ETC- reference first (what most clients use), then card
-// (Stripe Checkout, when it is switched on), then cash.
+// (Stripe Checkout, when it is switched on), then cash; the optional tip comes last.
 // One block for the invoice page and for the quote page, where the deposit is due right after approving. It draws no
 // card of its own: the page puts it inside one.
 import { chooseTip, payByCard } from "@/app/(public)/i/[token]/actions";
@@ -46,7 +46,6 @@ export function InvoicePay({ token, quoteToken, balanceCents, allowPartial, etra
 }) {
   return (
     <div className="no-print divide-y divide-line-soft [&>*]:py-5 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
-      {tipOn != null && <TipPicker token={token} totalCents={tipOn} tip={tip} />}
       {etransfer && (
         <section aria-labelledby="pay-etransfer">
           <h3 id="pay-etransfer" className={h3}>Interac e-Transfer</h3>
@@ -81,7 +80,9 @@ export function InvoicePay({ token, quoteToken, balanceCents, allowPartial, etra
           <p className="text-center text-sm text-ink-soft">You’ll type your card on Stripe’s secure page.</p>
         </form>
       )}
-      <p className="text-ink-soft">Or pay the crew in cash.</p>
+      <p className="text-ink-soft">{etransfer || stripeEnabled() ? "Or pay" : "Pay"} the crew in cash.</p>
+      {/* After how to pay: a tip is an extra, and picking one comes back to the top of this card with the new amount. */}
+      {tipOn != null && <TipPicker token={token} totalCents={tipOn} tip={tip} />}
     </div>
   );
 }

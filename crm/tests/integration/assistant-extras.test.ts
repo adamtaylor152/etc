@@ -323,7 +323,7 @@ describe("snow size and add-ons", () => {
     const service = await db.service.create({ data: { businessId: bid, key: "clean_off_cars", name: "Clean off Cars", category: "SNOW", isAddon: true, bookable: false, unitPriceCents: 300, pricingMode: "FIXED" } });
     expect((await callStart(bid, from)).prices).toContain("cleaning the snow off cars $3 for each car");
     expect(JSON.stringify(await tools.services(bid, "x", {}))).toContain("for $3 a car? How many?");
-    expect(await book(bid, number(), { ...once, icemelt: true })).toMatchObject({ ok: true, estimate: "$46", booked: ["Snow shovelling (One-time visit, + ice melt, + clean off 2 cars)"] });
+    expect(await book(bid, number(), { ...once, icemelt: true })).toMatchObject({ ok: true, estimate: "$46", booked: ["Snow shovelling (One-time visit, + ice melt, + 2 cars cleaned off)"] });
     expect(await db.jobLineItem.findFirstOrThrow({ where: { job: { businessId: bid }, name: "Clean off cars" } })).toMatchObject({ totalCents: 600, perVisit: true });
     expect(await db.request.findFirstOrThrow({ where: { businessId: bid, clearCars: 2 } })).toBeTruthy();
     expect((await book(bid, number(), { ...once, clear_cars: 40 })).error).toMatch(/0 to 10/);

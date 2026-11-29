@@ -1,5 +1,5 @@
 // Client OKs (or cancels) a new snow price after we checked their driveway on the satellite view.
-import { Cta, Done, Help, LinkProblem, PageTitle } from "@/components/public/kit";
+import { Cta, Done, Help, ExpiredLink, PageTitle } from "@/components/public/kit";
 import { Card } from "@/components/ui";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
@@ -14,7 +14,7 @@ export const metadata = { title: { absolute: "Your snow price · etc." }, robots
 export default async function PriceChangePage({ params }: PageProps<"/p/[token]">) {
   const { token } = await params;
   const t = await peekToken(db, token, ["PRICE_CHANGE"]);
-  if (!t.ok || !t.token.jobId) return <LinkProblem title="This link has expired">Give us a call or text and we’ll sort it out.</LinkProblem>;
+  if (!t.ok || !t.token.jobId) return <ExpiredLink />;
   const job = await db.job.findUniqueOrThrow({ where: { id: t.token.jobId }, include: { client: true, property: true, lineItems: true } });
   const p = job.pendingPrice as unknown as Pending | null;
   const plan = job.kind === "SNOW_PLAN";

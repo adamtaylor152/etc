@@ -3,14 +3,13 @@
 // Ordered by what a client most often opens it for: what they owe, what is waiting on them, what is coming up, their
 // snow plan, booking more; then the record (past work, invoices, payments) and the settings (card, texts, referral).
 import { redoRefusal } from "@/server/ops/redo";
-import Link from "next/link";
 import { CalendarDays, ChevronRight } from "lucide-react";
 import { ConfirmButton } from "@/components/confirm-button";
 import { CopyField } from "@/components/public/copy-field";
-import { cta, Help, LinkProblem, PageTitle, tap, Tap, textLink, TickRow } from "@/components/public/kit";
+import { cta, ExpiredLink, Help, PageTitle, tap, Tap, textLink, TickRow } from "@/components/public/kit";
 import { Badge, Card, inputCls, Notice } from "@/components/ui";
 import { CARS_KEY, carsOn, extrasOffered, isCars, MAX_CARS } from "@/server/billing/charges";
-import { carsWords } from "@/server/booking/validate";
+import { carsAddOn } from "@/server/booking/validate";
 import { invoiceView } from "@/server/billing/invoice";
 import { visitStatus } from "@/server/status/job";
 import { dateOnly, prettyDate, todayLocal } from "@/server/dates";
@@ -19,7 +18,7 @@ import { env } from "@/server/env";
 import { signedMediaPath } from "@/server/media";
 import { cad } from "@/server/money";
 import { childToken, peekToken } from "@/server/tokens";
-import { currentCharge, snowPrices } from "@/server/ops/drive-size";
+import { currentCharge, snowPrices, type Pending } from "@/server/ops/drive-size";
 import { renewable, renewalSeason } from "@/server/ops/jobs";
 import { addOnServices } from "@/server/ops/visits";
 import { stripeEnabled } from "@/server/stripe";
@@ -41,7 +40,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
   const sp = await searchParams;
   const t = await peekToken(db, token, ["CLIENT_HUB"]);
   if (!t.ok || !t.token.clientId) {
-    return <LinkProblem title="This link has expired"><Link className={textLink} href="/hub">Get a new link by email</Link></LinkProblem>;
+    return <ExpiredLink />;
   }
   const c = await db.client.findUniqueOrThrow({ where: { id: t.token.clientId } });
   const today = todayLocal();
@@ -65,12 +64,16 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
   const creditLeft = (await db.clientCredit.aggregate({ where: { clientId: c.id, appliedToInvoiceId: null }, _sum: { amountCents: true } }))._sum.amountCents ?? 0;
   const payments = await db.payment.findMany({ where: { clientId: c.id }, include: { invoice: { select: { number: true } } }, orderBy: { receivedAt: "desc" }, take: 20 });
   // Scoped links for each quote / invoice / visit report: the same ones every view, and none outlives this hub link.
-  const link = async (purpose: "QUOTE" | "INVOICE" | "VISIT_REPORT", ref: Record<string, string>) => childToken(db, t.token, purpose, { clientId: c.id, ...ref });
+  const link = async (purpose: "QUOTE" | "INVOICE" | "VISIT_REPORT" | "PRICE_CHANGE", ref: Record<string, string>) => childToken(db, t.token, purpose, { clientId: c.id, ...ref });
   const upcoming = visits.filter((v) => v.state !== "COMPLETED" && v.state !== "SKIPPED").reverse();
   const past = visits.filter((v) => v.state === "COMPLETED").slice(0, 10);
   const quoteLinks = await Promise.all(quotes.map((q) => link("QUOTE", { quoteId: q.id })));
   const invoiceLinks = await Promise.all(invoices.map((i) => link("INVOICE", { invoiceId: i.id })));
   const reportLinks = await Promise.all(past.map((v) => link("VISIT_REPORT", { visitId: v.id })));
+  // Snow jobs off the route until a bigger driveway price is settled: the client's OK on the price-change page (the one
+  // the email links to), or a quote from us for an oversized one.
+  const held = (await db.job.findMany({ where: { clientId: c.id, closedAt: null, sizeHoldAt: { not: null } }, include: { property: true }, orderBy: { sizeHoldAt: "asc" } })).filter((j) => j.pendingPrice);
+  const heldLinks = await Promise.all(held.map((j) => ((j.pendingPrice as unknown as Pending).quote ? null : link("PRICE_CHANGE", { jobId: j.id }))));
   const renewTo = await renewalSeason(c.businessId);
   const toRenew = renewTo ? await renewable(c.businessId, renewTo.id, c.id) : []; // one per address: the plans renewPlan copies
   // More than one address in it: each says which. (One driveway: as it always read.)
@@ -78,7 +81,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
   const owing = invoices.filter((i) => i.status === "AWAITING_PAYMENT").reduce((a, i) => a + i.totalCents - i.amountPaidCents, 0);
   const hidden = <input type="hidden" name="t" value={token} />;
   const unpaid = invoices.map((inv, i) => ({ inv, href: `/i/${invoiceLinks[i]}` })).filter(({ inv }) => inv.status === "AWAITING_PAYMENT");
-  const payHere = owing > 0 && stripeEnabled(); // then paying is the page's main action, and "Book a service" steps back
+  const payHere = owing > 0; // then paying is the page's main action, and "Book a service" steps back
   const waiting = quotes.some((q) => q.status === "AWAITING_RESPONSE");
 
   const quotesCard = quotes.length > 0 && (
@@ -106,22 +109,28 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
       {sp.error && <Notice tone="bad">{String(sp.error)}</Notice>}
       <PageTitle title={`Hi ${c.firstName}`} sub="Your visits, quotes and invoices, all in one place. This page is private to you." />
       <div className="grid gap-5">
+        {held.map((j, i) => (
+          <section key={j.id} aria-label="New snow price" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950 sm:p-5">
+            <h2 className="font-display text-lg font-semibold leading-snug">{heldLinks[i] ? "Your snow price needs your OK" : "We’re working out your snow price"}</h2>
+            <p className="mt-1">We checked the driveway at {j.property.formatted.split(",")[0]} and it’s bigger than the size booked. Snow clearing there is on hold until {heldLinks[i] ? "you approve the new price or cancel" : "we send you a price and you approve it"}.</p>
+            {heldLinks[i] && <a href={`/p/${heldLinks[i]}`} className={cta("primary", "mt-3")}>See the new price</a>}
+          </section>
+        ))}
         {owing > 0 && (
           <Card title="What you owe">
             <p className="font-display text-[2.25rem] font-semibold leading-none tabular-nums">{cad(owing)}</p>
-            <ul className="mt-3 divide-y divide-line-soft border-t border-line-soft">{unpaid.map(({ inv, href }) => {
+            <ul className="mt-3 divide-y divide-line-soft border-t border-line-soft">{unpaid.map(({ inv, href }, i) => {
               const view = invoiceView({ ...inv, dueOn: dateOnly(inv.dueOn) }, today);
               return (
-                <li key={inv.id}><a href={href} className={rowLink}>
-                  <span className="min-w-0"><span className="block font-semibold">{inv.subject}</span>
-                    <span className={`block text-sm tabular-nums ${view === "PAST_DUE" ? "font-medium text-red-700" : "text-ink-soft"}`}>Invoice #{inv.number} · {autoPayPending(inv.autoPayState) && inv.autoPayOn ? `card ${inv.autoPayState === "RETRYING" ? "tried again" : "charged"} ${prettyDate(dateOnly(inv.autoPayOn))}` : view === "PAST_DUE" ? `past due, was due ${prettyDate(dateOnly(inv.dueOn))}` : `due ${prettyDate(dateOnly(inv.dueOn))}`}</span></span>
-                  <span className="flex shrink-0 items-center gap-1.5"><span className="font-semibold tabular-nums">{cad(inv.totalCents - inv.amountPaidCents)}</span><span className="font-semibold text-blue">Pay</span><ChevronRight className="size-4 text-ink-faint" strokeWidth={1.75} aria-hidden /></span>
-                </a></li>
+                <li key={inv.id} className="py-3">
+                  <p className="font-semibold">{inv.subject}</p>
+                  <p className={`text-sm tabular-nums ${view === "PAST_DUE" ? "font-medium text-red-700" : "text-ink-soft"}`}>Invoice #{inv.number} · {autoPayPending(inv.autoPayState) && inv.autoPayOn ? `card ${inv.autoPayState === "RETRYING" ? "tried again" : "charged"} ${prettyDate(dateOnly(inv.autoPayOn))}` : view === "PAST_DUE" ? `past due, was due ${prettyDate(dateOnly(inv.dueOn))}` : `due ${prettyDate(dateOnly(inv.dueOn))}`}</p>
+                  {/* Opens the invoice at "How to pay": e-Transfer, card where it is on, or cash. */}
+                  <a href={`${href}#pay`} className={cta(i ? "secondary" : "primary", "mt-2 tabular-nums")} aria-label={`Pay ${cad(inv.totalCents - inv.amountPaidCents)}, invoice #${inv.number}`}>Pay {cad(inv.totalCents - inv.amountPaidCents)}</a>
+                </li>
               );
             })}</ul>
-            {stripeEnabled()
-              ? <form action={hubPayAll} className="mt-3"><input type="hidden" name="t" value={token} /><button className={cta()}>Pay {cad(owing)} by card</button></form>
-              : <p className="mt-3 text-sm text-ink-soft">Open an invoice to see how to pay it.</p>}
+            {stripeEnabled() && unpaid.length > 1 && <form action={hubPayAll}><input type="hidden" name="t" value={token} /><button className={cta("secondary", "tabular-nums")}>Pay all {cad(owing)} by card</button></form>}
           </Card>
         )}
         {waiting && quotesCard}
@@ -137,6 +146,8 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
                   <div className="flex items-start gap-3">
                     <CalendarDays className="mt-0.5 size-[18px] shrink-0 text-ink-soft" strokeWidth={1.75} aria-hidden />
                     <div className="min-w-0 flex-1">
+                      {(v.state === "EN_ROUTE" || v.state === "IN_PROGRESS") && <p><Badge tone="blue">{v.state === "EN_ROUTE" ? "The crew is on the way" : "The crew is here"}</Badge></p>}
+                      {v.job.sizeHoldAt && v.state === "SCHEDULED" && <p><Badge tone="amber">On hold: new price to approve</Badge></p>}
                       <p className="font-semibold tabular-nums">{late ? "Running late: new day to come" : v.scheduledDate ? prettyDate(dateOnly(v.scheduledDate)) : "Date to be confirmed"}{!late && v.scheduledDate && arrivalWords(v, settings.arrivalWindows)}</p>
                       <p className="text-ink-soft">{v.isRedo ? "Free redo: " : ""}{v.job.kind === "SNOW_PLAN" ? "Snow clearing" : v.job.title} · {v.property.formatted}</p>
                     </div>
@@ -179,14 +190,14 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
         )}
         {plans.map((p) => {
           const walk = currentCharge(p.lineItems).walk, cars = carsOn(p.lineItems), carsLine = p.lineItems.find((l) => isCars(l.name));
-          const on = [p.iceMelt && "ice melt", cars > 0 && `cleaning off ${cars} car${cars === 1 ? "" : "s"}`].filter(Boolean);
+          const on = [p.iceMelt && "ice melt", cars > 0 && carsAddOn(cars)].filter(Boolean);
           const per = p.snowBillingMode === "PER_EVENT" ? "per storm" : "per clearing";
           const tiers = p.snowBillingMode === "SEASONAL" ? [] : parseTiers(p.depthTiers);
           return (
-          <Card key={p.id} title="Every-snowfall plan" actions={p.planPausedAt ? <Badge tone="amber">Paused</Badge> : <Badge tone="green">Active</Badge>}>
+          <Card key={p.id} title="Every-snowfall plan" actions={p.planPausedAt ? <Badge tone="amber">Paused</Badge> : p.sizeHoldAt ? <Badge tone="amber">On hold</Badge> : <Badge tone="green">Active</Badge>}>
             <p>{p.property.formatted} · {p.season?.name} · we come when {p.triggerCm ?? p.season?.defaultTriggerCm ?? 2} cm or more falls · {p.snowBillingMode === "SEASONAL"
               ? `${cad(p.seasonalPriceCents ?? 0)} for the season${on.length ? (p.addonsIncluded ? `, ${on.join(" and ")} included` : ` + ${on.join(" + ")}`) : ""}`
-              : `${tiers.length ? "from " : ""}${cad(p.pricePerPushCents ?? 3000)} per ${p.snowBillingMode === "PER_EVENT" ? "storm" : "clearing"}${p.iceMelt ? " + ice melt" : ""}${walk ? " + extra sidewalk" : ""}${cars ? ` + ${carsWords(cars)}` : ""}`}.</p>
+              : `${tiers.length ? "from " : ""}${cad(p.pricePerPushCents ?? 3000)} per ${p.snowBillingMode === "PER_EVENT" ? "storm" : "clearing"}${p.iceMelt ? " + ice melt" : ""}${walk ? " + extra sidewalk" : ""}${cars ? ` + ${carsAddOn(cars)}` : ""}`}.</p>
             {tiers.length > 0 && <p className="mt-1 text-sm text-ink-soft">By snow depth: {describeTiers(tiers, p.pricePerPushCents ?? 3000, cad)}.</p>}
             {/* Add-ons are charged with each clearing, so not on a season-price plan, and not while a new price is waiting for an OK. */}
             {!p.sizeHoldAt && p.snowBillingMode !== "SEASONAL" && (
@@ -196,7 +207,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
                   {([["iceMelt", "Ice melt", p.iceMelt, iceMeltCents], ["extraWalk", "Extra sidewalk (corner lot or long walk)", walk > 0, walk || prices.walk]] as const).map(([key, label, on, cents]) => (
                     <li key={key}>
                       <form action={hubPlanAddOn} className="flex items-center justify-between gap-3 py-2">{hidden}<input type="hidden" name="jobId" value={p.id} /><input type="hidden" name="addon" value={key} /><input type="hidden" name="on" value={on ? "0" : "1"} />
-                        <span className="min-w-0"><span className="block font-semibold">{label}</span><span className="block text-sm text-ink-soft tabular-nums">{on ? "On · " : "+"}{cad(cents)} {per}</span></span>
+                        <span className="min-w-0"><span className="block font-semibold">{label}</span><span className="block text-sm text-ink-soft tabular-nums">{on ? "" : "+"}{cad(cents)} {per}</span></span>
                         <button role="switch" aria-checked={on} aria-label={`${label}: ${on ? "on, tap to turn off" : "off, tap to add"}`} className="group flex min-h-11 shrink-0 items-center gap-2 rounded-lg pl-2 font-semibold">
                           <span className={`w-7 text-right text-sm ${on ? "text-navy" : "text-ink-soft"}`}>{on ? "On" : "Off"}</span>
                           <span className={`flex h-8 w-14 items-center rounded-full border p-0.5 ${on ? "justify-end border-blue bg-blue" : "justify-start border-line bg-line group-hover:border-ink-faint/60"}`}><span className="size-6 rounded-full bg-white shadow-sm" /></span>
@@ -206,7 +217,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
                   ))}
                   {(carsCents != null || cars > 0) && (
                     <li><form action={hubPlanAddOn} className="flex items-center justify-between gap-3 py-2">{hidden}<input type="hidden" name="jobId" value={p.id} /><input type="hidden" name="addon" value="clearCars" /><input type="hidden" name="on" value="1" />
-                      <span className="min-w-0"><span className="block font-semibold">Clean off cars</span><span className="block text-sm text-ink-soft tabular-nums">{cars > 0 ? `${cars} on · ` : "+"}{cad(carsLine?.unitPriceCents ?? carsCents ?? 0)} a car, per visit</span></span>
+                      <span className="min-w-0"><span className="block font-semibold">Clean off cars</span><span className="block text-sm text-ink-soft tabular-nums">{cars > 0 ? "" : "+"}{cad(carsLine?.unitPriceCents ?? carsCents ?? 0)} a car, per visit</span></span>
                       <span className="flex shrink-0 items-center gap-2"><CarsSelect name="cars" from={0} value={cars} /><Tap>Save</Tap></span>
                     </form></li>
                   )}

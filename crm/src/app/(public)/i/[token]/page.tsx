@@ -4,7 +4,7 @@ import { Download } from "lucide-react";
 import { stripeEnabled } from "@/server/stripe";
 import { InvoicePay } from "@/components/invoice-pay";
 import { FieldError, KeepForm } from "@/components/keep-form";
-import { Done, Help, LinkProblem, PageTitle, Tap, TotalRow, cta, textLink } from "@/components/public/kit";
+import { Done, Help, ExpiredLink, LinkProblem, PageTitle, Tap, TotalRow, cta, textLink } from "@/components/public/kit";
 import { Badge, Card, inputCls, Notice } from "@/components/ui";
 import { InvoiceBadge } from "@/components/status";
 import { invoiceView } from "@/server/billing/invoice";
@@ -29,7 +29,7 @@ export default async function PublicInvoice({ params, searchParams }: PageProps<
   const { token } = await params;
   const sp = await searchParams;
   const t = await peekToken(db, token, ["INVOICE"]);
-  if (!t.ok || !t.token.invoiceId) return <LinkProblem title="This link has expired">Email {env.helpEmail} and we’ll send a fresh one.</LinkProblem>;
+  if (!t.ok || !t.token.invoiceId) return <ExpiredLink />;
   const inv = await db.invoice.findUniqueOrThrow({
     where: { id: t.token.invoiceId },
     include: { client: true, lineItems: { orderBy: { sortOrder: "asc" } } },
@@ -67,7 +67,7 @@ export default async function PublicInvoice({ params, searchParams }: PageProps<
             </div>
             {tip > 0 && tip === inv.tipChosenCents && <p className="mt-3 text-sm tabular-nums text-ink-soft">Plus your {cad(tip)} tip: <b className="font-semibold text-navy">{cad(balance + tip)}</b> in all. Thank you!</p>}
             {inv.amountPaidCents > 0 && <p className="mt-3 text-sm text-ink-soft tabular-nums">{cad(inv.amountPaidCents)} of {cad(inv.totalCents)} already paid. Thank you.</p>}
-            <a href="#pay" className={cta("primary", "no-print mt-4")}>{tip > 0 && tip === inv.tipChosenCents ? `Pay ${cad(balance + tip)}` : tips ? "Pay or add a tip" : "How to pay"}</a>
+            <a href="#pay" className={cta("primary", "no-print mt-4")}>See how to pay {cad(balance + (tip === inv.tipChosenCents ? tip : 0))}</a>
           </Card>
         ) : inv.status === "PAID" ? (
           <Done title="Paid in full. Thank you.">

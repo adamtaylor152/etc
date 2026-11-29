@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element -- private photos/signatures via signed URLs, not optimizable */
 // Visit report for the client: before & after photos from one visit (linked from the "all done" email).
 import type { Answers, ChecklistItem } from "@/server/ops/checklists";
-import { Help, LinkProblem, PageTitle, tap } from "@/components/public/kit";
+import { Help, ExpiredLink, PageTitle, tap } from "@/components/public/kit";
 import { Badge, Card, Dl } from "@/components/ui";
 import { beforeAfter } from "@/server/before-after";
 import { carsPlanned, parseOverrides } from "@/server/billing/charges";
@@ -18,7 +18,7 @@ export const metadata = { title: { absolute: "Your job report · etc." } };
 export default async function VisitReport({ params }: PageProps<"/v/[token]">) {
   const { token } = await params;
   const t = await peekToken(db, token, ["VISIT_REPORT"]);
-  if (!t.ok || !t.token.visitId) return <LinkProblem title="This link has expired">Get in touch and we’ll send your photos again.</LinkProblem>;
+  if (!t.ok || !t.token.visitId) return <ExpiredLink />;
   const v = await db.visit.findUniqueOrThrow({
     where: { id: t.token.visitId },
     include: { property: true, job: { include: { lineItems: true } }, extras: true, attachments: { where: { deletedAt: null, sharedWithClient: true }, orderBy: { createdAt: "asc" } } },
@@ -34,10 +34,17 @@ export default async function VisitReport({ params }: PageProps<"/v/[token]">) {
   const shown = vc ? (vc.items as ChecklistItem[]).filter((i) => i.showClient && i.type !== "PHOTO") : [];
   const answer = (i: ChecklistItem) => { const a = (vc!.answers as Answers)[i.id]; return i.type === "CHECKBOX" ? (a === true ? "✓ Done" : "—") : i.type === "YESNO" ? (a === "yes" ? "Yes" : a === "no" ? "No" : "—") : a == null || a === "" ? "—" : String(a); };
   const asked = v.state === "COMPLETED" ? carsPlanned(v.job, { ...v, overrides: parseOverrides(v.lineOverrides) }, v.extras) : 0;
+  const facts: [string, string | number | null][] = [
+    ["Snow", v.depthCm ? `${v.depthCm} cm` : null],
+    ["Ice melt", v.state === "COMPLETED" && v.iceMeltApplied ? "Yes" : null],
+    ["Cars cleaned off", Math.min(asked, v.carsCleared ?? asked) || null],
+  ];
   return (
     <>
-      <PageTitle eyebrow={prettyDate(dateOnly(v.scheduledDate))} aside={v.state === "COMPLETED" ? <Badge tone="green">Done</Badge> : undefined}
-        title={<>{v.state === "COMPLETED" ? "All done" : "Your visit"}: {v.property.formatted}</>} />
+      {/* What was done, where, when. */}
+      <PageTitle eyebrow="Visit report" aside={v.state === "COMPLETED" ? <Badge tone="green">Done</Badge> : undefined}
+        title={`${v.job.kind === "SNOW_PLAN" ? "Snow clearing" : v.job.title} at ${v.property.formatted.split(",")[0]}`}
+        sub={<span className="tabular-nums">{v.completedAt ? `Finished ${prettyDateTime(v.completedAt)}` : v.scheduledDate ? prettyDate(dateOnly(v.scheduledDate)) : "Date to be confirmed"}</span>} />
       <div className="grid gap-5">
         {video && (
           <div id="video" className={`scroll-mt-4 overflow-hidden rounded-xl border border-line bg-navy shadow-card ${video.upright ? "mx-auto max-w-md" : ""}`}>
@@ -46,15 +53,7 @@ export default async function VisitReport({ params }: PageProps<"/v/[token]">) {
               : <img src={video.gif} alt="Before and after" className="block w-full" />}
           </div>
         )}
-        <Card>
-          <Dl rows={[
-            ["Job", v.job.kind === "SNOW_PLAN" ? "Snow clearing" : v.job.title],
-            ["Finished", v.completedAt ? prettyDateTime(v.completedAt) : null],
-            ["Snow", v.depthCm ? `${v.depthCm} cm` : null],
-            ["Ice melt", v.state === "COMPLETED" && v.iceMeltApplied ? "Yes" : null],
-            ["Cars cleaned off", Math.min(asked, v.carsCleared ?? asked) || null],
-          ]} />
-        </Card>
+        {facts.some(([, value]) => value != null) && <Card><Dl rows={facts} /></Card>}
         {shown.length > 0 && <Card title="What we did"><Dl rows={shown.map((i) => [i.label, answer(i)] as [string, string])} /></Card>}
         {[["BEFORE", "Before"], ["AFTER", "After"], ["PROOF", "More photos"], ["OTHER", "More photos"]].map(([k, label]) => group(k).length > 0 && (
           <Card key={k} title={label}>
@@ -67,6 +66,7 @@ export default async function VisitReport({ params }: PageProps<"/v/[token]">) {
             </div>
           </Card>
         ))}
+        {v.attachments.length === 0 && <Card title="Photos"><p className="text-ink-soft">{v.state === "COMPLETED" ? "There are no photos from this visit." : "Photos show here once the job is done."}</p></Card>}
         {sig && <Card title="Signed off"><div className="flex items-center gap-3"><img src={signedMediaPath(sig.attachmentId, "sm", 30)} alt={`Signature of ${sig.signerName}`} className="h-14 w-36 shrink-0 rounded-lg border border-line bg-white object-contain" /><span>{sig.signerName}<span className="block text-sm text-ink-soft">{sig.statement}</span></span></div></Card>}
       </div>
       {redo && <p className="mt-5"><a href={`/redo/${encodeURIComponent(token)}`} className={tap()}>{redo}</a></p>}

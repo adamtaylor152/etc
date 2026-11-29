@@ -116,12 +116,12 @@ export function QuoteApprove({ token, lines, options, chosen, discount, tax, tax
       {undecided ? canAct && (
         <Card title="Your total"><p className="text-ink-soft">Choose an option above to see your total.</p></Card>
       ) : (
-        <Card title={canAct ? "Your total" : undefined}>
+        <Card>
           <dl className="space-y-2">
             {(discountCents > 0 || (taxCents > 0 && !taxIncluded)) && <TotalRow muted label="Subtotal" value={cad(subtotalCents)} />}
             {discountCents > 0 && <TotalRow muted label={<>Discount{discount.discountType === "PERCENT" && ` (${discount.discountValue / 100}%)`}</>} value={`−${cad(discountCents)}`} />}
             {taxCents > 0 && !taxIncluded && <TotalRow muted label={taxName} value={cad(taxCents)} />}
-            <TotalRow strong label={<>Total{taxIncluded && <span className="block text-sm font-normal text-ink-soft">includes {taxName} {cad(taxCents)}</span>}</>} value={cad(total)} />
+            <TotalRow strong label={<>{canAct ? "Your total" : "Total"}{taxIncluded && <span className="block text-sm font-normal text-ink-soft">includes {taxName} {cad(taxCents)}</span>}</>} value={cad(total)} />
             {canAct && dueNow > 0 && <TotalRow label={<>Deposit due when you approve{deposit?.required && <span className="block text-sm text-ink-soft">Needed to book your date</span>}</>} value={<span className="font-semibold">{cad(dueNow)}</span>} />}
           </dl>
         </Card>

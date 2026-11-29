@@ -1,6 +1,7 @@
 // Pieces shared by the client-facing pages (token links: quote, invoice, hub, booking…). They sit on top of the main
 // kit (ui.tsx) and add what a homeowner on a phone needs: bigger type, one tall full-width action, calm done states.
 import type { ComponentProps, ReactNode } from "react";
+import Link from "next/link";
 import { CircleAlert, CircleCheck, Info } from "lucide-react";
 import { prettyPhone } from "@/components/phone";
 
@@ -72,6 +73,16 @@ export function LinkProblem({ title, children }: { title: ReactNode; children?: 
   );
 }
 
+/** A link that has run out or was cut off. Their own page lists their quotes, invoices and visits with fresh links, so every one of these offers the way back to it. */
+export function ExpiredLink() {
+  return (
+    <LinkProblem title="This link has expired">
+      <p>It may be old, or cut off when it was copied. Enter your email and we’ll send a new link to your page, with your quotes, invoices and visits.</p>
+      <Link href="/hub" className={cta("primary", "mt-4")}>Get a new link by email</Link>
+    </LinkProblem>
+  );
+}
+
 /** A big tick row: the whole row is the target, the box shows the state, a price can sit on the right. */
 export function TickRow({ children, price, className = "", ...p }: Omit<ComponentProps<"input">, "type"> & { price?: ReactNode }) {
   return (
@@ -93,12 +104,18 @@ export function TotalRow({ label, value, strong, muted }: { label: ReactNode; va
   );
 }
 
+const helpLink = "inline-flex min-h-11 items-center font-semibold text-navy underline underline-offset-2 hover:text-blue";
+
 /** "Questions? Call or email": the same closing line under every client page. */
-export function Help({ phone, email, children }: { phone: string; email: string; children?: ReactNode }) {
+export function Help({ phone, email }: { phone: string; email: string }) {
   return (
-    <p className="no-print mt-6 text-center text-sm text-ink-soft">
-      {children}{children && " "}Questions? Call <a href={`tel:+1${phone.replace(/\D/g, "")}`} className="font-semibold text-navy underline underline-offset-2">{prettyPhone(phone)}</a> or email{" "}
-      <a href={`mailto:${email}`} className="font-semibold text-navy underline underline-offset-2">{email}</a>.
-    </p>
+    <div className="no-print mt-6 text-center text-sm text-ink-soft">
+      <p>Questions? Call or email us.</p>
+      {/* Each link is its own 44px target: inside a sentence they were one line of text tall. */}
+      <p className="flex flex-wrap justify-center gap-x-5">
+        <a href={`tel:+1${phone.replace(/\D/g, "")}`} className={helpLink}>{prettyPhone(phone)}</a>
+        <a href={`mailto:${email}`} className={helpLink}>{email}</a>
+      </p>
+    </div>
   );
 }

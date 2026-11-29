@@ -1,9 +1,9 @@
 // Public booking endpoint for etccrew.ca/book.html (cross-origin). Same rules as the Python /api/bookings:
 // 16KB cap, honeypot, 5 bookings / 10 min / IP, identical validation and estimate.
 import { leadSourceFromUtm } from "@/server/clients";
-import { bookingPrices, placeBooking } from "@/server/booking/create";
+import { bookingPrices, nextSteps, placeBooking } from "@/server/booking/create";
 import { recordReferral } from "@/server/ops/marketing";
-import { BookingError, bookingLabels, requireTerms, validate } from "@/server/booking/validate";
+import { BookingError, bookingLabels, requireTerms, serviceLines, validate } from "@/server/booking/validate";
 import { todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { enqueueSms, kickOutbox } from "@/server/email/outbox";
@@ -61,5 +61,6 @@ export async function POST(req: Request) {
   if (res.clientCreated && data.offers === true) await db.client.updateMany({ where: { id: res.clientId, emailMarketingConsentAt: null }, data: { emailMarketingConsentAt: new Date(), emailMarketingConsentSource: "booking form" } });
   if (typeof data.ref === "string") await recordReferral(bid, res.clientId, data.ref.slice(0, 20), res.clientCreated).catch((e) => console.error("referral", e));
   console.info(`booking ${res.number} saved`);
-  return json(req, 201, { ok: true, id: res.number, estimate: booking.estimate, ...(res.uploadUrl ? { uploadUrl: res.uploadUrl } : {}) });
+  // `lines` and `next`: what the CRM's own /book page shows after booking (what was booked, and what happens now).
+  return json(req, 201, { ok: true, id: res.number, estimate: booking.estimate, ...(res.uploadUrl ? { uploadUrl: res.uploadUrl } : {}), lines: serviceLines(booking), next: nextSteps(booking, res, booking.email) });
 }
