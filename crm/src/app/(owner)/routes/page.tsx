@@ -171,7 +171,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
                             )}
                             <span className="mt-0.5 block text-sm text-ink-soft">
                               {clientName(v.job.client)} · {v.isRedo ? <span className="font-semibold text-red-700">Redo</span> : v.isReturn ? <span className="font-semibold text-navy">Return visit</span> : v.job.kind === "SNOW_PLAN" ? "Every snowfall" : v.job.title}
-                              {v.iceMeltApplied || v.job.iceMelt ? " · ice melt" : ""}{cars.get(v.id) ? ` · ${carsWords(cars.get(v.id)!)}` : ""}{v.pushNumber && v.pushNumber > 1 ? ` · push ${v.pushNumber}` : ""}
+                              {(v.state !== "COMPLETED" && v.job.kind === "SNOW_PLAN" ? v.job.iceMelt : v.iceMeltApplied) ? " · ice melt" : ""}{cars.get(v.id) ? ` · ${carsWords(cars.get(v.id)!)}` : ""}{v.pushNumber && v.pushNumber > 1 ? ` · push ${v.pushNumber}` : ""}
                               {v.assignees.length > 0 && ` · ${team.filter((u) => v.assignees.some((a) => a.userId === u.id)).map(who).join(", ")}`}
                               {times.usual.has(v.id) && ` · usually ${times.usual.get(v.id)} min`}
                             </span>

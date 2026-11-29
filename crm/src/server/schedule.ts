@@ -20,6 +20,9 @@ export const personName = (u: { name: string | null; email: string }) => u.name 
 /** Whoever a piece of work is given to. Someone who has left doesn't count, unless it is their own page asking (`keep`). */
 const people = (list: { user: { id: string; name: string | null; email: string; color: string; active: boolean } }[], keep?: string) => list.filter(({ user: u }) => u.active || u.id === keep).map(({ user: u }) => ({ id: u.id, name: personName(u), color: u.color }));
 
+/** A request's assessment is a task named after the request; on screen it is named after the client. */
+export const isAssessment = (title: string) => /^Assessment: request #\d+$/.test(title);
+export const taskLabel = (title: string, client?: string) => (isAssessment(title) && client ? `Assessment · ${client}` : title);
 export async function team(businessId: string): Promise<Person[]> {
   const users = await db.user.findMany({ where: { businessId, active: true }, orderBy: { createdAt: "asc" } });
   return users.map((u) => ({ id: u.id, name: personName(u), color: u.color }));
@@ -40,7 +43,6 @@ export async function calendarItems(businessId: string, from = addDays(todayLoca
   const clients = new Map((clientIds.length ? await db.client.findMany({ where: { id: { in: clientIds } } }) : []).map((c) => [c.id, clientName(c)]));
   const items: CalItem[] = [];
   const unscheduled: CalItem[] = [];
-  const goers = new Map<string, Person[]>(); // who is going to an assessment
   for (const v of visits) {
     const p = people(v.assignees, keep);
     const d = dateOnly(v.scheduledDate);
@@ -53,14 +55,13 @@ export async function calendarItems(businessId: string, from = addDays(todayLoca
     };
     (d ? items : unscheduled).push(it);
   }
-  const assessed = new Set(requests.map((r) => `Assessment: request #${r.number}`)); // also a task, for whoever's going: one block, not two
+  const going = new Set<string>(); // assessments someone has as a task: that block stands for both
   for (const t of tasks) {
-    const ofRequest = assessed.has(t.title) && requests.find((r) => t.title === `Assessment: request #${r.number}` && t.startAt?.getTime() === r.assessmentAt?.getTime()); // moved on its own = still shown
-    if (ofRequest) { goers.set(ofRequest.id, people(t.assignees, keep)); continue; }
+    if (isAssessment(t.title)) going.add(t.title);
     const p = people(t.assignees, keep);
     const d = dateOnly(t.date);
     const it: CalItem = {
-      id: t.id, kind: t.kind === "EVENT" ? "event" : "task", title: t.title, sub: t.clientId ? clients.get(t.clientId) ?? "" : t.kind === "EVENT" ? "Event" : "Task",
+      id: t.id, kind: t.kind === "EVENT" ? "event" : "task", title: taskLabel(t.title, t.clientId ? clients.get(t.clientId) : undefined), sub: t.clientId ? clients.get(t.clientId) ?? "" : t.kind === "EVENT" ? "Event" : "Task",
       start: !t.allDay && t.startAt ? t.startAt.toISOString() : d ?? "", end: !t.allDay && t.endAt ? t.endAt.toISOString() : undefined, allDay: t.allDay || !t.startAt,
       color: p[0]?.color ?? KIND_COLOR[t.kind === "EVENT" ? "event" : "task"], done: !!t.completedAt, late: !!d && d < today && !t.completedAt, editable: true,
       href: `/tasks/${t.id}`, people: p,
@@ -68,9 +69,10 @@ export async function calendarItems(businessId: string, from = addDays(todayLoca
     (d ? items : unscheduled).push(it);
   }
   for (const r of requests) {
+    if (going.has(`Assessment: request #${r.number}`)) continue;
     items.push({
       id: r.id, kind: "assessment", title: `Assessment · ${clientName(r.client)}`, sub: r.property?.formatted.split(",")[0] ?? "", start: r.assessmentAt!.toISOString(),
-      allDay: false, color: goers.get(r.id)?.[0]?.color ?? KIND_COLOR.assessment, done: r.status === "CONVERTED", late: false, editable: false, href: `/requests/${r.id}`, people: goers.get(r.id) ?? [],
+      allDay: false, color: KIND_COLOR.assessment, done: r.status === "CONVERTED", late: false, editable: false, href: `/requests/${r.id}`, people: [],
     });
   }
   // Conflict warnings (double-booked, day off, time off, outside hours) for upcoming, not-done items.
@@ -78,7 +80,7 @@ export async function calendarItems(businessId: string, from = addDays(todayLoca
   for (const it of items) {
     if (it.done || it.kind === "assessment") continue;
     const b = av.busy.find((x) => x.id === it.id);
-    if (b && b.date >= today) it.warnings = conflicts(b, av.busy, av.people, av.timeOff);
+    if (b && b.date >= today) it.warnings = conflicts(b, av.busy, av.people, av.timeOff).filter((w) => !(it.snow && w.endsWith("(their day off)"))); // a storm is worked on days off
   }
   return { items, unscheduled };
 }

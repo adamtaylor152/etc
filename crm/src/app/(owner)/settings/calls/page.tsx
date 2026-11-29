@@ -45,7 +45,7 @@ export default async function CallSettings({ searchParams }: PageProps<"/setting
                 {named.map((u) => (
                   <label key={u.id} className={`${chip} ${u.phone ? "" : "cursor-not-allowed opacity-60"}`}>
                     <input type="checkbox" name="userIds" value={u.id} defaultChecked={!!u.phone && s.callUserIds.includes(u.id)} disabled={!u.phone} />
-                    {u.name}<span className="font-normal text-ink-soft tabular-nums">{u.phone ? prettyPhone(u.phone) : "no phone number"}</span>
+                    {u.name}<span className="whitespace-nowrap font-normal text-ink-soft tabular-nums">{u.phone ? prettyPhone(u.phone) : "no phone number"}</span>
                   </label>
                 ))}
               </div>
@@ -87,7 +87,7 @@ export default async function CallSettings({ searchParams }: PageProps<"/setting
         <Card title="Missed calls">
           <KeepForm action={saveMissedCalls} className="scroll-mt-24">
                 <SwitchRow name="missedCallText" defaultChecked={s.missedCallText} label="Text back a caller nobody answered" description="“Sorry we missed your call! Reply here by text, or book at…”">
-                  <InlineField>Between
+                  <InlineField>Between{" "}
                     <select name="missedCallFromHour" defaultValue={s.missedCallFromHour} aria-label="From" className={inlineCls}>{hours.slice(0, 24).map((h) => <option key={h} value={h}>{hour(h)}</option>)}</select> and
                     <select name="missedCallToHour" defaultValue={s.missedCallToHour} aria-label="To" className={inlineCls}>{hours.slice(1).map((h) => <option key={h} value={h}>{hour(h)}</option>)}</select></InlineField>
                   <p className="max-w-[70ch] text-xs text-ink-soft">Once per number per day, never to a number that texted STOP, and a “Call back” task lands on today. A call missed outside those hours gets its text when they start. Calls your phone’s voicemail picked up count as answered, so they get no text.</p>

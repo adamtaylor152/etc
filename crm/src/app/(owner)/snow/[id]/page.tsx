@@ -71,7 +71,7 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
         <Stat label="To do" value={open} tone={open > 0 && bylaw?.level === "over" ? "bad" : open > 0 && bylaw?.level === "soon" ? "warn" : undefined} />
         <Stat label="Done" value={done} tone={done > 0 ? "good" : undefined} />
         <Stat label="Skipped" value={skipped} />
-        <Stat label="Billed so far" value={cad(charges._sum.totalCents ?? 0)} />
+        <Stat label="Charged so far" value={cad(charges._sum.totalCents ?? 0)} />
       </div>
       {total > 0 && (
         <div className="mb-6 flex items-center gap-3">
@@ -126,7 +126,7 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
                 <div className="flex-1"><Field label="Measured depth (cm)"><Input name="cm" type="number" inputMode="numeric" min={0} max={300} defaultValue={ev.measuredCm ?? ""} required /></Field></div>
                 <Button variant="secondary">Update depth</Button>
               </form>
-              <p className="mt-1.5 text-xs text-ink-soft">Deeper adds plans that now qualify; shallower skips visits not started yet.</p>
+              <p className="mt-1.5 text-xs text-ink-soft">Deeper adds plans that now qualify; shallower skips visits not started yet.{ev.autoPushes.length > 0 && " Clearings finished before an extra day was added keep the depth they were done at."}</p>
               <div className="mt-4 space-y-3 border-t border-line-soft pt-4">
                 {/* Two taps, the second naming what it adds (the server checks the number). A new push closes it again. */}
                 <details key={ev.pushCount} className="group">

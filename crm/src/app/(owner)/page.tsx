@@ -15,7 +15,7 @@ import { visitProgress } from "@/server/progress";
 import { JOB_STATUS_LABEL } from "@/server/status/job";
 import { clientName, jobsWithStatus } from "@/server/queries";
 import { dayProgress } from "@/server/runner";
-import { personName, team } from "@/server/schedule";
+import { isAssessment, taskLabel, personName, team } from "@/server/schedule";
 
 export const metadata = { title: "Home" };
 
@@ -92,6 +92,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const topOwing = [...owingBy.values()].sort((a, b) => Number(b.late) - Number(a.late) || b.cents - a.cents).slice(0, 3);
   const jcount = (s: string) => jobs.filter((j) => j.status === s).length;
 
+  const taskIds = tasksToday.flatMap((t) => (t.clientId && isAssessment(t.title) ? [t.clientId] : []));
+  const taskClients = new Map((taskIds.length ? await db.client.findMany({ where: { id: { in: taskIds } } }) : []).map((c) => [c.id, clientName(c)]));
   type Appt = { key: string; title: string; sub: string; href: string; done: boolean; skipped?: boolean; time: string; people: { id: string; name: string; color: string }[] };
   const appts: Appt[] = [
     ...visitsToday.map((v) => ({
@@ -100,7 +102,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
       people: v.assignees.map((a) => ({ id: a.user.id, name: personName(a.user), color: a.user.color })),
     })),
     ...tasksToday.map((t) => ({
-      key: t.id, title: t.title, sub: t.kind === "EVENT" ? "Event" : "Task", href: `/tasks/${t.id}`, done: !!t.completedAt,
+      key: t.id, title: taskLabel(t.title, t.clientId ? taskClients.get(t.clientId) : undefined), sub: t.kind === "EVENT" ? "Event" : "Task", href: `/tasks/${t.id}`, done: !!t.completedAt,
       time: !t.allDay && t.startAt ? t.startAt.toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" }) : "Any time",
       people: t.assignees.map((a) => ({ id: a.user.id, name: personName(a.user), color: a.user.color })),
     })),

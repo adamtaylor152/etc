@@ -204,7 +204,7 @@ export async function jobProfit(businessId: string, jobId: string) {
   const billed = invoiced + (unbilled._sum.totalCents ?? 0);
   // Nothing billed yet: estimate from the job's line items (per visit × visits, or the fixed price), like Jobber does.
   const perVisit = job.lineItems.reduce((n, l) => n + l.totalCents, 0);
-  const revenue = billed || (job.billingType === "FIXED_PRICE" ? job.totalCents ?? perVisit : perVisit * Math.max(1, job.visits.length));
+  const revenue = billed || (job.snowBillingMode === "SEASONAL" ? job.seasonalPriceCents ?? 0 : job.billingType === "FIXED_PRICE" ? job.totalCents ?? perVisit : perVisit * Math.max(1, job.visits.length));
   return { ...profitOf(revenue, time.map((t) => ({ minutes: t.minutes, hourlyCostCents: t.user.hourlyCostCents })), expenses), time, expenses,
     expected: !billed && !job.visits.some((v) => v.state === "COMPLETED"), // nothing done or billed yet: a forecast
     uncosted: [...new Map(time.filter((t) => t.minutes && !t.user.hourlyCostCents).map((t) => [t.userId, t.user.name || t.user.email.split("@")[0]]))].map(([id, name]) => ({ id, name })) };

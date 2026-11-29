@@ -28,7 +28,7 @@ export default async function TeamSchedule({ searchParams }: PageProps<"/schedul
     const v = visitState.get(b.id);
     return {
       key: b.id, kind: (v ? "visit" : "task") as BoardCard["kind"], id: b.id, title: b.label, sub: v ? v.property.formatted.split(",")[0] : "Task", time: b.start != null ? prettyMinutes(b.start) : "",
-      userIds: b.userIds, date: b.date, done: v ? v.state === "COMPLETED" : false, warnings: v?.state === "COMPLETED" ? [] : conflicts(b, av.busy, av.people, av.timeOff).filter((x) => !x.endsWith("isn't working then (their day off)")), // the lane says whose day off it is, once
+      userIds: b.userIds, date: b.date, done: v ? v.state === "COMPLETED" : false, warnings: v?.state === "COMPLETED" ? [] : conflicts(b, av.busy, av.people, av.timeOff).filter((x) => !/isn't working then \((their day off|time off|closed)/.test(x)), // the lane says who is off, once
       confirmed: !!v?.confirmedAt, href: v ? `/visits/${b.id}` : `/tasks/${b.id}`, movable: v ? v.state === "SCHEDULED" && !v.snowEventId : true,
     };
   });

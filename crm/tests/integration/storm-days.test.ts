@@ -106,11 +106,35 @@ it("a stop the client waved off for the other storm an hour ago isn't added for 
   expect(await addStormDays(s.now, [])).toBe(0);
 });
 
+it("an extra day leaves a per-storm charge to the whole storm, and prices a late round by what it cleared", async () => {
+  const s = await setup();
+  const once = await s.plan({ snowBillingMode: "PER_EVENT", depthTiers: [{ fromCm: 12, addCents: 1500 }] });
+  const late = await s.plan({}, { state: "SCHEDULED", completedAt: null });
+  await s.plan();
+  await db.snowEvent.update({ where: { id: s.ev.id }, data: { measuredCm: 8 } });
+  expect(await addStormDays(s.now, [])).toBe(2); // the late one has its first round open
+  const first = (jobId: string) => db.visit.findFirstOrThrow({ where: { jobId, pushNumber: 1 } });
+  expect((await first(once.id)).depthCm).toBeNull();
+  // Cleared a day after the rest, long enough ago for its own next day: its depth is kept too.
+  await db.visit.update({ where: { id: (await first(late.id)).id }, data: { state: "COMPLETED", completedAt: new Date(s.now.getTime() - 25 * H) } });
+  expect(await addStormDays(s.now, [])).toBe(1);
+  expect((await first(late.id)).depthCm).toBe(8);
+});
+
+it("a stop skipped as too shallow in another storm doesn't hold back this one's next day", async () => {
+  const s = await setup();
+  const j = await s.plan();
+  const two = await db.snowEvent.create({ data: { businessId: s.user.businessId, seasonId: s.ev.seasonId, number: 2, name: "Second storm", status: "ACTIVE", measuredCm: 1, activatedAt: new Date(s.now.getTime() - 10 * H) } });
+  await db.visit.create({ data: { businessId: s.user.businessId, jobId: j.id, propertyId: j.propertyId, snowEventId: two.id, pushNumber: 1, scheduledDate: toDbDate(todayLocal()), source: "SNOW_EVENT", state: "SKIPPED", skippedAt: new Date(s.now.getTime() - H), skipReason: "BELOW_TRIGGER" } });
+  expect(await addStormDays(s.now, [])).toBe(1);
+});
+
 it("ice melt turned off reaches the visits still to do", async () => {
   const s = await setup();
   const j = await s.plan({ iceMelt: true });
   expect(await addStormDays(s.now, [])).toBe(1);
   expect((await s.second(j.id))[0].iceMeltApplied).toBe(true);
+  await transitionVisit(s.user, (await s.second(j.id))[0].id, "EN_ROUTE"); // already on their way
   await updatePlan(s.user, j.id, { iceMelt: false });
   expect((await s.second(j.id))[0].iceMeltApplied).toBeNull();
   expect((await db.visit.findFirstOrThrow({ where: { jobId: j.id, pushNumber: 1 } })).state).toBe("COMPLETED");

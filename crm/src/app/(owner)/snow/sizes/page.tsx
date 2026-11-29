@@ -57,7 +57,7 @@ export default async function SizeCheck({ searchParams }: PageProps<"/snow/sizes
                       <h2 className="font-display text-[0.95rem] font-semibold">{p.formatted}</h2>
                       {held && pend && <Badge tone="amber">Off the route</Badge>}
                     </div>
-                    <p className={`mt-1 text-ink-soft ${row}`}><Link href={`/clients/${p.clientId}`} className={rowLink}>{clientName(p.client)}</Link> <span>· booked as <span className="font-semibold text-navy">{SIZES[size].short}</span>{p.extraWalk ? " + extra sidewalk" : ""}</span></p>
+                    <p className="mt-1 text-ink-soft"><Link href={`/clients/${p.clientId}`} className={`${rowLink} inline`}>{clientName(p.client)}</Link> <span>· booked as <span className="font-semibold text-navy">{SIZES[size].short}</span>{p.extraWalk ? " + extra sidewalk" : ""}</span></p>
                     <ul className="mt-1 space-y-0.5 text-ink-soft">
                       {p.jobs.map((j) => { const c = currentCharge(j.lineItems); return <li key={j.id} className={row}><Link href={`/jobs/${j.id}`} className={`${rowLink} shrink-0`}>Job #{j.number}</Link> <span>· {j.kind === "SNOW_PLAN" ? "every snowfall" : "one-time"} · <span className="tabular-nums">{j.snowBillingMode === "SEASONAL" ? "flat season price (size won’t change it)" : cad(c.base + c.walk)}</span></span></li>; })}
                     </ul>
