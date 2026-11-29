@@ -290,8 +290,65 @@ model User {
   timeEntries      TimeEntry[]
   pushSubscriptions PushSubscription[]
   appPushTokens     AppPushToken[]
+  softphones        Softphone[]
 
   @@unique([businessId, email])
+}
+
+// A browser someone answers calls in (src/server/ops/softphone.ts): its own Telnyx login. `ready` + a fresh `seenAt` = it rings.
+model Softphone {
+  id           String   @id @default(cuid())
+  businessId   String
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device       String // random id the browser keeps
+  credentialId String // Telnyx telephony credential
+  sipUsername  String
+  ready        Boolean  @default(false)
+  seenAt       DateTime @default(now())
+  createdAt    DateTime @default(now())
+
+  @@unique([userId, device])
+  @@index([businessId, ready, seenAt])
+}
+
+// A call going on now, for the screen pop and the softphone's hold and transfer (ops/softphone.ts). The call log has the
+// record; these rows are swept after two days. `want*`/`leaving` are what we asked for, the rest is what Telnyx confirmed.
+model LiveCall {
+  id          String        @id @default(cuid())
+  businessId  String
+  clientId    String?
+  direction   TextDirection
+  number      String // the customer's
+  state       String // RINGING | ACTIVE | TRANSFERRED | ENDED
+  customerSid String?       @unique
+  agentSid    String?
+  userId      String? // who has it in their browser
+  softphoneId String?
+  elsewhere   Boolean       @default(false) // answered on the office phone: nothing to control here
+  roomSid     String? // Telnyx conference, once the call is in one
+  rung        String[]      @default([]) // Softphone ids this call rang
+  moving      Boolean       @default(false) // the browser's side told to join the room
+  customerSent Boolean      @default(false) // ...and the customer's
+  started     Boolean       @default(false) // Telnyx says the room is running: holds sent before that are lost
+  customerIn  Boolean       @default(false)
+  agentIn     Boolean       @default(false)
+  agentLabel  String        @default("agent") // our side's name in the room (the transfer's, once it's been handed over)
+  wantHold    Boolean       @default(false)
+  held        Boolean       @default(false)
+  targetTo    String? // transfer: a number or sip address
+  targetName  String?
+  targetPhone String? // ...to one of our browsers: its Softphone id
+  targetLabel String?
+  targetSid   String?
+  targetIn    Boolean       @default(false)
+  tried       String[]      @default([]) // Softphone ids rung since a transfer nobody took
+  leaving     Boolean       @default(false) // hand the call over as soon as the target answers
+  startedAt   DateTime      @default(now())
+  answeredAt  DateTime?
+  endedAt     DateTime?
+
+  @@index([businessId, state, startedAt])
 }
 
 // A phone with the etc. app that allowed notifications: its Expo push token (src/server/push.ts sends to these as

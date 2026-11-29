@@ -1,0 +1,41 @@
+# The browser phone
+
+Screen pops, and answering, calling, holding (with our own music) and transferring calls from the CRM. Owners and crew.
+Code: `src/server/ops/softphone.ts`, `src/components/phone-dock/`.
+
+## Turning it on
+
+1. **Telnyx connection.** A credential connection ("etc softphone"): SIP URI calls **from internal only**, and **no outbound
+   voice profile**, so a browser's login can only receive. The server places calls.
+2. **Environment** (Coolify): `TELNYX_SOFTPHONE_CONNECTION_ID` (that connection), `TELNYX_TEXML_APP_ID` (the phone line's
+   TeXML app, which needs an outbound voice profile). `TELNYX_API_KEY`, `TELNYX_PUBLIC_KEY` and `TELNYX_FROM` are already there.
+   `VOICE_FORWARD_TO` is the office phone, rung together with the browsers.
+3. **Hold music:** Settings › Phone assistant, an MP3.
+4. **The number:** point 403-656-8200 at the TeXML app (docs/voice-assistant.md). Until then nothing rings or pops; calls out
+   already work. If the AI assistant stays off, also set `TELNYX_CALL_SYNC=off`, or each call is logged twice.
+5. Each person clicks the phone in the top bar, then **Turn on**, and allows the microphone.
+
+With no assistant, a call nobody answers hears a short "sorry" and gets the usual missed-call text and task.
+
+## How it works
+
+- **Incoming:** `/api/telnyx/voice` answers with a `<Dial>` that rings the office and every browser that's on (seen in the last
+  45 seconds, person active, not on a call). Owners' open pages show who it is; crew see it only where their phone is on, with no
+  money and no link to the client. Owners' devices get a push (Settings › Automations › Call notices).
+- **Hold and transfer:** the first one moves both sides into a Telnyx conference. The customer's side is held with our MP3; the
+  others stay. Telnyx accepts a hold sent as the conference starts and then does nothing (2 in
+  14 first holds), so the first one waits 1.5 s after that event (`timing.settleMs`; 42 of 42 since).
+- **Transfer:** the customer is held and the other person rung. *Connect them* hands it over; *Transfer now* hands it over as soon
+  as they answer. If they don't, whoever sent it is rung back, else anyone ready, else the assistant. A teammate's browser takes
+  over the controls.
+- **Calling out:** the browser is rung first (it answers itself), then the customer, showing our number. With the phone on, every
+  Call link in the CRM does this. Canadian and US numbers only.
+- **A transfer coming back** rings like any call; only a call you just placed answers itself.
+- **Leaving a room isn't hanging up.** A browser moved into a room stays connected after it's removed, so its leg is ended too. And
+  once the browser that opened the room has gone, Telnyx sends no more room events: each person's own "answered" is used.
+- **Events:** `/api/telnyx/voice/event`, signed by Telnyx. `advance()` does whatever was asked and isn't done yet, so events can
+  come in any order or twice.
+- **Leaving the team:** they stop ringing at once; their Telnyx login is deleted that night.
+
+Limits: one tab per browser is the phone. A reload or closing the tab ends the call (it warns first); moving around the CRM doesn't.
+A closed browser doesn't ring. Voicemail picking up a transfer counts as answered.
