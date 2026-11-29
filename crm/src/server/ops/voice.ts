@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { bookingMenu, bookingPrices, normalizeAddress, placeBooking } from "../booking/create";
 import { claimReschedule, clientMovesVisit, publicTimes, redoTimes, rescheduleTimes, slotText } from "../booking/slots";
 import { CARS_KEY, carsOn, MAX_CARS } from "../billing/charges";
-import { BookingError, bookingLabels, serviceLines, sizeFromCars, validate, whenText, type Booking, type EstimatePrices } from "../booking/validate";
+import { BookingError, bookingLabels, serviceLines, sizeFromCars, tomorrowText, validate, whenText, type Booking, type EstimatePrices } from "../booking/validate";
 import { fmtMin, localParts } from "../availability";
 import { addDays, dateOnly, dayWord, prettyDate, prettyDateTime, todayLocal, toDbDate } from "../dates";
 import { claimConversation, openRecord } from "../conversations";
@@ -412,11 +412,11 @@ export const tools: Record<string, Tool> = {
     await keepConversation(bid, caller, res.clientId, res.requestId);
     // In writing, to the phone they called from: most phone bookings have no email. (By text, the answer is the record.)
     const texted = onCall(callId) && theirs && !!toE164(caller) && !(await textStopped(bid, caller, known))
-      && await enqueueSms(db, { businessId: bid, template: "sms.booking_confirmed", client: { id: res.clientId, phone: caller, smsOptIn: true, smsOptOutAt: known?.smsOptOutAt }, props: { requestId: res.requestId }, entityType: "Request", entityId: res.requestId, dedupeKey: `booked:${res.requestId}` });
+      && await enqueueSms(db, { businessId: bid, template: "sms.booking_confirmed", client: { id: res.clientId, phone: caller, smsOptIn: true, smsOptOutAt: known?.smsOptOutAt }, props: { requestId: res.requestId, ...(res.tomorrow ? { tomorrow: true } : {}) }, entityType: "Request", entityId: res.requestId, dedupeKey: `booked:${res.requestId}` });
     if (texted) kickOutbox();
     const sent = [b.email && `Emailed to ${b.email}.`, texted && "Texted to the number they're calling from."].filter(Boolean).join(" ");
     return {
-      ok: true, booking_number: res.number, estimate: b.estimate, booked: serviceLines(b), where: place(b.address, callId), when: res.slot ? `On-site look ${slotText(res.slot)}` : whenText(b),
+      ok: true, booking_number: res.number, estimate: b.estimate, booked: serviceLines(b), where: place(b.address, callId), when: res.slot ? `On-site look ${slotText(res.slot)}` : res.tomorrow ? `${tomorrowText(b, prettyDate(res.tomorrow))}. Tell them it is tomorrow, not today.` : whenText(b),
       confirmation: sent || "Not emailed (no email given). Say the team will confirm it.",
       ...(res.replaced ? { note: "Their one-time shovel that was waiting for the next snowfall there is cancelled: the plan covers it. Tell them." } : {}), ...(await stormOffer(b)),
     };

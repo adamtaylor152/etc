@@ -2,6 +2,7 @@
 import type { DriveSize } from "@/generated/prisma/client";
 import { OPEN_VISIT } from "./status/visit";
 import { beforeDone } from "./ops/checklists";
+import { depthReminders } from "./ops/depth-check";
 import { STATEMENTS } from "./ops/signatures";
 import type { StopChecklist } from "./ops/stop-forms";
 import { activeFieldDefs, filledFields } from "./custom-fields";
@@ -35,6 +36,7 @@ export type RunStop = {
   more: boolean; // this job has a checklist or needs the client's signature: the runner links to the stop page for them
   checklist: StopChecklist | null; // an open stop's checklist and its answers so far, to fill in on the phone with no signal
   sign: string | null; // what the client signs to, while their signature is still needed
+  depthCheck: boolean; // booked after a large snowfall: Done asks for the snow depth here (ops/depth-check.ts). Never the estimate, never money
 };
 
 const mineOrOpen = (userId: string, openDates?: { gte: Date; lte: Date }) =>
@@ -87,6 +89,7 @@ export async function runStops(businessId: string, date: string, userId: string 
   const who = await db.visitAssignee.findMany({ where: { visitId: { in: visits.map((v) => v.id) }, user: { active: true } }, include: { user: { select: { name: true, email: true } } } });
   const started = await startedBy(businessId, visits);
   const crew = await crewFieldsFor(businessId, visits.map((v) => ({ clientId: v.job.client.id, property: v.property })));
+  const deep = await depthReminders(businessId, visits.filter((x) => OPEN_VISIT.includes(x.state)));
   const needs = await beforeDone(businessId, visits.filter((x) => OPEN_VISIT.includes(x.state) && (x.job.checklistTemplateId || x.job.requireSignature)));
   return visits.map((v, i): RunStop => ({
     visitId: v.id, client: clientName(v.job.client), phone: v.job.client.phone, address: v.property.formatted.replace(/, Calgary.*$/, ""),
@@ -103,6 +106,7 @@ export async function runStops(businessId: string, date: string, userId: string 
     arrivedAt: v.arrivedAt?.getTime() ?? null, doneAt: v.state === "COMPLETED" ? v.completedAt?.getTime() ?? null : null, doneBy: v.state === "COMPLETED" ? v.completedById : null,
     needs: needs.get(v.id)?.needs ?? null, more: !!v.job.checklistTemplateId || v.job.requireSignature,
     checklist: needs.get(v.id)?.checklist ?? null, sign: needs.get(v.id)?.sign ? STATEMENTS.VISIT : null,
+    depthCheck: deep.has(v.id),
   }));
 }
 

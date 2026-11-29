@@ -30,6 +30,7 @@ import { carsPlanned, parseOverrides } from "@/server/billing/charges";
 import { LineItems } from "@/components/line-items";
 import { visitLinesSet } from "../../recurring-actions";
 import { paymentRecord } from "../../billing-actions";
+import { depthReminders } from "@/server/ops/depth-check";
 import { visitDepth, visitIceMeltBags, visitRedo, visitReturn, visitTransition } from "../../work-actions";
 import type { PricedAs } from "@/server/ops/visit-charges";
 import { isSnowVisit, onSiteMinutes, usualByProperty, usualKey } from "@/server/ops/visit-times";
@@ -65,6 +66,9 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
   const status = visitStatus({ state: v.state, scheduledDate: dateOnly(v.scheduledDate) }, todayLocal());
   const open = ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(v.state);
   const notDone = v.state === "SKIPPED" ? "skipped" : v.state === "CANCELLED" ? "cancelled" : null;
+  // Booked after a large snowfall (what the crew's stop says), with the estimate: as it stood when the visit was done.
+  const deepCm = (await depthReminders(v.businessId, [v], v.completedAt ?? undefined)).get(v.id) ?? null;
+  const deepNote = deepCm != null && `Booked after a large snowfall: check the depth. About ${deepCm} cm since it was last cleared.`;
   const pricedCm = v.state === "COMPLETED" ? (v.pricedAs as PricedAs | null)?.depthCm ?? null : null; // the depth its tier goes by
   const hasIceMelt = v.job.iceMelt || v.job.lineItems.some((l) => l.name === "Ice melt");
   const cars = carsPlanned(v.job, { ...v, overrides: parseOverrides(v.lineOverrides) }, v.extras);
@@ -242,7 +246,8 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
                   <span className="pt-3.5">{step(3, false)}</span>
                   <form action={visitTransition} className="flex-1 space-y-3">
                     {hidden("COMPLETED")}<GeoFields />
-                    {isSnowVisit(v) && (
+                    {deepNote && <Notice>{deepNote} The crew are asked to measure it before Done.</Notice>}
+                    {(isSnowVisit(v) || deepNote) && (
                       <Field label="Snow depth (cm, optional)">
                         <Input name="depthCm" type="number" inputMode="numeric" min={0} max={300} defaultValue={v.depthCm ?? ""} placeholder={v.snowEvent?.measuredCm != null ? `Storm: ${v.snowEvent.measuredCm}` : undefined} />
                       </Field>
@@ -302,7 +307,8 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
               ["Charges", !notDone && v.charges.length ? v.charges.map((c) => `${c.name}: ${cad(c.totalCents)}`).join("\n") : null],
             ]} />
             {sp.done === "depth" && <div className="mt-3"><Notice tone="good">Depth corrected. This visit’s charges go by it.</Notice></div>}
-            {v.state === "COMPLETED" && isSnowVisit(v) && !v.isReturn && !v.isRedo && !v.charges.some((c) => c.invoiceLineItemId) && (
+            {v.state === "COMPLETED" && deepNote && <div className="mt-3"><Notice tone="warn">{deepNote} No depth was entered at this visit: correct it here if it was deep.</Notice></div>}
+            {v.state === "COMPLETED" && (isSnowVisit(v) || deepNote) && !v.isReturn && !v.isRedo && !v.charges.some((c) => c.invoiceLineItemId) && (
               <KeepForm action={visitDepth} className="mt-3">
                 <input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={here} />
                 <div className="flex items-end gap-2">
