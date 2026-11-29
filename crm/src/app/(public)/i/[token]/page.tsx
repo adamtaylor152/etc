@@ -64,7 +64,7 @@ export default async function PublicInvoice({ params, searchParams }: PageProps<
               </div>
               <p className={`font-medium tabular-nums ${view === "PAST_DUE" ? "text-red-700" : "text-ink-soft"}`}>{view === "PAST_DUE" ? "Was due" : "Due"} {dateLabel(dateOnly(inv.dueOn))}</p>
             </div>
-            {tip > 0 && <p className="mt-3 text-sm tabular-nums text-ink-soft">Plus your {cad(tip)} tip: <b className="font-semibold text-navy">{cad(balance + tip)}</b> in all. Thank you!</p>}
+            {tip > 0 && tip === inv.tipChosenCents && <p className="mt-3 text-sm tabular-nums text-ink-soft">Plus your {cad(tip)} tip: <b className="font-semibold text-navy">{cad(balance + tip)}</b> in all. Thank you!</p>}
             {inv.amountPaidCents > 0 && <p className="mt-3 text-sm text-ink-soft tabular-nums">{cad(inv.amountPaidCents)} of {cad(inv.totalCents)} already paid. Thank you.</p>}
             <a href="#pay" className={cta("primary", "no-print mt-4")}>{tip > 0 && tip === inv.tipChosenCents ? `Pay ${cad(balance + tip)}` : tips ? "Pay or add a tip" : "How to pay"}</a>
           </Card>
@@ -112,7 +112,7 @@ export default async function PublicInvoice({ params, searchParams }: PageProps<
         {owing && (
           <div id="pay" className="no-print scroll-mt-4">
             <Card title="How to pay">
-              <InvoicePay token={token} balanceCents={balance} allowPartial={inv.allowPartial} etransfer={etransfer} etransferRef={inv.etransferRef} offerSave={!!cards && !card} tipOn={tips ? inv.totalCents : undefined} tip={tip} />
+              <InvoicePay tipSaved={tip === inv.tipChosenCents} token={token} balanceCents={balance} allowPartial={inv.allowPartial} etransfer={etransfer} etransferRef={inv.etransferRef} offerSave={!!cards && !card} tipOn={tips ? inv.totalCents : undefined} tip={tip} />
             </Card>
           </div>
         )}

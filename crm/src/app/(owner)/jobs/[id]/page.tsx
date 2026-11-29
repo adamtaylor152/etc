@@ -89,7 +89,8 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
 
   const KIND = job.kind === "SNOW_PLAN" ? "Every-snowfall plan" : job.kind === "RECURRING" ? "Recurring job" : "One-off job";
   const unbilledCents = unbilled.reduce((a, c) => a + c.totalCents, 0);
-  const canInvoice = unbilled.length > 0 || (job.billingType === "FIXED_PRICE" && !fixedMonthly && !job.invoices.some((i) => i.status !== "VOID"));
+  const billPrice = job.billingType === "FIXED_PRICE" && !fixedMonthly && !job.invoices.some((i) => i.status !== "VOID");
+  const canInvoice = unbilled.length > 0 || billPrice;
   // One primary action per view: invoice what is owed; otherwise open the next visit; otherwise book one.
   const nextVisit = job.visits.filter((v) => v.scheduledDate && ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(v.state)).sort((a, b) => +a.scheduledDate! - +b.scheduledDate!)[0];
   const started = unbilled.length > 0 || job.visits.some((v) => v.state === "COMPLETED");
@@ -112,7 +113,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
           {canInvoice && (
             <form action={invoiceCreate}>
               <input type="hidden" name="clientId" value={job.clientId} /><input type="hidden" name="jobId" value={job.id} /><input type="hidden" name="back" value={here} />
-              {job.billingType === "FIXED_PRICE" && !fixedMonthly && <input type="hidden" name="fixed" value="1" />}
+              {billPrice && <input type="hidden" name="fixed" value="1" />}
               <Button variant={primary === "invoice" ? "primary" : "secondary"}>Create invoice</Button>
             </form>
           )}
