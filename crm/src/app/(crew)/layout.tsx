@@ -29,7 +29,8 @@ export default async function CrewLayout({ children }: LayoutProps<"/">) {
           <button className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 font-semibold text-white/85 hover:bg-white/10 hover:text-white focus-visible:outline-sky"><LogOut className="size-4" aria-hidden /><span className="max-sm:sr-only">Sign out</span></button>
         </form>
       </header>
-      <main id="main" className="px-4 pb-10 pt-4">{children}</main>
+      {/* Crew work outdoors at night: every page of theirs is dark, not only the route (globals.css, .crew-night). */}
+      <main id="main" className="crew-night px-4 pb-10 pt-4">{children}</main>
       <ServiceWorker />
       <QueueSender me={user.id} />
     </>

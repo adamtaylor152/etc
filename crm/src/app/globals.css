@@ -170,3 +170,30 @@ details[open] > summary:not(.list-none)::before { transform: translateY(-.15em) 
   .no-print { display: none !important; }
   body { background: white; }
 }
+
+/*
+  The crew's pages at night. Their checklist and time pages are built from the same parts as the office's, so the parts
+  are re-coloured here rather than built twice. Outside the layers, so it wins over the utilities. It stops at the route
+  (already dark, in its own colours) and at `.crew-day`: a signature is dark ink on white. A browser without @scope
+  shows these pages in daylight colours.
+*/
+body:has(.crew-night) { background: var(--color-night); }
+@scope (.crew-night) to (.crew-day, [data-night]) {
+  :scope { color: #fff; color-scheme: dark; }
+  .bg-white { background-color: var(--color-navy); }
+  :is(input, select, textarea).bg-white { background-color: rgb(255 255 255 / .06); color: #fff; }
+  .bg-tint, .disabled\:bg-tint:disabled { background-color: rgb(255 255 255 / .07); }
+  .text-navy { color: #fff; }
+  .text-ink-soft, .disabled\:text-ink-soft:disabled { color: rgb(255 255 255 / .72); }
+  .text-ink-faint, ::placeholder { color: rgb(255 255 255 / .6); }
+  .text-blue, .text-blue-deep, .has-checked\:text-blue-deep:has(:checked) { color: var(--color-sky); }
+  .text-emerald-700 { color: #6ee7b7; }
+  .text-red-700:not(.bg-red-50 *) { color: #fca5a5; }
+  :is(.text-amber-700, .text-amber-800):not([class*="bg-amber"], [class*="bg-amber"] *) { color: #fcd34d; }
+  .border-line, .border-line-soft, .divide-line-soft > * { border-color: rgb(255 255 255 / .16); }
+  @media (hover: hover) {
+    .hover\:bg-tint:hover { background-color: rgb(255 255 255 / .1); }
+    .hover\:bg-red-50:hover { background-color: rgb(248 113 113 / .15); }
+    .hover\:text-navy:hover, .hover\:text-blue-deep:hover { color: #fff; }
+  }
+}
