@@ -66,8 +66,9 @@ async function answer(businessId: string, raw: string, waitMs: number) {
   const r = await telnyx(`/assistants/${encodeURIComponent(process.env.TELNYX_ASSISTANT_ID)}/chat`, { conversation_id: conversationId, content: said.map((m) => m.body).join("\n") });
   const reply = typeof r.content === "string" ? r.content.trim() : "";
   // While it was thinking: somebody on the team answered, or they texted STOP.
-  if (!reply || await personAt(businessId, number) || await textStopped(businessId, number, await clientByPhone(businessId, number))) return;
-  await autoReply(businessId, client?.id ?? null, number, clip(reply, 900 - SIGN.length) + SIGN);
+  const now = await clientByPhone(businessId, number); // may have become a client, by booking or asking for a photo link
+  if (!reply || await personAt(businessId, number) || await textStopped(businessId, number, now)) return;
+  await autoReply(businessId, now?.id ?? null, number, clip(reply, 900 - SIGN.length) + SIGN, conversationId);
 }
 
 /** STOP, HELP and START are answered elsewhere. "Yes" is START to the carriers but an answer to the assistant. */

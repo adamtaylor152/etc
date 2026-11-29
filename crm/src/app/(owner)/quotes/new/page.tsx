@@ -7,6 +7,7 @@ import { notFound } from "next/navigation";
 import { ClientPick } from "@/components/client-pick";
 import { Flash } from "@/components/flash";
 import { Gallery } from "@/components/gallery";
+import { ConversationCard } from "@/components/record-panel";
 import { QuoteLinesEditor } from "@/components/quote-lines";
 import { DetailHeader } from "@/components/detail-header";
 import { Button, Card, Field, Input, Textarea, inputCls, FormActions } from "@/components/ui";
@@ -56,6 +57,7 @@ export default async function NewQuote({ searchParams }: PageProps<"/quotes/new"
       <div className="space-y-5">
         {photos.length > 0 && <Card title="Client’s photos"><Gallery photos={photos} back={`/quotes/new?request=${request!.id}`} controls={false} /></Card>}
         {request?.notes && <Card title="Client’s notes"><p className="max-w-[70ch] whitespace-pre-line text-sm">{request.notes}</p></Card>}
+        {request && <ConversationCard scope={{ businessId: bid, requestId: request.id }} clientId={client.id} path={`/quotes/new?request=${request.id}`} />}
         <Card>
           <KeepForm key={tpl?.id ?? like?.id ?? "blank"} action={quoteCreate} className="space-y-5">
             <input type="hidden" name="clientId" value={client.id} />

@@ -6,6 +6,8 @@ import { z } from "zod";
 import type { PaymentMethod } from "@/generated/prisma/client";
 import { requireOwner } from "@/server/auth";
 import { fromLocalInput } from "@/server/dates";
+import { change } from "@/server/changes";
+import { logActivity } from "@/server/records";
 import { db } from "@/server/db";
 import { createCustomInvoice, recordPayment } from "@/server/ops/invoices";
 import { createOneOffJob, updateJob } from "@/server/ops/jobs";
@@ -123,6 +125,11 @@ export async function collectPayments(f: FormData) {
 
 export async function invoiceAllowPartial(f: FormData) {
   const user = await requireOwner();
-  await db.invoice.updateMany({ where: { id: str(f, "id"), businessId: user.businessId }, data: { allowPartial: str(f, "on") === "1" } });
+  const inv = await db.invoice.findFirstOrThrow({ where: { id: str(f, "id"), businessId: user.businessId } }), on = str(f, "on") === "1";
+  await db.$transaction(async (tx) => {
+    await tx.invoice.update({ where: { id: inv.id }, data: { allowPartial: on } });
+    const changes = change("Part payments allowed", inv.allowPartial, on);
+    if (changes.length) await logActivity(tx, { businessId: user.businessId, type: "invoice.edited", entityType: "Invoice", entityId: inv.id, actorType: "USER", actorUserId: user.id, clientId: inv.clientId, jobId: inv.jobId ?? undefined, data: { changes } });
+  });
   revalidatePath(`/invoices/${str(f, "id")}`);
 }

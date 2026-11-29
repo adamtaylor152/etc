@@ -22,7 +22,7 @@ export function parseTypes(raw: string | string[] | undefined): FeedType[] {
   return list.length ? list : [...FEED_TYPES];
 }
 
-export function ActivityFeed({ items, base, types, showClient = false, moreHref, hideChips = false }: { items: FeedItem[]; base: string; types: FeedType[]; showClient?: boolean; moreHref?: string; hideChips?: boolean }) {
+export function ActivityFeed({ items, base, types, showClient = false, moreHref, hideChips = false, full = false }: { items: FeedItem[]; base: string; types: FeedType[]; showClient?: boolean; moreHref?: string; hideChips?: boolean; /** Show texts and changes whole. */ full?: boolean }) {
   const all = types.length === FEED_TYPES.length;
   const sep = base.includes("?") ? "&" : "?";
   const chip = (t: FeedType | "all") => {
@@ -61,9 +61,16 @@ export function ActivityFeed({ items, base, types, showClient = false, moreHref,
                     <div className="min-w-0 flex-1">
                       <p className="flex flex-wrap items-baseline gap-x-2">
                         <span className={`font-medium ${it.tone === "red" ? "text-red-700" : ""}`}>{it.title}</span>
+                        {it.by && <span className="text-xs text-ink-soft">{it.by}</span>}
                         {showClient && it.client && <span className="text-ink-soft">{it.client.name}</span>}
                       </p>
-                      {it.detail && <p className="line-clamp-2 max-w-[70ch] whitespace-pre-line text-[13px] leading-5 text-ink-soft">{quote ? "“" : ""}{it.type === "money" || it.type === "work" ? plainDeclineDetail(it.detail) : it.detail}{quote ? "”" : ""}</p>}
+                      {it.detail && <p className={`${full ? "" : "line-clamp-2"} max-w-[70ch] whitespace-pre-line break-words text-[13px] leading-5 text-ink-soft`}>{quote ? "“" : ""}{it.type === "money" || it.type === "work" ? plainDeclineDetail(it.detail) : it.detail}{quote ? "”" : ""}</p>}
+                      {it.changes && it.changes.length > 0 && (
+                        <ul className="max-w-[70ch] break-words text-[13px] leading-5 text-ink-soft">
+                          {(full ? it.changes : it.changes.slice(0, 3)).map((c, i) => <li key={i}>{c}</li>)}
+                          {!full && it.changes.length > 3 && <li>and {it.changes.length - 3} more</li>}
+                        </ul>
+                      )}
                       {it.photos && it.photos.length > 0 && (
                         <div className="mt-1.5 flex gap-1">
                           {it.photos.slice(0, 4).map((p) => (

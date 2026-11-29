@@ -615,6 +615,8 @@ model Request {
   jobs        Job[]
   quotes      Quote[]
   attachments Attachment[]
+  texts       TextMessage[]
+  calls       CallLog[]
 
   @@unique([businessId, number])
   @@unique([businessId, legacyBookingId])
@@ -664,6 +666,8 @@ model Quote {
 
   lineItems   QuoteLineItem[]
   attachments Attachment[]
+  texts       TextMessage[]
+  calls       CallLog[]
 
   @@unique([businessId, number])
 }
@@ -1238,10 +1242,16 @@ model TextMessage {
   assistantAt  DateTime? // inbound: handed to the text assistant (ops/text-assistant.ts)
   conversationId String? // Telnyx's conversation
   mediaPending Json? // inbound MMS files not downloaded yet: [{url, contentType, attempts}]
+  requestId   String? // what it was about (src/server/conversations.ts)
+  request     Request? @relation(fields: [requestId], references: [id])
+  quoteId     String?
+  quote       Quote?   @relation(fields: [quoteId], references: [id])
   createdAt   DateTime  @default(now())
 
   @@index([businessId, clientId, createdAt])
   @@index([businessId, direction, readAt])
+  @@index([requestId])
+  @@index([quoteId])
 }
 
 enum TextDirection {
@@ -1289,10 +1299,16 @@ model CallLog {
   needsFollowUp  Boolean    @default(false)
   transcriptTriedAt DateTime? // last fetch attempt, so retries take turns
   transcript     Json? // [{ role: "caller" | "assistant", text, at }]
+  requestId   String? // what it was about (src/server/conversations.ts)
+  request     Request? @relation(fields: [requestId], references: [id])
+  quoteId     String?
+  quote       Quote?   @relation(fields: [quoteId], references: [id])
   createdAt   DateTime      @default(now())
 
   @@index([businessId, clientId, startedAt])
   @@index([assistantCallId])
+  @@index([requestId])
+  @@index([quoteId])
 }
 
 // Who a payment's tip goes to: the crew assigned to the work, worked out when the tip came in and kept, so a later

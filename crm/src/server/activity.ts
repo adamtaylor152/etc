@@ -1,5 +1,8 @@
 // One activity feed for a client (or a single job/quote/invoice/request, or the whole account):
 // work events (ActivityEvent), texts, calls, notes, emails and requests merged newest-first.
+import type { Prisma } from "@/generated/prisma/client";
+import { changeLines } from "./changes";
+import { threadOf } from "./conversations";
 import { db } from "./db";
 import { cad } from "./money";
 import { clientName } from "./queries";
@@ -16,6 +19,8 @@ export type FeedItem = {
   id: string; type: FeedType; object: "request" | "quote" | "job" | "visit" | "invoice" | "payment" | "client" | "storm" | "text" | "call" | "note" | "email";
   at: Date; title: string; detail?: string; href?: string; client?: { id: string; name: string }; tone?: "red" | "green";
   direction?: "IN" | "OUT"; photos?: string[];
+  by?: string; // who did it: a name, the client, the assistant, or "Automatic"
+  changes?: string[]; // what an edit changed, one line each
 };
 
 // Every type passed to logActivity() has a title here (a unit test reads the source to check).
@@ -23,6 +28,7 @@ export const EVENT_TITLE: Record<string, string> = {
   "booking.received": "Booked online", "request.created": "Request created", "booking.imported": "Imported booking", "client.created": "Client added",
   "request.archived": "Request archived", "invoice.deferred": "Visit invoice left for the billing run", "request.assessment_booked": "Assessment booked", "request.unarchived": "Request reopened",
   "quote.created": "Quote created", "quote.sent": "Quote sent", "quote.approved": "Quote approved", "quote.changes_requested": "Client asked for changes to a quote", "quote.declined": "Quote declined", "quote.reopened": "Quote reopened",
+  "quote.edited": "Quote edited", "quote.archived": "Quote archived", "invoice.written_off": "Invoice written off", "invoice.write_off_undone": "Invoice write-off undone", "photo.removed": "Photo removed",
   "quote.converted": "Quote converted to a job", "quote.signed": "Quote signed", "review.rated": "Rated us", "referral.rewarded": "Earned a referral credit", "referral.unqualified": "Referral credit taken back (payment refunded)", "invoice.refund_settled": "Refund settled: not owed", "invoice.deposit_refunded": "Deposit refunded: asked for again", "invoice.signed": "Invoice signed", "visit.signed": "Client signed off the visit", "visit.confirmed": "Client confirmed the visit", "visit.reschedule_requested": "Client asked to reschedule",
   "job.created": "Job created", "job.closed": "Job closed", "job.reopened": "Job reopened", "job.updated": "Job edited", "job.schedule_changed": "Repeat schedule changed", "job.paused": "Recurring job paused", "job.resumed": "Recurring job resumed", "job.invoicing_changed": "Invoice schedule changed", "visit.lines_changed": "Visit price changed",
   "plan.created": "Snow plan started", "plan.updated": "Snow plan changed", "plan.paused": "Snow plan paused", "plan.resumed": "Snow plan resumed", "plan.renewed": "Snow plan renewed",
@@ -58,6 +64,18 @@ export function mergeFeed(lists: FeedItem[][], types: readonly FeedType[], limit
   return lists.flat().filter((i) => types.includes(i.type)).sort((a, b) => b.at.getTime() - a.at.getTime() || a.id.localeCompare(b.id)).slice(0, limit);
 }
 
+/** Which events a record's history shows. */
+async function recordEvents(record: "job" | "quote" | "invoice" | "request", id: string): Promise<Prisma.ActivityEventWhereInput[]> {
+  if (record === "job") return [{ jobId: id }, { entityType: "Job", entityId: id }];
+  if (record === "invoice") return [{ entityType: "Invoice", entityId: id }];
+  if (record === "quote") {
+    const from = (await db.quote.findUnique({ where: { id }, select: { requestId: true } }))?.requestId;
+    return [{ entityType: "Quote", entityId: id }, ...(from ? [{ entityType: "Request", entityId: from }] : [])];
+  }
+  const [quotes, jobs] = await Promise.all([db.quote.findMany({ where: { requestId: id }, select: { id: true } }), db.job.findMany({ where: { requestId: id }, select: { id: true } })]);
+  return [{ entityType: "Request", entityId: id }, { entityType: "Quote", entityId: { in: quotes.map((q) => q.id) } }, { entityType: "Job", entityId: { in: jobs.map((j) => j.id) }, type: { in: ["job.created", "plan.created"] } }];
+}
+
 export async function activityFeed(scope: FeedScope, opts: { types?: readonly FeedType[]; before?: Date; limit?: number } = {}): Promise<FeedItem[]> {
   const types = opts.types?.length ? opts.types : FEED_TYPES;
   const limit = opts.limit ?? 50;
@@ -65,20 +83,24 @@ export async function activityFeed(scope: FeedScope, opts: { types?: readonly Fe
   const b = scope.businessId;
   const record = scope.jobId ? "job" : scope.quoteId ? "quote" : scope.invoiceId ? "invoice" : scope.requestId ? "request" : null;
   const recordId = scope.jobId ?? scope.quoteId ?? scope.invoiceId ?? scope.requestId;
-  const entityType = { job: "Job", quote: "Quote", invoice: "Invoice", request: "Request" } as const;
   const want = (t: FeedType) => types.includes(t);
+  // A record's own texts and calls; everything the client's when there's no record.
+  const thread = record && (want("text") || want("call")) ? await threadOf(db, { jobId: scope.jobId, quoteId: scope.quoteId, invoiceId: scope.invoiceId, requestId: scope.requestId }) : null;
+  const talk = !record || !!thread;
+  // A record's history runs through: a request shows the quotes and jobs made from it, a quote shows its request.
+  const history = record && (want("work") || want("money")) ? await recordEvents(record, recordId!) : undefined;
   const withClient = !scope.clientId && !record; // account-wide feed shows who each row is about
 
   const [events, texts, calls, notes, emails] = await Promise.all([
     want("work") || want("money")
       ? db.activityEvent.findMany({
           where: { businessId: b, at, ...(scope.clientId ? { clientId: scope.clientId } : {}),
-            ...(record === "job" ? { OR: [{ jobId: recordId }, { entityType: "Job", entityId: recordId }] } : record ? { entityType: entityType[record], entityId: recordId } : {}) },
+            ...(history ? { OR: history } : {}) },
           orderBy: { at: "desc" }, take: limit,
         })
       : [],
-    want("text") && !record ? db.textMessage.findMany({ where: { businessId: b, createdAt: at, ...(scope.clientId ? { clientId: scope.clientId } : {}) }, include: { media: { where: { mediaType: "IMAGE", deletedAt: null }, select: { id: true } }, client: withClient }, orderBy: { createdAt: "desc" }, take: limit }) : [],
-    want("call") && !record ? db.callLog.findMany({ where: { businessId: b, startedAt: at, ...(scope.clientId ? { clientId: scope.clientId } : {}) }, omit: { transcript: true }, include: { client: withClient }, orderBy: { startedAt: "desc" }, take: limit }) : [],
+    want("text") && talk ? db.textMessage.findMany({ where: { businessId: b, createdAt: at, ...(scope.clientId ? { clientId: scope.clientId } : {}), ...thread }, include: { media: { where: { mediaType: "IMAGE", deletedAt: null }, select: { id: true } }, client: withClient }, orderBy: { createdAt: "desc" }, take: limit }) : [],
+    want("call") && talk ? db.callLog.findMany({ where: { businessId: b, startedAt: at, ...(scope.clientId ? { clientId: scope.clientId } : {}), ...thread }, omit: { transcript: true }, include: { client: withClient }, orderBy: { startedAt: "desc" }, take: limit }) : [],
     want("note") ? db.note.findMany({
       where: { businessId: b, createdAt: at, ...(scope.clientId ? { clientId: scope.clientId } : {}), ...(record ? { [`${record}Id`]: recordId } : {}) },
       include: { attachments: { where: { deletedAt: null, mediaType: "IMAGE" }, select: { id: true } }, client: withClient }, orderBy: { createdAt: "desc" }, take: limit,
@@ -102,6 +124,16 @@ export async function activityFeed(scope: FeedScope, opts: { types?: readonly Fe
   const who = (id: string | null | undefined, c?: { id: string; firstName: string; lastName: string; companyName: string | null } | null) =>
     c ? { id: c.id, name: clientName(c) } : id && names.has(id) ? { id, name: names.get(id)! } : undefined;
 
+  // Who did each thing.
+  const userIds = [...new Set([...events.map((e) => e.actorUserId), ...texts.map((t) => t.sentById), ...calls.map((c) => c.loggedById), ...notes.map((n) => n.authorId)].filter((x): x is string => !!x))];
+  const users = new Map((userIds.length ? await db.user.findMany({ where: { businessId: b, id: { in: userIds } }, select: { id: true, name: true, email: true } }) : []).map((u) => [u.id, u.name || u.email]));
+  const user = (id: string | null) => (id ? users.get(id) : undefined);
+  const actor = (e: { actorType: string; actorUserId: string | null; data: unknown }) => {
+    if (e.actorType === "USER") return user(e.actorUserId) ?? "The team";
+    if (e.actorType === "SYSTEM") return "Automatic";
+    return (e.data as { via?: unknown } | null)?.via === "assistant" ? "Client, with the assistant" : "Client";
+  };
+
   return mergeFeed([
     events.map((e): FeedItem => {
       const object = OBJECT_OF[e.entityType] ?? "client";
@@ -114,24 +146,26 @@ export async function activityFeed(scope: FeedScope, opts: { types?: readonly Fe
         id: e.id, type: isMoney ? "money" : "work", object, at: e.at, title: `${eventTitle(e.type)}${num}`,
         detail: [amount, typeof d.method === "string" ? d.method.toLowerCase().replace("etransfer", "e-Transfer") : "", typeof d.reason === "string" ? reasonLabel(d.reason) : ""].filter(Boolean).join(" · ") || undefined,
         href: object === "payment" && typeof d.invoiceId === "string" ? `/invoices/${d.invoiceId}` : HREF[object]?.(e.entityId),
+        by: actor(e), changes: changeLines(d.changes).concat(Array.isArray(d.changed) ? [`Changed: ${d.changed.filter((c) => typeof c === "string").join(", ")}`] : []),
         client: who(e.clientId), tone: e.type === "payment.received" ? "green" : e.type === "visit.skipped" || e.type === "invoice.voided" ? "red" : undefined,
       };
     }),
+    // Only the assistant texts photo links (/u/...).
     texts.map((t): FeedItem => ({
-      id: t.id, type: "text", object: "text", at: t.createdAt, direction: t.direction,
+      id: t.id, type: "text", object: "text", by: t.direction === "IN" ? undefined : user(t.sentById) ?? (t.conversationId || t.body.endsWith(" - etc. assistant") || t.body.includes("/u/") ? "Assistant" : "Automatic"), at: t.createdAt, direction: t.direction,
       title: t.direction === "IN" ? "Text received" : t.status.includes("fail") ? "Text not sent" : "Text sent",
       detail: t.body || (t.media.length ? "📷 Photo" : ""), photos: t.media.map((m) => m.id),
       href: `/messages/${t.clientId ?? `n${(t.direction === "IN" ? t.from : t.to).replace("+", "")}`}`, client: who(t.clientId, "client" in t ? t.client : null),
       tone: t.status.includes("fail") ? "red" : undefined,
     })),
     calls.map((c): FeedItem => ({
-      id: c.id, type: "call", object: "call", at: c.startedAt, direction: c.direction,
+      id: c.id, type: "call", object: "call", by: c.loggedById ? `Logged by ${user(c.loggedById) ?? "the team"}` : undefined, at: c.startedAt, direction: c.direction,
       title: `${CALL_STATUS[c.status] ? `${CALL_STATUS[c.status]} call` : c.direction === "IN" ? "Incoming call" : "Outgoing call"}${c.durationSec ? ` · ${mins(c.durationSec)}` : ""}`,
       detail: [c.needsFollowUp ? "Needs follow-up" : "", c.summary, c.notes].filter(Boolean).join(" · ") || undefined, client: who(c.clientId, "client" in c ? c.client : null), tone: c.status === "missed" ? "red" : undefined,
       href: c.conversationId ? `/calls/${c.id}` : c.clientId ? `/clients/${c.clientId}?tab=activity` : undefined,
     })),
     notes.map((n): FeedItem => ({
-      id: n.id, type: "note", object: "note", at: n.createdAt, title: n.pinned ? "Pinned note" : "Note", detail: n.body, photos: n.attachments.map((a) => a.id),
+      id: n.id, type: "note", object: "note", by: user(n.authorId), at: n.createdAt, title: n.pinned ? "Pinned note" : "Note", detail: n.body, photos: n.attachments.map((a) => a.id),
       client: who(n.clientId, "client" in n ? n.client : null),
     })),
     emails.map((m): FeedItem => ({

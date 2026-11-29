@@ -1,9 +1,10 @@
 // Invoices and payments: unbilled charges -> draft invoice -> send -> payment (cash / e-Transfer / card) -> receipt.
 import type { PaymentMethod, PaymentTerms, Prisma } from "@/generated/prisma/client";
-import { REFUND_KEPT_LINE, billingEmail, depositCents, depositCredit, depositOnJobInvoice, depositPastPrice, depositRefundSplit, draftEditProblem, dueDate, lateFeeDue, etransferRef, invoiceTotals, invoiceTotalsWithCredits, isCreditLine, refundSettleCents, statusAfterPayments, workNetCents } from "../billing/invoice";
+import { TERMS_LABEL, REFUND_KEPT_LINE, billingEmail, depositCents, depositCredit, depositOnJobInvoice, depositPastPrice, depositRefundSplit, draftEditProblem, dueDate, lateFeeDue, etransferRef, invoiceTotals, invoiceTotalsWithCredits, isCreditLine, refundSettleCents, statusAfterPayments, workNetCents } from "../billing/invoice";
 import { etransferTips, splitOverpayment } from "../billing/adjustments";
 import { instalmentKey, instalmentSchedule } from "../billing/instalments";
 import { periodKey, periodLabel, periodsDue, prorate } from "../billing/periods";
+import { change, lineChanges } from "../changes";
 import { dateOnly, todayLocal, toDbDate } from "../dates";
 import { db, type Db, type Tx } from "../db";
 import { enqueue, kickOutbox, queuedRecently } from "../email/outbox";
@@ -14,7 +15,7 @@ import { parseSettings } from "../settings";
 import { qualifyReferral, unqualifyReferral } from "./marketing";
 import { autoPayChargeOn, autoPayReady } from "../billing/autopay";
 import { stripeEnabled } from "../stripe";
-import { lineTotal } from "../money";
+import { cad, lineTotal } from "../money";
 import { shareTip, visitsFor } from "./tips";
 
 /** Address for invoices, receipts and reminders (see billingEmail). */
@@ -589,7 +590,11 @@ export async function updateDraftInvoice(user: Actor & { id: string }, invoiceId
     await claimDeposits(tx, plan, fresh, inv);
     await claimCredits(tx, user.businessId, inv.clientId, picked, inv.id);
     if (inv.amountPaidCents) await recompute(tx, inv.id); // a part-paid draft whose new total is covered becomes paid
-    await logActivity(tx, { businessId: user.businessId, type: "invoice.edited", entityType: "Invoice", entityId: inv.id, actorType: "USER", actorUserId: user.id, clientId: inv.clientId, jobId: inv.jobId ?? undefined });
+    const changes = [
+      ...lineChanges(editable, lines), ...change("Discount", cad(inv.discountCents), cad(input.discountCents)), ...change("Total", cad(inv.totalCents), cad(totals.totalCents)),
+      ...change("Terms", TERMS_LABEL[inv.paymentTerms], TERMS_LABEL[input.paymentTerms]), ...change("Message", inv.message, input.message || null),
+    ];
+    if (changes.length) await logActivity(tx, { businessId: user.businessId, type: "invoice.edited", entityType: "Invoice", entityId: inv.id, actorType: "USER", actorUserId: user.id, clientId: inv.clientId, jobId: inv.jobId ?? undefined, data: { changes } });
   });
 }
 
@@ -602,6 +607,7 @@ export async function setBadDebt(user: Actor, invoiceId: string, bad: boolean) {
     if (!bad && inv.status !== "BAD_DEBT") return;
     const res = await tx.invoice.updateMany({ where: { id: invoiceId, status: inv.status }, data: bad ? { status: "BAD_DEBT", badDebtAt: new Date() } : { status: "AWAITING_PAYMENT", badDebtAt: null } });
     if (res.count !== 1) throw new TransitionError("This invoice changed. Refresh and try again.");
+    await logActivity(tx, { businessId: user.businessId, type: bad ? "invoice.written_off" : "invoice.write_off_undone", entityType: "Invoice", entityId: inv.id, actorType: "USER", actorUserId: user.id ?? undefined, clientId: inv.clientId, jobId: inv.jobId ?? undefined });
     if (!bad) await recompute(tx, invoiceId); // paid in full while written off: undoing the write-off shows it paid
   });
 }

@@ -1,4 +1,5 @@
 // Requests created by hand (phone call, email, walk-up), with an optional on-site assessment.
+import { claimConversation } from "../conversations";
 import { db } from "../db";
 import { logActivity, nextNumber } from "../records";
 import { TransitionError } from "../status/visit";
@@ -32,6 +33,7 @@ export async function createRequest(user: Actor, input: { clientId: string; prop
       await alertAssigned(tx, user.businessId, user.id, input.assigneeIds, date);
     }
     await logActivity(tx, { businessId: user.businessId, type: "request.created", entityType: "Request", entityId: r.id, actorType: "USER", actorUserId: user.id, clientId: client.id });
+    await claimConversation(tx, { businessId: user.businessId, clientId: client.id }, { requestId: r.id });
     return r;
   });
 }

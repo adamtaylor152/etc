@@ -8,6 +8,7 @@ import { claimReschedule, clientMovesVisit, publicTimes, redoTimes, rescheduleTi
 import { BookingError, bookingLabels, validate, whenText } from "../booking/validate";
 import { fmtMin, localParts } from "../availability";
 import { addDays, dateOnly, dayWord, prettyDate, prettyDateTime, todayLocal, toDbDate } from "../dates";
+import { claimConversation, openRecord } from "../conversations";
 import { businessId, db } from "../db";
 import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
 import { arrival } from "../email/sms-templates";
@@ -26,7 +27,7 @@ import { callById } from "./call-summary";
 import { bookRedo, REDO_HOURS, redoRefusal } from "./redo";
 import { snowAnswer, snowWeek, snowWords, spokenDay } from "./snow-answer";
 import { stormStatus } from "./storm-status";
-import { clientByPhone } from "./texts";
+import { adoptTexts, clientByPhone } from "./texts";
 
 export const voiceEnabled = () => !!process.env.TELNYX_ASSISTANT_ID;
 /** Does the phone line (TeXML) run at all: for the assistant, the browser phone, or both. */
@@ -58,7 +59,8 @@ export async function recordCall(form: URLSearchParams, status: string) {
   const client = from ? await clientByPhone(bid, from) : null, durationSec = Number(form.get("DialCallDuration")) || null;
   const at = Date.parse(form.get("CallInitiatedAt") ?? ""); // when it started, not when this callback came (after the ring)
   const startedAt = Number.isFinite(at) ? new Date(at) : new Date(Date.now() - (durationSec ?? 0) * 1000);
-  const data = { businessId: bid, clientId: client?.id, providerId: sid, assistantCallId: form.get("CallSidLegacy"), direction: "IN" as const, from, to: smsFrom(), status, durationSec, startedAt };
+  const about = await openRecord(db, { businessId: bid, clientId: client?.id, number: toE164(from) });
+  const data = { businessId: bid, clientId: client?.id, ...about, providerId: sid, assistantCallId: form.get("CallSidLegacy"), direction: "IN" as const, from, to: smsFrom(), status, durationSec, startedAt };
   // Two deliveries at once both miss the read; the loser's unique-key conflict (P2002) means the row is there: read it.
   return (await db.callLog.findUnique({ where: { providerId: sid } }))
     ?? db.callLog.create({ data }).catch(async (e) => {
@@ -305,6 +307,7 @@ export const tools: Record<string, Tool> = {
     }
     const res = await placeBooking(b, slot, { businessId: bid, source: "PHONE", clientId: known?.id, propertyId: saved?.id, raw: { ...a, via: "phone assistant", caller } });
     if (!res) return { error: "That time just filled up. Call open_times and offer another." };
+    await keepConversation(bid, caller, res.clientId, res.requestId);
     return { ok: true, booking_number: res.number, estimate: b.estimate, where: place(b.address, callId), when: res.slot ? `On-site look ${slotText(res.slot)}` : whenText(b), confirmation: `Emailed to ${b.email}.`, ...(await stormOffer(b)) };
   },
 
@@ -421,12 +424,13 @@ export const tools: Record<string, Tool> = {
           title: what.slice(0, 140), services: ["Something else"], notes: [what, said && matches.length !== 1 ? `Address given: ${said}` : "", "(Asked for by phone or text with the assistant; photos on the way.)"].filter(Boolean).join("\n"),
         },
       });
-      await logActivity(tx, { businessId: bid, type: "request.created", entityType: "Request", entityId: r.id, actorType: "CLIENT", actorClientId: client.id, clientId: client.id });
+      await logActivity(tx, { businessId: bid, type: "request.created", entityType: "Request", entityId: r.id, actorType: "CLIENT", actorClientId: client.id, clientId: client.id, data: { via: "assistant" } });
       for (const to of env.ownerEmails) await enqueue(tx, { businessId: bid, template: "owner.notice", to, priority: 2, props: { title: `Quote request #${r.number} from ${clientName(client)}`, body: `${what}. The assistant texted them a photo link.`, path: `/requests/${r.id}` } });
       return r;
     });
     if (!request) return { error: "Ask what the job is, then call photo_link again with it as what." };
-    const sent = await enqueueSms(db, { businessId: bid, template: "sms.photo_link", client: { id: request.clientId, phone: caller, smsOptIn: true, smsOptOutAt: known?.smsOptOutAt }, props: { requestId: request.id }, dedupeKey: `photo-link:${request.id}:${caller}:${Math.floor(Date.now() / 600_000)}` });
+    await keepConversation(bid, caller, request.clientId, request.id);
+    const sent = await enqueueSms(db, { businessId: bid, template: "sms.photo_link", client: { id: request.clientId, phone: caller, smsOptIn: true, smsOptOutAt: known?.smsOptOutAt }, props: { requestId: request.id }, entityType: "Request", entityId: request.id, dedupeKey: `photo-link:${request.id}:${caller}:${Math.floor(Date.now() / 600_000)}` });
     kickOutbox();
     return sent ? { ok: true, request_number: request.number, sent_to: "the number they're on now", say: "We'll price it from the photos; no visit needed." } : { error: "Couldn't text that number." };
   },
@@ -446,6 +450,12 @@ export const tools: Record<string, Tool> = {
     return { ok: true, say: "Someone from etc. will call them back, usually the same day." };
   },
 };
+
+/** What was said to get here (this call, or the texts) goes on the request; texts from before they were a client become theirs. */
+async function keepConversation(businessId: string, caller: string, clientId: string, requestId: string) {
+  if ((await clientByPhone(businessId, caller))?.id === clientId) await adoptTexts(businessId, clientId, caller); // never a number that isn't on their account
+  await claimConversation(db, { businessId, clientId, number: caller }, { requestId });
+}
 
 /** A one-time shovel booked ahead of a big storm this week: suggest booking that day too (a second call to book). */
 async function stormOffer(b: { services: string[]; plan: string; date: string }) {

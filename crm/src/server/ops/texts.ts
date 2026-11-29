@@ -1,6 +1,7 @@
 // Two-way texting: owners text clients from the CRM; client replies come in through the Telnyx webhook.
 import { addDays, dateOnly, dayWord, todayLocal, toDbDate } from "../dates";
 import { Prisma } from "@/generated/prisma/client";
+import { openRecord } from "../conversations";
 import { db } from "../db";
 import { enqueue, kickOutbox } from "../email/outbox";
 import { env } from "../env";
@@ -47,8 +48,9 @@ export async function sendText(user: Actor, input: { clientId?: string; to?: str
   const to = client ? toE164(client.phone) : toE164(input.to);
   if (!to) throw new TransitionError("No mobile number on file");
   if (client?.smsOptOutAt) throw new TransitionError(`${client.firstName} texted STOP. They have to text START before you can text them.`);
+  const about = await openRecord(db, { businessId: user.businessId, clientId: client?.id, number: to });
   const msg = await db.textMessage.create({
-    data: { businessId: user.businessId, clientId: client?.id, direction: "OUT", from: smsFrom(), to, body: clip(body, 1000), sentById: user.id, type: photos.length ? "MMS" : "SMS" },
+    data: { businessId: user.businessId, clientId: client?.id, ...about, direction: "OUT", from: smsFrom(), to, body: clip(body, 1000), sentById: user.id, type: photos.length ? "MMS" : "SMS" },
   });
   const urls: string[] = [];
   for (const p of photos) {
@@ -78,9 +80,10 @@ export async function receiveText(businessId: string, e: { id: string; from: str
   let answered = false;
   const client = await clientByPhone(businessId, e.from);
   const media = (e.media ?? []).slice(0, 10);
+  const about = await openRecord(db, { businessId, clientId: client?.id, number: e.from });
   const msg = await db.textMessage.create({
     data: {
-      businessId, clientId: client?.id, direction: "IN", from: e.from, to: e.to, body: e.text.slice(0, 2000), status: "received", providerId: e.id,
+      businessId, clientId: client?.id, ...about, direction: "IN", from: e.from, to: e.to, body: e.text.slice(0, 2000), status: "received", providerId: e.id,
       type: e.type ?? (media.length ? "MMS" : "SMS"), mediaPending: media.length ? (media as Prisma.InputJsonValue) : undefined,
     },
   });
@@ -124,11 +127,11 @@ export async function receiveText(businessId: string, e: { id: string; from: str
  */
 export async function fetchTextMedia(messageId: string) {
   // RETURNING shows the row after the update, so read the old list from a locked subselect.
-  const [row] = await db.$queryRaw<{ mediaPending: PendingMedia; businessId: string; clientId: string | null }[]>`
+  const [row] = await db.$queryRaw<{ mediaPending: PendingMedia; businessId: string; clientId: string | null; requestId: string | null; quoteId: string | null }[]>`
     UPDATE "TextMessage" t SET "mediaPending" = NULL
     FROM (SELECT id, "mediaPending" FROM "TextMessage" WHERE id = ${messageId} AND "mediaPending" IS NOT NULL FOR UPDATE) old
     WHERE t.id = old.id
-    RETURNING old."mediaPending" AS "mediaPending", t."businessId", t."clientId"`;
+    RETURNING old."mediaPending" AS "mediaPending", t."businessId", t."clientId", t."requestId", t."quoteId"`;
   if (!row) return;
   const pending = row.mediaPending;
   const failed: PendingMedia = [];
@@ -140,12 +143,18 @@ export async function fetchTextMedia(messageId: string) {
       const bytes = Buffer.from(await res.arrayBuffer());
       const contentType = m.contentType || res.headers.get("content-type") || "application/octet-stream";
       const filename = decodeURIComponent(new URL(m.url).pathname.split("/").pop() ?? "").slice(0, 120) || undefined;
-      await saveAny(row.businessId, { bytes, contentType, filename }, { kind: "TEXT_PHOTO", uploadedByType: "CLIENT", clientId: row.clientId, textMessageId: messageId });
+      await saveAny(row.businessId, { bytes, contentType, filename }, { kind: "TEXT_PHOTO", uploadedByType: "CLIENT", clientId: row.clientId, requestId: row.requestId, quoteId: row.quoteId, textMessageId: messageId });
     } catch (err) {
       if ((m.attempts ?? 0) < 4) failed.push({ ...m, attempts: (m.attempts ?? 0) + 1 });
       else await db.textMessage.update({ where: { id: messageId }, data: { error: `Couldn't download an attachment: ${String(err).slice(0, 200)}` } });
     }
   }
+  // The text may have been put on a request, or become a client's, while its files downloaded (the assistant books fast).
+  await db.$transaction(async (tx) => {
+    const [t] = await tx.$queryRaw<{ clientId: string | null; requestId: string | null; quoteId: string | null }[]>`SELECT "clientId", "requestId", "quoteId" FROM "TextMessage" WHERE id = ${messageId} FOR SHARE`;
+    if (t?.clientId) await tx.attachment.updateMany({ where: { textMessageId: messageId, clientId: null }, data: { clientId: t.clientId } });
+    if (t?.requestId || t?.quoteId) await tx.attachment.updateMany({ where: { textMessageId: messageId, requestId: null, quoteId: null, jobId: null }, data: { requestId: t.requestId, quoteId: t.quoteId } });
+  });
   if (failed.length) await db.textMessage.update({ where: { id: messageId }, data: { mediaPending: failed as Prisma.InputJsonValue } });
 }
 
@@ -218,9 +227,11 @@ export async function linkTextPhotos(user: Actor, input: { messageId: string; at
   await db.attachment.updateMany({ where: { id: { in: ids }, businessId: user.businessId }, data });
 }
 
-export async function autoReply(businessId: string, clientId: string | null, to: string, body: string) {
+/** `conversationId`: the assistant's reply, in that Telnyx conversation. */
+export async function autoReply(businessId: string, clientId: string | null, to: string, body: string, conversationId?: string) {
   if (!smsEnabled()) return;
-  const msg = await db.textMessage.create({ data: { businessId, clientId, direction: "OUT", from: smsFrom(), to, body } });
+  const about = await openRecord(db, { businessId, clientId, number: to });
+  const msg = await db.textMessage.create({ data: { businessId, clientId, ...about, direction: "OUT", from: smsFrom(), to, body, conversationId } });
   try {
     const sent = await deliver(to, body, [], []);
     await db.textMessage.update({ where: { id: msg.id }, data: { status: "sent", providerId: sent.id || null, type: sent.type } });

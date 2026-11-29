@@ -1,5 +1,6 @@
 // Call log: owners log calls by hand; the tick also pulls Telnyx call records for the business number.
 import { todayLocal, toDbDate } from "../dates";
+import { openRecord } from "../conversations";
 import { db } from "../db";
 import { enqueueSms, kickOutbox } from "../email/outbox";
 import { clientName } from "../queries";
@@ -16,9 +17,10 @@ export async function logCall(user: Actor, input: { clientId?: string; number?: 
   const other = client ? toE164(client.phone) ?? client.phone ?? "" : toE164(input.number) ?? "";
   if (!client && !other) throw new TransitionError("Pick a client or enter their number.");
   const ours = smsFrom() || "+14036568200";
+  const clientId = client?.id ?? (other ? (await clientByPhone(user.businessId, other))?.id : undefined);
   return db.callLog.create({
     data: {
-      businessId: user.businessId, clientId: client?.id ?? (other ? (await clientByPhone(user.businessId, other))?.id : undefined),
+      businessId: user.businessId, clientId, ...(await openRecord(db, { businessId: user.businessId, clientId, number: toE164(other) })),
       direction: input.direction, from: input.direction === "IN" ? other : ours, to: input.direction === "IN" ? ours : other,
       status: ["answered", "missed", "voicemail", "no_answer"].includes(input.status) ? input.status : "answered",
       startedAt: input.startedAt ?? new Date(), durationSec: input.durationMin != null ? Math.round(input.durationMin * 60) : null,
@@ -122,8 +124,8 @@ export async function syncTelnyxCalls(businessId: string) {
   for (const r of rows) {
     const c = cdrToCall(r, ours);
     if (!c || (await db.callLog.findUnique({ where: { providerId: c.providerId } }))) continue;
-    const client = await clientByPhone(businessId, c.direction === "IN" ? c.from : c.to);
-    added.push(await db.callLog.create({ data: { ...c, businessId, clientId: client?.id } }));
+    const number = c.direction === "IN" ? c.from : c.to, client = await clientByPhone(businessId, number);
+    added.push(await db.callLog.create({ data: { ...c, businessId, clientId: client?.id, ...(await openRecord(db, { businessId, clientId: client?.id, number: toE164(number) })) } }));
   }
   // Only calls logged just now, and only after the whole batch is in (so "they got through on a later call" is known).
   await followUpMissed(businessId, added);

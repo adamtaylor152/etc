@@ -3,6 +3,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireOwner } from "@/server/auth";
+import { change } from "@/server/changes";
+import { logActivity } from "@/server/records";
 import { db } from "@/server/db";
 import { saveAnswers, saveTemplate, type Answers } from "@/server/ops/checklists";
 import { TransitionError } from "@/server/status/visit";
@@ -25,7 +27,13 @@ export async function jobChecklistSet(f: FormData) {
   const user = await requireOwner();
   const jobId = str(f, "jobId"), templateId = str(f, "templateId") || null;
   if (templateId) await db.checklistTemplate.findFirstOrThrow({ where: { id: templateId, businessId: user.businessId } });
-  await db.job.updateMany({ where: { id: jobId, businessId: user.businessId }, data: { checklistTemplateId: templateId } });
+  const job = await db.job.findFirstOrThrow({ where: { id: jobId, businessId: user.businessId } });
+  const names = new Map((await db.checklistTemplate.findMany({ where: { businessId: user.businessId }, select: { id: true, name: true } })).map((t) => [t.id, t.name]));
+  const changes = change("Checklist", job.checklistTemplateId && names.get(job.checklistTemplateId), templateId && names.get(templateId));
+  await db.$transaction(async (tx) => {
+    await tx.job.update({ where: { id: jobId }, data: { checklistTemplateId: templateId } });
+    if (changes.length) await logActivity(tx, { businessId: user.businessId, type: "job.updated", entityType: "Job", entityId: jobId, actorType: "USER", actorUserId: user.id, clientId: job.clientId, jobId, data: { changes } });
+  });
   revalidatePath(`/jobs/${jobId}`);
 }
 
