@@ -17,10 +17,11 @@ export async function PropertyProfitCard({ businessId, propertyIds, className }:
           <li key={p.property.id} className="py-2.5">
             <div className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 truncate font-semibold">{p.property.formatted.split(",")[0]}</span>
-              <span className={`shrink-0 font-display font-semibold tabular-nums ${p.profitCents < 0 ? "text-red-700" : p.estimated ? "text-navy" : "text-emerald-700"}`}>{p.estimated && <span className="mr-1 font-sans text-xs font-medium text-ink-soft">about</span>}{cad(p.profitCents)}{p.marginPct != null && <span className="ml-1.5 font-sans text-xs font-medium text-ink-soft">{p.marginPct}%</span>}</span>
+              <span className={`shrink-0 font-display font-semibold tabular-nums ${p.profitCents < 0 ? "text-red-700" : p.estimated ? "text-navy" : "text-emerald-700"}`}>{p.estimated && <span className="mr-1 font-sans text-xs font-medium text-ink-soft">about</span>}{cad(p.profitCents)}{p.marginPct != null && !p.uncosted.length && <span className="ml-1.5 font-sans text-xs font-medium text-ink-soft">{p.marginPct}%</span>}</span>
             </div>
             <p className="mt-0.5 text-xs tabular-nums text-ink-soft">{cad(p.revenueCents)} in · {cad(p.labourCents)} labour{p.expenseCents > 0 && ` · ${cad(p.expenseCents)} expenses`} · {p.visits} visit{p.visits === 1 ? "" : "s"}{p.avgMinutes != null && `, ${p.avgMinutes} min on average`}</p>
             {p.estimated && <p className="mt-0.5 text-xs text-ink-soft">Estimated: {p.estimated}.</p>}
+            {p.uncosted.length > 0 && <p className="mt-1 text-sm font-medium text-amber-900">Labour not costed: no hourly cost is set for {p.uncosted.map((u, i) => <span key={u.id}>{i > 0 && " or "}<Link href={`/settings/team/${u.id}?tab=profile`} className="font-semibold text-blue hover:text-blue-deep">{u.name}</Link></span>)}, so their time counts as $0.</p>}
           </li>
         ))}
       </ul>

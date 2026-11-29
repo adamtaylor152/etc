@@ -292,7 +292,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
             <Dl rows={[
               ["When", prettyDateTime(v.completedAt ?? v.skippedAt)],
               ["By", doneBy && personName(doneBy)],
-              ["Depth", v.depthCm != null ? `${v.depthCm} cm` : pricedCm != null ? `${pricedCm} cm (the storm’s when it was done)` : null],
+              ["Depth", v.depthCm != null ? `${v.depthCm} cm` : pricedCm != null ? `${pricedCm} cm (the storm’s depth at the time)` : null],
               ["Ice melt", v.state === "COMPLETED" && v.iceMeltApplied ? `Yes${v.iceMeltBags != null ? ` · ${Number(v.iceMeltBags)} bag${Number(v.iceMeltBags) === 1 ? "" : "s"}` : ""}` : null],
               ["Cars cleaned off", v.state === "COMPLETED" && cars ? `${Math.min(cars, v.carsCleared ?? cars)} of ${cars}` : null],
               ["Time on site", v.state === "COMPLETED" && took != null ? `${took} min${usual != null ? ` (usually ${usual})` : ""}` : null],
@@ -306,8 +306,8 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
               <KeepForm action={visitDepth} className="mt-3">
                 <input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={here} />
                 <div className="flex items-end gap-2">
-                  <label className="text-sm font-semibold">Correct the snow depth (cm)<input name="depthCm" type="number" inputMode="numeric" min={0} max={300} required defaultValue={v.depthCm ?? pricedCm ?? ""} className={`${inputCls} mt-1 w-32`} /></label>
-                  <Button variant="secondary">Correct depth</Button>
+                  <label className="min-w-0 max-w-52 flex-1 text-sm font-semibold">Correct the snow depth (cm)<input name="depthCm" type="number" inputMode="numeric" min={0} max={300} required defaultValue={v.depthCm ?? pricedCm ?? ""} className={`${inputCls} mt-1`} /></label>
+                  <Button variant="secondary" className="shrink-0 whitespace-nowrap">Correct depth</Button>
                 </div>
                 <p className="mt-1.5 max-w-[60ch] text-xs text-ink-soft">This clearing is priced by the depth it was done at. Changing the storm’s depth later doesn’t re-price it; correcting it here does, until it’s on an invoice.</p>
               </KeepForm>

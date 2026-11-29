@@ -41,7 +41,7 @@ export default async function RouteSettings({ searchParams }: PageProps<"/settin
           </KeepForm>
           <p className="mt-3 text-xs text-ink-soft">Drive times: {env.routingUrl ? "worked out along real roads." : "straight-line estimates at 30 km/h. Real road times aren’t set up yet; ask whoever runs your hosting to turn them on."} Each person’s start and end points are on Settings › People.</p>
         </Card>
-        <AutomationForm title="New bookings" keys={["autoInsert"]} settings={settings} back="/settings/route" />
+        <AutomationForm title="New bookings" save="Save" keys={["autoInsert"]} settings={settings} back="/settings/route" />
       </div>
     </>
   );

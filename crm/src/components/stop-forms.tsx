@@ -27,12 +27,12 @@ export function StopForms({ stop, online, save, close }: { stop: RunStop; online
   const list = stop.checklist;
   const [answers, setAnswers] = useState<Answers>(list?.answers ?? {});
   const [dirty, setDirty] = useState(false);
-  const [saved, setSaved] = useState(""); // what was just saved, said back
+  const [saved, setSaved] = useState(false); // just saved, and nothing changed since: said back
   const [signed, setSigned] = useState("");
   const [error, setError] = useState("");
   const cam = useRef<HTMLInputElement>(null), camItem = useRef("");
   const touched = useRef(new Set<string>()); // the items answered here since the last save: only those are sent
-  const set = (id: string, v: Answers[string]) => { touched.current.add(id); setAnswers({ ...answers, [id]: v }); setDirty(true); setSaved(""); };
+  const set = (id: string, v: Answers[string]) => { touched.current.add(id); setAnswers({ ...answers, [id]: v }); setDirty(true); setSaved(false); };
   // A number is text while it's typed ("1." on the way to "1.5"), and a number once saved.
   const numbered = () => Object.fromEntries(Object.entries(answers).map(([id, v]) => [id, typeof v === "string" && list?.items.find((i) => i.id === id)?.type === "NUMBER" ? (v === "" || !Number.isFinite(Number(v)) ? null : Number(v)) : v]));
   const left = list ? missingAt({ ...list, answers }).length : 0;
@@ -56,7 +56,7 @@ export function StopForms({ stop, online, save, close }: { stop: RunStop; online
         {!online && <p role="status" className="flex items-center gap-2 text-sm font-semibold text-amber-300"><WifiOff className="size-4 shrink-0" aria-hidden />No signal. This works anyway: it saves on this phone and sends later.</p>}
 
         {list && (
-          <form className={card} aria-label="Checklist" onSubmit={async (e) => { e.preventDefault(); await save({ answers: touchedAnswers(numbered(), touched.current) }); touched.current.clear(); setDirty(false); setSaved(`Checklist saved${later}.`); }}>
+          <form className={card} aria-label="Checklist" onSubmit={async (e) => { e.preventDefault(); await save({ answers: touchedAnswers(numbered(), touched.current) }); touched.current.clear(); setDirty(false); setSaved(true); }}>
             <div className="mb-3 flex items-baseline justify-between gap-3">
               <h3 className="font-display text-xl font-semibold">Checklist <span className="font-sans text-sm font-normal text-white/70">· {list.name}</span></h3>
               {left ? <span className="shrink-0 text-sm font-semibold tabular-nums text-amber-300">{left} required left</span> : <span className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-emerald-300"><Check className="size-4" aria-hidden />Complete</span>}
@@ -80,7 +80,10 @@ export function StopForms({ stop, online, save, close }: { stop: RunStop; online
             </div>
             <input ref={cam} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-hidden onChange={async (e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) await save({ photo: camItem.current, file }); }} />
             <button className={`${main} mt-4`}>Save checklist</button>
-            {saved && <p role="status" className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-emerald-300"><Check className="size-4 shrink-0" aria-hidden />{saved}</p>}
+            {/* Green only once nothing required is left: "saved" alone read as finished. */}
+            {saved && (left
+              ? <p role="status" className="mt-2 text-sm font-semibold text-white/85">Saved{later}. {left} required left.</p>
+              : <p role="status" className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-emerald-300"><Check className="size-4 shrink-0" aria-hidden />Checklist saved{later}.</p>)}
           </form>
         )}
 

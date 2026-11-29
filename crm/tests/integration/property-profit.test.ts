@@ -1,11 +1,19 @@
 // Against a real database: a property's profit (integer cents; shared stops; estimates; a season price spread by days;
 // discounts) and each person's pace, and that a crew member's own pace carries no money.
-import { beforeAll, describe, expect, it } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { businessId, db } from "@/server/db";
 import { doneStops, myPace, propertyProfit, seasonShareCents, staffPace } from "@/server/ops/profit";
 import { patchSettings } from "@/server/ops/settings";
 import { REPORTS } from "@/server/reports";
 import { getSettings } from "@/server/settings";
+
+// For the Team goals page: an owner, a save that says where it went, and suggestions to offer whatever the database holds.
+const session = { owner: null as unknown };
+vi.mock("@/server/auth", () => ({ requireOwner: async () => session.owner }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`to:${to}`); } }));
+vi.mock("@/server/ops/profit", async (real) => ({ ...(await real<typeof import("@/server/ops/profit")>()), paceSuggestions: async () => ({ groups: { SNOW_STANDARD: { n: 40, median: 15 }, OTHER: { n: 30, median: 84 } }, all: { withUsual: 60, withinPct: 71 } }) }));
 
 const tag = `pp${Date.now().toString(36)}`;
 let n = 7_000_000 + Math.floor(Math.random() * 900_000);
@@ -131,6 +139,26 @@ describe("pace", () => {
       await expect(patchSettings(owner, { goalSnowLargeMin: 0 })).rejects.toThrow();
     } finally {
       await patchSettings(owner, { goalSnowLargeMin: before.goalSnowLargeMin, goalWithinUsualPct: before.goalWithinUsualPct });
+    }
+  });
+
+  it("Team goals: a suggestion is offered, never typed in, so an untouched box saves no goal", async () => {
+    const owner = session.owner = await db.user.findFirstOrThrow({ where: { businessId: bid, role: "OWNER", active: true } });
+    const before = await getSettings(db, bid);
+    const { default: Page } = await import("@/app/(owner)/settings/goals/page");
+    const { saveGoals } = await import("@/app/(owner)/settings/actions");
+    try {
+      await patchSettings(owner, { goalSnowStandardMin: null, goalSnowLargeMin: 22, goalSnowOversizedMin: null, goalOtherMin: null, goalWithinUsualPct: null });
+      const html = renderToStaticMarkup(await Page({ params: Promise.resolve({}), searchParams: Promise.resolve({}) }));
+      expect(html).toContain(">Use 15<");
+      // Save the page as it opened: every box as the browser would send it, with nothing typed.
+      const form = new FormData();
+      for (const [box, name] of html.matchAll(/<input[^>]*name="(goal\w+)"[^>]*>/g)) form.set(name, /\svalue="([^"]*)"/.exec(box)?.[1] ?? "");
+      expect([...form.keys()]).toHaveLength(5);
+      await expect(saveGoals(form)).rejects.toThrow("to:/settings/goals?saved=1");
+      expect(await getSettings(db, bid)).toMatchObject({ goalSnowStandardMin: null, goalSnowLargeMin: 22, goalSnowOversizedMin: null, goalOtherMin: null, goalWithinUsualPct: null });
+    } finally {
+      await patchSettings(owner, { goalSnowStandardMin: before.goalSnowStandardMin, goalSnowLargeMin: before.goalSnowLargeMin, goalSnowOversizedMin: before.goalSnowOversizedMin, goalOtherMin: before.goalOtherMin, goalWithinUsualPct: before.goalWithinUsualPct });
     }
   });
 
