@@ -1,10 +1,10 @@
-// Dashboard snow segment: a live storm's progress, or snow in the next few days and how many plans it would trigger.
+// Dashboard snow segment: a live storm's progress, or snow in the forecast and how many plans it would trigger.
 // It renders inside the Home hero (a navy block), so everything here is styled for a dark surface.
 import Link from "next/link";
 import { CloudSnow, Snowflake } from "lucide-react";
 import { addDays, prettyDate, todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
-import { forecast, snowByDay } from "@/server/forecast";
+import { FORECAST_DAYS, forecast, snowByDay } from "@/server/forecast";
 import { ON_ROUTE, depthWords, visitProgress } from "@/server/progress";
 import { figure } from "./ui";
 import { plansTriggered } from "@/server/snow/select";
@@ -29,7 +29,7 @@ export async function SnowBanner({ businessId }: { businessId: string }) {
   const periods = await forecast();
   if (!periods) return null;
   const today = todayLocal();
-  const snowy = snowByDay(periods).filter((d) => d.day >= today && d.day <= addDays(today, 3) && d.cm >= 0.5);
+  const snowy = snowByDay(periods).filter((d) => d.day >= today && d.day <= addDays(today, FORECAST_DAYS - 1) && d.cm >= 0.5);
   if (!snowy.length) return null;
   const season = await db.season.findFirst({ where: { businessId, startsOn: { lte: toDbDate(today) }, endsOn: { gte: toDbDate(today) } } });
   const plans = season ? await db.job.findMany({ where: { businessId, kind: "SNOW_PLAN", seasonId: season.id, closedAt: null, planPausedAt: null }, select: { id: true, triggerCm: true, planPausedAt: true, closedAt: true } }) : [];
@@ -44,7 +44,7 @@ export async function SnowBanner({ businessId }: { businessId: string }) {
         ))}
       </ul>
       <p className="mt-3 text-sm text-white/80">{hit ? <><span className="font-semibold text-white">{figure(hit)} plan{hit === 1 ? "" : "s"}</span> would trigger at ~{Math.round(peak)} cm.</> : "Below every plan’s trigger so far."}</p>
-      <p className="mt-1 text-xs text-white/60">Forecast: MET Norway, updated every 30 min. 1 mm of water ≈ 1 cm of snow.</p>
+      <p className="mt-1 text-xs text-white/60">Forecast: MET Norway, updated every 30 min. 1 mm of water ≈ 1.5 cm of snow.</p>
       <div className="mt-auto pt-4"><Link href="/snow" className={onDark}>Prepare for snow</Link></div>
     </section>
   );
