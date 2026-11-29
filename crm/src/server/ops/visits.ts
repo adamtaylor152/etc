@@ -139,14 +139,15 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     // "All done" the same: it would go out for a visit that isn't, and without the invoice it was to carry.
     const skipKeys = [`visit:${visitId}:skipped`, `visit:${visitId}:sms-skipped`, `visit:${visitId}:sms-done`];
     if (to === "SCHEDULED") {
-      const mail = await tx.emailMessage.findFirst({ where: { businessId: user.businessId, dedupeKey: `visit:${visitId}:done`, status: "QUEUED" } });
-      const held = mail && (await tx.emailMessage.deleteMany({ where: { id: mail.id, status: "QUEUED" } })).count ? (mail.props as DoneProps) : null;
+      // The row as it was when it went: a send leaving its invoice to this email at the same moment is either in it, or finds it gone.
+      const [gone] = await tx.$queryRaw<{ props: DoneProps }[]>`DELETE FROM "EmailMessage" WHERE "businessId" = ${user.businessId} AND "dedupeKey" = ${`visit:${visitId}:done`} AND status = 'QUEUED' RETURNING props`;
+      const held = gone?.props;
       await tx.emailMessage.deleteMany({ where: { businessId: user.businessId, dedupeKey: { in: skipKeys }, status: "QUEUED" } });
       // That email was to carry an invoice nobody has seen. Made by Done: taken back, and the next Done makes a new one.
       // The owner's own: it goes out by itself.
       const inv = held?.invoiceId ? await tx.invoice.findFirst({ where: { id: held.invoiceId, status: "AWAITING_PAYMENT", amountPaidCents: 0, payments: { none: {} } } }) : null;
       if (inv && !(await tx.activityEvent.count({ where: { entityType: "Invoice", entityId: inv.id, type: "invoice.sent" } }))) {
-        if (held!.auto) await voidInvoice(user, inv.id, "The visit was reopened before this was sent", tx); else await sendInvoice(user, inv.id, tx);
+        if (held!.auto) await voidInvoice(user, inv.id, "The visit was reopened before this was sent", tx); else await sendInvoice({ id: null, businessId: user.businessId }, inv.id, tx); // no actor: a client with no email doesn't stop the reopen
       }
     }
     if (to === "SKIPPED") {

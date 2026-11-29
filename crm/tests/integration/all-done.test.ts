@@ -137,6 +137,7 @@ describe("the all done email", () => {
     const extra = await createCustomInvoice(s.owner, { clientId: s.client.id, jobId: s.job.id, subject: "x", lines: [{ name: "Dump fee", quantity: 1, unitPriceCents: 1234 }] });
     await sendInvoice(s.owner, extra.id);
     expect((await s.mail("visit.done"))[0].props).toMatchObject({ invoiceId: price.id });
+    expect((await s.mail("visit.done"))[0].priority).toBe(3); // an invoice's priority once it carries one
     expect((await s.mail("invoice.sent")).map((m) => m.entityId)).toEqual([extra.id]);
     await transitionVisit(s.owner, s.visits[0].id, "SCHEDULED"); // reopened: the owner's own invoice is sent by itself
     expect((await s.mail("invoice.sent")).map((m) => m.entityId).sort()).toEqual([extra.id, price.id].sort());

@@ -374,11 +374,14 @@ export async function sendInvoice(user: Actor, invoiceId: string, tx?: Tx) {
     const waiting = await t.emailMessage.findMany({ where: { businessId: user.businessId, template: "visit.done", status: "QUEUED", to, entityId: { in: (await visitsFor(t, inv.id)).filter((v) => v.state === "COMPLETED").map((v) => v.id) } } });
     for (const m of waiting) {
       const p = m.props as DoneProps;
-      if (p.invoiceId === inv.id) return;
+      if (p.invoiceId === inv.id) { // asked for by a person now: a reopen sends it rather than taking it back
+        if (user.id && p.auto) await t.emailMessage.updateMany({ where: { id: m.id, status: "QUEUED" }, data: { props: { ...p, auto: false } } });
+        return;
+      }
       const v = p.invoiceId ? null : await t.visit.findUnique({ where: { id: p.visitId }, select: { id: true, jobId: true, isRedo: true } });
       if (!v || (await visitInvoice(t, user.businessId, v))?.id !== inv.id) continue;
       // It carries nothing yet: it takes this one. Gone out or taken by another meanwhile = this invoice goes out on its own.
-      if ((await t.emailMessage.updateMany({ where: { id: m.id, status: "QUEUED", props: { equals: m.props! } }, data: { props: { ...p, invoiceId: inv.id } } })).count) return;
+      if ((await t.emailMessage.updateMany({ where: { id: m.id, status: "QUEUED", props: { equals: m.props! } }, data: { props: { ...p, invoiceId: inv.id }, priority: Math.min(m.priority, 3) } })).count) return; // an invoice's priority
     }
     if (await queuedRecently(t, { businessId: user.businessId, template: "invoice.sent", entityId: inv.id, to })) return; // a double click
     await enqueue(t, {
