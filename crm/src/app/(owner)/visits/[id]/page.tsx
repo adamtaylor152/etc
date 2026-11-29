@@ -209,8 +209,8 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
                       </Field>
                     )}
                     {cars > 0 && (
-                      <Field label={`Cars cleaned off (of ${cars})`} hint="Only these are charged">
-                        <Input name="carsCleared" type="number" inputMode="numeric" min={0} max={cars} defaultValue={v.carsCleared ?? cars} />
+                      <Field label={`Cars cleaned off (of ${cars})`} hint={v.job.billingType === "FIXED_PRICE" ? undefined : "Only these are charged"}>
+                        <Input name="carsCleared" type="number" inputMode="numeric" required min={0} max={cars} defaultValue={v.carsCleared ?? cars} />
                       </Field>
                     )}
                     <Button className={big}><Check className="size-5" aria-hidden />Mark done</Button>

@@ -1,7 +1,7 @@
 "use server";
 // Jobs, visits, plans and storms. Each action re-checks the session, validates input, and sends the user
 // back where they came from (with ?error= on a rule violation).
-import { MAX_CARS } from "@/server/billing/charges";
+import { MAX_CARS, MAX_CARS_DONE } from "@/server/billing/charges";
 import { fromLocalInput } from "@/server/dates";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -57,7 +57,7 @@ export async function visitTransition(f: FormData) {
       depthCm: str(f, "depthCm") ? cm.parse(str(f, "depthCm")) : undefined,
       iceMeltApplied: f.has("iceMeltShown") ? f.get("iceMeltApplied") === "on" : undefined,
       iceMeltBags: str(f, "iceMeltBags") ? bags.parse(str(f, "iceMeltBags")) : undefined,
-      carsCleared: str(f, "carsCleared") ? cars.parse(str(f, "carsCleared")) : undefined,
+      carsCleared: str(f, "carsCleared") ? z.coerce.number().int().min(0).max(MAX_CARS_DONE).parse(str(f, "carsCleared")) : undefined,
       lat: num("lat"), lng: num("lng"),
     });
   });

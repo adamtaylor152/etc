@@ -44,15 +44,29 @@ export const carsOn = (lines: { name: string; quantity: unknown }[]) => lines.fi
 export function carsPlanned(job: { billingType: string; lineItems: { name: string; quantity: unknown; perVisit: boolean }[] },
                             visit: { isRedo?: boolean; isReturn?: boolean; overrides?: OverrideLine[] | null }, extras: { serviceKey: string; quantity: number }[]) {
   if (visit.isRedo) return 0;
-  const job_ = visit.isReturn || job.billingType === "FIXED_PRICE" ? 0 : carsOn(visit.overrides?.length ? visit.overrides : job.lineItems.filter((l) => l.perVisit));
-  return job_ || extras.filter((e) => e.serviceKey === CARS_KEY).reduce((n, e) => n + e.quantity, 0);
+  const fixed = job.billingType === "FIXED_PRICE"; // the price covers them, and they still have to be done
+  const own = visit.isReturn ? 0 : carsOn(visit.overrides?.length ? visit.overrides : fixed ? job.lineItems : job.lineItems.filter((l) => l.perVisit));
+  const extra = extras.filter((e) => e.serviceKey === CARS_KEY).reduce((n, e) => n + e.quantity, 0);
+  return Math.ceil(fixed ? own + extra : own || extra);
 }
+/** Was ice melt ordered for this visit: the plan's, a line of the job's or this visit's own, or an extra? Pure, unit-tested. */
+export const meltPlanned = (job: { iceMelt: boolean; lineItems: { name: string }[] }, visit: { isRedo?: boolean; isReturn?: boolean; overrides?: OverrideLine[] | null }, extras: { serviceKey: string }[]) =>
+  !visit.isRedo && (extras.some((e) => e.serviceKey === ICE_MELT) || (!visit.isReturn && (job.iceMelt || (visit.overrides?.length ? visit.overrides : job.lineItems).some((l) => l.name === "Ice melt"))));
+
+/** Car counts a crew or owner may report: what was planned caps what is billed, so any sane number is taken. */
+export const MAX_CARS_DONE = 999;
+
 /** A car that wasn't there isn't billed. Never more than were asked for. */
-const cleared = (lines: ChargeLine[], n: number | null | undefined) => (n == null ? lines : lines.flatMap((l) => {
-  if (!isCars(l.name)) return [l];
-  const quantity = Math.min(l.quantity, n);
-  return quantity > 0 ? [line(l.name, l.unitPriceCents, quantity)] : [];
-}));
+function cleared(lines: ChargeLine[], n: number | null | undefined) {
+  if (n == null) return lines;
+  let left = n; // shared by every car line there is
+  return lines.flatMap((l) => {
+    if (!isCars(l.name)) return [l];
+    const quantity = Math.min(l.quantity, left);
+    left -= quantity;
+    return quantity > 0 ? [line(l.name, l.unitPriceCents, quantity)] : [];
+  });
+}
 
 export function chargesForVisit(job: JobForCharges, visit: VisitForCharges, iceMeltCents: number, extras: ExtraForCharges[] = []): ChargeLine[] {
   if (visit.isRedo) return [];

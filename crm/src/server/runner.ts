@@ -2,7 +2,7 @@
 import { activeFieldDefs, filledFields } from "./custom-fields";
 import { addDays, dateOnly, todayLocal, toDbDate } from "./dates";
 import { db } from "./db";
-import { CARS_KEY, carsPlanned, parseOverrides } from "./billing/charges";
+import { CARS_KEY, carsPlanned, meltPlanned, parseOverrides } from "./billing/charges";
 import { carsWords } from "./booking/validate";
 import { clientName } from "./queries";
 import { visitProgress } from "./progress";
@@ -24,7 +24,8 @@ export type RunStop = {
 };
 
 const mineOrOpen = (userId: string, openDates?: { gte: Date; lte: Date }) =>
-  ({ OR: [{ assignees: { some: { userId } } }, { assignees: { none: {} }, ...(openDates ? { scheduledDate: openDates } : {}) }] });
+  // Given to nobody, or only to people who have left.
+  ({ OR: [{ assignees: { some: { userId } } }, { assignees: { none: { user: { active: true } } }, ...(openDates ? { scheduledDate: openDates } : {}) }] });
 /**
  * Crew work their own stops on any date, plus ones nobody is assigned to from yesterday to tomorrow (a route is a
  * day's work: an unassigned visit weeks away, or long done, is not theirs to read or change). Owners work any.
@@ -52,18 +53,20 @@ export async function runStops(businessId: string, date: string, userId: string 
   });
   const extras = await db.visitExtra.findMany({ where: { visitId: { in: visits.map((v) => v.id) } }, orderBy: { createdAt: "asc" }, select: { visitId: true, name: true, serviceKey: true } });
   const cars = await carsByVisit(visits);
+  const meltLines = await db.jobLineItem.findMany({ where: { jobId: { in: visits.map((v) => v.jobId) }, name: "Ice melt" }, select: { jobId: true, name: true } });
+  const melt = (v: (typeof visits)[number]) => meltPlanned({ iceMelt: v.job.iceMelt, lineItems: meltLines.filter((l) => l.jobId === v.jobId) }, { isRedo: v.isRedo, isReturn: v.isReturn, overrides: parseOverrides(v.lineOverrides) }, extras.filter((e) => e.visitId === v.id));
   const usual = await usualByProperty(businessId, visits.map((v) => v.propertyId));
-  const who = await db.visitAssignee.findMany({ where: { visitId: { in: visits.map((v) => v.id) } }, include: { user: { select: { name: true, email: true } } } });
+  const who = await db.visitAssignee.findMany({ where: { visitId: { in: visits.map((v) => v.id) }, user: { active: true } }, include: { user: { select: { name: true, email: true } } } });
   const crew = await crewFieldsFor(businessId, visits.map((v) => ({ clientId: v.job.client.id, property: v.property })));
   return visits.map((v, i): RunStop => ({
     visitId: v.id, client: clientName(v.job.client), phone: v.job.client.phone, address: v.property.formatted.replace(/, Calgary.*$/, ""),
     lat: v.property.lat, lng: v.property.lng, access: [v.property.accessNotes, ...crew[i]].filter(Boolean).join(" · ") || null, gate: v.property.gateCode, pets: v.property.petNotes, hazards: v.property.hazards,
-    job: v.isRedo ? "Redo" : v.isReturn ? "Return visit" : v.job.kind === "SNOW_PLAN" ? "Snow" : v.job.title, snow: v.job.kind === "SNOW_PLAN" || !!v.snowEventId, iceMelt: !!v.job.iceMelt,
+    job: v.isRedo ? "Redo" : v.isReturn ? "Return visit" : v.job.kind === "SNOW_PLAN" ? "Snow" : v.job.title, snow: v.job.kind === "SNOW_PLAN" || !!v.snowEventId, iceMelt: v.iceMeltApplied ?? melt(v),
     state: v.state, time: v.startAt && !v.anytime ? v.startAt.toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" }) : null,
     people: who.filter((a) => a.visitId === v.id).map((a) => a.user.name || a.user.email.split("@")[0]), communityName: v.property.community?.name ?? null,
     sizeNote: sizeNote(v.job.kind === "SNOW_PLAN" || !!v.snowEventId, v.property),
     cars: cars.get(v.id)!,
-    extras: [...(cars.get(v.id) ? [carsWords(cars.get(v.id)!)] : []), ...extras.filter((e) => e.visitId === v.id && e.serviceKey !== CARS_KEY).map((e) => e.name)],
+    extras: [...(melt(v) ? ["Ice melt"] : []), ...(cars.get(v.id) ? [carsWords(cars.get(v.id)!)] : []), ...extras.filter((e) => e.visitId === v.id && e.serviceKey !== CARS_KEY && e.serviceKey !== "ice_melt").map((e) => e.name)],
     isReturn: v.isReturn && !v.isRedo, isRedo: v.isRedo, redoReason: v.redoReason, storm: !!v.snowEventId, usualMin: (!v.isReturn && usual.get(usualKey(v.propertyId, isSnowVisit(v)))) || null,
     more: !!v.job.checklistTemplateId || v.job.requireSignature,
   }));
