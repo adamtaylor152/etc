@@ -1,4 +1,5 @@
 // Route runner data: one person's stops for a day in route order, plus route splitting between people.
+import type { DriveSize } from "@/generated/prisma/client";
 import { OPEN_VISIT } from "./status/visit";
 import { beforeDone } from "./ops/checklists";
 import { activeFieldDefs, filledFields } from "./custom-fields";
@@ -16,7 +17,8 @@ export type RunStop = {
   access: string | null; gate: string | null; pets: string | null; hazards: string | null; job: string; snow: boolean; iceMelt: boolean;
   state: string; startedBy: string | null; // who is on the way or on site
   time: string | null; people: string[]; communityName: string | null;
-  sizeNote: string | null; // snow stop whose driveway size nobody has checked yet
+  sizeNote: string | null; // snow stop whose driveway size nobody has checked yet (the phone app shows it)
+  size: { booked: DriveSize; asks: boolean } | null; // the same, for the crew to confirm here; `asks`: a bigger one needs the client's OK
   cars: number; // to clean the snow off
   extras: string[]; // one-off add-ons the client ordered for this visit: names only, crew never see prices
   isReturn: boolean; // a return visit on the same storm (never whether it's billable: crew don't see prices)
@@ -88,6 +90,7 @@ export async function runStops(businessId: string, date: string, userId: string 
     state: v.state, startedBy: started.get(v.id) ?? null, time: v.startAt && !v.anytime ? v.startAt.toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" }) : null,
     people: who.filter((a) => a.visitId === v.id).map((a) => a.user.name || a.user.email.split("@")[0]), communityName: v.property.community?.name ?? null,
     sizeNote: sizeNote(v.job.kind === "SNOW_PLAN" || !!v.snowEventId, v.property),
+    size: (v.job.kind === "SNOW_PLAN" || v.snowEventId) && !v.property.sizeCheckedAt ? { booked: v.property.driveSize ?? "STANDARD", asks: v.job.snowBillingMode !== "SEASONAL" } : null,
     cars: cars.get(v.id)!,
     extras: [...(melt(v) ? ["Ice melt"] : []), ...(cars.get(v.id) ? [carsWords(cars.get(v.id)!)] : []), ...extras.filter((e) => e.visitId === v.id && e.serviceKey !== CARS_KEY && e.serviceKey !== "ice_melt").map((e) => e.name)],
     isReturn: v.isReturn && !v.isRedo, isRedo: v.isRedo, redoReason: v.redoReason, storm: !!v.snowEventId, usualMin: (!v.isReturn && usual.get(usualKey(v.propertyId, isSnowVisit(v)))) || null,
@@ -129,7 +132,7 @@ export const dayCount = (d: { stops: string[]; tasks: string[] }) =>
 export function sizeNote(snow: boolean, p: { sizeCheckedAt: Date | null; driveSize: string | null }) {
   if (!snow || p.sizeCheckedAt) return null;
   const booked = p.driveSize === "LARGE" ? "large" : "standard (1–2 car)";
-  return `Size not checked yet: booked as ${booked}. Much bigger? Don't start; skip it and tell the office.`;
+  return `Size not checked yet: booked as ${booked}. Bigger? Clear the booked size and tell the office.`;
 }
 
 /**
