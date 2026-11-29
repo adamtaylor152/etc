@@ -27,7 +27,7 @@ import { logActivity, nextNumber } from "../records";
 import { textStopped } from "./calls";
 import { callById } from "./call-summary";
 import { SIZES, currentCharge } from "./drive-size";
-import { updatePlan } from "./jobs";
+import { pausePlan, updatePlan } from "./jobs";
 import { draftFrom, noteAssistant, officeFromAssistant } from "./softphone";
 import { bookRedo, REDO_HOURS, redoRefusal } from "./redo";
 import { snowAnswer, snowWeek, snowWords, spokenDay } from "./snow-answer";
@@ -623,10 +623,7 @@ export const tools: Record<string, Tool> = {
     if (action === "pause" || action === "resume") {
       const pause = action === "pause";
       if (!!plan.planPausedAt === pause) return { ok: true, where, say: `It's already ${pause ? "paused" : "running"}; nothing changed.` };
-      await db.$transaction(async (tx) => {
-        await tx.job.update({ where: { id: plan.id }, data: { planPausedAt: pause ? new Date() : null } });
-        await logActivity(tx, { businessId: bid, type: pause ? "plan.paused" : "plan.resumed", entityType: "Job", entityId: plan.id, actorType: "CLIENT", actorClientId: c.id, clientId: c.id, jobId: plan.id, data: { via: "assistant" } });
-      });
+      await db.$transaction((tx) => pausePlan(tx, plan, pause, { clientId: c.id }, { via: "assistant" }));
       return done(`${pause ? "paused" : "restarted"} their snow plan`, pause ? "Paused: we won't come until they ask us to start again. Nothing is charged while it's paused." : "Running again from the next snowfall.");
     }
     // Ending it: a season paid up front, or a crew already on the way, is the office's to sort out.

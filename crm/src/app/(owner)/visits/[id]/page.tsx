@@ -30,7 +30,8 @@ import { carsPlanned, parseOverrides } from "@/server/billing/charges";
 import { LineItems } from "@/components/line-items";
 import { visitLinesSet } from "../../recurring-actions";
 import { paymentRecord } from "../../billing-actions";
-import { visitIceMeltBags, visitRedo, visitReturn, visitTransition } from "../../work-actions";
+import { visitDepth, visitIceMeltBags, visitRedo, visitReturn, visitTransition } from "../../work-actions";
+import type { PricedAs } from "@/server/ops/visit-charges";
 import { isSnowVisit, onSiteMinutes, usualByProperty, usualKey } from "@/server/ops/visit-times";
 import { getSettings } from "@/server/settings";
 import { SKIP_LABEL, skipLabel } from "@/server/status/visit";
@@ -64,6 +65,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
   const status = visitStatus({ state: v.state, scheduledDate: dateOnly(v.scheduledDate) }, todayLocal());
   const open = ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(v.state);
   const notDone = v.state === "SKIPPED" ? "skipped" : v.state === "CANCELLED" ? "cancelled" : null;
+  const pricedCm = v.state === "COMPLETED" ? (v.pricedAs as PricedAs | null)?.depthCm ?? null : null; // the depth its tier goes by
   const hasIceMelt = v.job.iceMelt || v.job.lineItems.some((l) => l.name === "Ice melt");
   const cars = carsPlanned(v.job, { ...v, overrides: parseOverrides(v.lineOverrides) }, v.extras);
   const invoice = await db.invoice.findFirst({ where: { businessId: bid, status: { not: "VOID" }, lineItems: { some: { visitId: v.id } } } });
@@ -290,7 +292,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
             <Dl rows={[
               ["When", prettyDateTime(v.completedAt ?? v.skippedAt)],
               ["By", doneBy && personName(doneBy)],
-              ["Depth", v.depthCm != null ? `${v.depthCm} cm` : null],
+              ["Depth", v.depthCm != null ? `${v.depthCm} cm` : pricedCm != null ? `${pricedCm} cm (the storm’s when it was done)` : null],
               ["Ice melt", v.state === "COMPLETED" && v.iceMeltApplied ? `Yes${v.iceMeltBags != null ? ` · ${Number(v.iceMeltBags)} bag${Number(v.iceMeltBags) === 1 ? "" : "s"}` : ""}` : null],
               ["Cars cleaned off", v.state === "COMPLETED" && cars ? `${Math.min(cars, v.carsCleared ?? cars)} of ${cars}` : null],
               ["Time on site", v.state === "COMPLETED" && took != null ? `${took} min${usual != null ? ` (usually ${usual})` : ""}` : null],
@@ -299,6 +301,17 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
               ["Location", v.completedLat != null ? <a className="font-semibold text-blue hover:text-blue-deep" href={`https://www.google.com/maps/search/?api=1&query=${v.completedLat},${v.completedLng}`}>Recorded</a> : null],
               ["Charges", !notDone && v.charges.length ? v.charges.map((c) => `${c.name}: ${cad(c.totalCents)}`).join("\n") : null],
             ]} />
+            {sp.done === "depth" && <div className="mt-3"><Notice tone="good">Depth corrected. This visit’s charges go by it.</Notice></div>}
+            {v.state === "COMPLETED" && isSnowVisit(v) && !v.isReturn && !v.isRedo && !v.charges.some((c) => c.invoiceLineItemId) && (
+              <KeepForm action={visitDepth} className="mt-3">
+                <input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={here} />
+                <div className="flex items-end gap-2">
+                  <label className="text-sm font-semibold">Correct the snow depth (cm)<input name="depthCm" type="number" inputMode="numeric" min={0} max={300} required defaultValue={v.depthCm ?? pricedCm ?? ""} className={`${inputCls} mt-1 w-32`} /></label>
+                  <Button variant="secondary">Correct depth</Button>
+                </div>
+                <p className="mt-1.5 max-w-[60ch] text-xs text-ink-soft">This clearing is priced by the depth it was done at. Changing the storm’s depth later doesn’t re-price it; correcting it here does, until it’s on an invoice.</p>
+              </KeepForm>
+            )}
             {v.state === "COMPLETED" && v.iceMeltApplied && (
               <form action={visitIceMeltBags} className="mt-3 flex items-end gap-2">
                 <input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={here} />

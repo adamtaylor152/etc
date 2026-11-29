@@ -16,7 +16,7 @@ import { money } from "@/server/money";
 import { clientName } from "@/server/queries";
 import { logActivity, nextNumber } from "@/server/records";
 import { SIZES } from "@/server/ops/drive-size";
-import { renewPlan, updatePlan } from "@/server/ops/jobs";
+import { pausePlan, renewPlan, updatePlan } from "@/server/ops/jobs";
 import { addVisitExtra, removeVisitExtra } from "@/server/ops/visits";
 import { TransitionError } from "@/server/status/visit";
 import { peekToken } from "@/server/tokens";
@@ -43,10 +43,7 @@ export async function hubPausePlan(f: FormData) {
   const job = await db.job.findFirst({ where: { id: String(f.get("jobId")), clientId: client.id, kind: "SNOW_PLAN", closedAt: null } });
   if (!job) redirect(`/hub/${token}`);
   const pause = f.get("pause") === "1";
-  await db.$transaction(async (tx) => {
-    await tx.job.update({ where: { id: job.id }, data: { planPausedAt: pause ? new Date() : null } });
-    await logActivity(tx, { businessId: client.businessId, type: pause ? "plan.paused" : "plan.resumed", entityType: "Job", entityId: job.id, actorType: "CLIENT", actorClientId: client.id, clientId: client.id, jobId: job.id });
-  });
+  await db.$transaction((tx) => pausePlan(tx, job, pause, { clientId: client.id }));
   await tellOwners(client.businessId, `${client.firstName} ${pause ? "paused" : "resumed"} their snow plan`, `${client.firstName} ${client.lastName} ${pause ? "paused" : "resumed"} every-snowfall service from their client page.`, `/jobs/${job.id}`);
   redirect(`/hub/${token}?plan=${pause ? "paused" : "resumed"}`);
 }
@@ -155,7 +152,7 @@ export async function hubRequestWork(f: FormData) {
 
 export async function hubRenewPlan(f: FormData) {
   const { token, client } = await hubClient(f);
-  const job = await renewPlan(client.businessId, client.id, { clientId: client.id }).catch(() => null);
+  const job = await renewPlan(client.businessId, client.id, { clientId: client.id }, String(f.get("propertyId") ?? "") || undefined).catch(() => null);
   if (!job) redirect(`/hub/${token}?error=${encodeURIComponent("Couldn’t renew online. Give us a call!")}`);
   await tellOwners(client.businessId, `${client.firstName} renewed their snow plan`, `${client.firstName} ${client.lastName} renewed every-snowfall service from their client page.`, `/jobs/${job.id}`);
   redirect(`/hub/${token}?renewed=1`);

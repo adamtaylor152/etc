@@ -8,7 +8,7 @@ import { CARS_KEY, extrasOffered, MAX_CARS, STORM_CHARGE, type OverrideLine } fr
 import { visitLinesLock } from "../status/job";
 import { dateOnly, todayLocal, toDbDate } from "../dates";
 import { billingEmailFor, invoiceFixedJob, invoiceUnbilled, issueInvoice, sendInvoice, lockDone, voidInvoice } from "./invoices";
-import { priceForDone, asJson, rebuildCharges, rebuildStormCharges } from "./visit-charges";
+import { priceForDone, asJson, depthForDone, pricedNow, rebuildCharges, rebuildStormCharges, type PricedAs } from "./visit-charges";
 import { db } from "../db";
 import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
 import { env } from "../env";
@@ -45,7 +45,7 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     await tx.$queryRaw`SELECT id FROM "Visit" WHERE id = ${visitId} FOR NO KEY UPDATE`; // two people at once (Done and Skip): the second sees the first
     const v = await tx.visit.findFirstOrThrow({
       where: { id: visitId, businessId: user.businessId },
-      include: { job: { include: { lineItems: true } }, charges: true, snowEvent: { select: { measuredCm: true } } },
+      include: { job: { include: { lineItems: true } }, charges: true, snowEvent: { select: { measuredCm: true, autoPushes: true } } },
     });
     assertTransition(v.state, to);
     // When it happened. A phone out of signal sends it later: up to a day back, and never before the step it follows.
@@ -68,7 +68,7 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
       // How much went down, when someone said. Never without ice melt; the charge is flat either way.
       iceMeltBags: (extra.iceMeltApplied ?? v.iceMeltApplied) === false ? null : extra.iceMeltBags ?? v.iceMeltBags,
       carsCleared: extra.carsCleared ?? v.carsCleared,
-      pricedAs: asJson(await priceForDone(tx, v, now)),
+      pricedAs: asJson({ ...(await priceForDone(tx, v, now)), depthCm: depthForDone(v, extra.depthCm) }),
       ...(v.scheduledDate ? {} : { scheduledDate: toDbDate(todayLocal(now)) }),
     });
     if (to === "SKIPPED") Object.assign(data, { skippedAt: now, skipReason: extra.skipReason ?? "OTHER", skipNote: extra.skipNote || null });
@@ -296,6 +296,23 @@ export async function addReturnVisit(user: Actor, visitId: string, billable: boo
   });
   kickOutbox();
   return made;
+}
+
+/**
+ * The owner corrects the snow depth a done visit was priced on, and that visit is re-priced. Its own action: a storm's
+ * depth changed later never does this (terms 4.4). Not once it's on an invoice.
+ */
+export async function setVisitDepth(user: Actor, visitId: string, cm: number) {
+  await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Visit" WHERE id = ${visitId} FOR NO KEY UPDATE`; // an invoice run at this moment waits, or is seen
+    const v = await tx.visit.findFirst({ where: { id: visitId, businessId: user.businessId }, include: { job: { include: { lineItems: true } }, charges: true } });
+    if (v?.state !== "COMPLETED") throw new TransitionError("Only a done visit's depth can be corrected", "depthCm");
+    if (v.charges.some((c) => c.invoiceLineItemId)) throw new TransitionError("Already on an invoice: void the invoice first", "depthCm");
+    const was = (v.pricedAs as PricedAs | null) ?? (await pricedNow(tx, v.job));
+    await tx.visit.update({ where: { id: visitId }, data: { depthCm: cm, pricedAs: asJson({ ...was, depthCm: cm }) } });
+    await rebuildCharges(tx, visitId);
+    await logActivity(tx, { businessId: user.businessId, type: "visit.depth_corrected", entityType: "Visit", entityId: visitId, actorType: "USER", actorUserId: user.id, clientId: v.job.clientId, jobId: v.jobId, snowEventId: v.snowEventId ?? undefined, data: { cm, was: was.depthCm ?? null } });
+  });
 }
 
 /** How much ice melt went down on a visit (bags; decimals fine). Reporting only: the charge stays flat per visit. */

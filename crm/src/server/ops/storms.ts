@@ -1,7 +1,7 @@
 // Storm operations (Aspire-style snow events). "Start storm" creates a visit for every every-snowfall plan
 // whose trigger the storm meets. Everything here is safe to re-run: visits are unique per (job, storm, push).
 import { skippedByPerson } from "./visits";
-import type { Prisma, SnowEvent } from "@/generated/prisma/client";
+import { Prisma, type SnowEvent } from "@/generated/prisma/client";
 import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
 import { env } from "../env";
 import { forecast } from "../forecast";
@@ -14,7 +14,6 @@ import { plansTriggered } from "../snow/select";
 import { seasonFor } from "../booking/create";
 import { OPEN_VISIT, TransitionError } from "../status/visit";
 import { invoiceUnbilled } from "./invoices";
-import { rebuildStormCharges } from "./visit-charges";
 import { alertAssigned } from "./assign-alerts";
 
 type Actor = { id: string; businessId: string };
@@ -122,12 +121,12 @@ async function start(tx: Tx, user: Actor, id: string, cm: number, periods: Await
   return created;
 }
 
-/** Change the depth. Deeper: plans that now qualify get visits. Shallower: visits not yet started are skipped. */
+/** Change the depth. Deeper: plans that now qualify get visits. Shallower: visits not yet started are skipped.
+ *  Clearings already done keep the depth they were done at (Visit.pricedAs); correcting one is setVisitDepth. */
 export async function setStormDepth(user: Actor, id: string, cm: number) {
   return db.$transaction(async (tx) => {
     const ev = await load(tx, user, id);
     await tx.snowEvent.update({ where: { id }, data: { measuredCm: cm } });
-    await rebuildStormCharges(tx, id); // done visits not yet invoiced follow the storm's depth, whatever order things happened in
     if (ev.status !== "ACTIVE") return;
     const day = todayLocal();
     // A round added because the storm went past a day goes by its own new snow (addStormDays), not the storm's total.
@@ -246,9 +245,9 @@ async function addDay(tx: Tx, s: { id: string; businessId: string }, now: Date, 
   await tx.snowEvent.update({ where: { id: ev.id }, data: { snowLog: log, pushCount: count, autoPushes: auto } });
   if (!data.length) return 0;
   // Everything cleared so far is priced by the snow there was then: a storm total measured later has this day's in it too.
-  // Not a plan billed once a storm: its one charge is for the whole storm.
+  // Not a plan billed once a storm: its one charge is for the whole storm. Nor a visit that kept its depth when it was done.
   if (depthOf(ev)) await tx.visit.updateMany({
-    where: { snowEventId: ev.id, state: "COMPLETED", depthCm: null, isReturn: false, job: { OR: [{ snowBillingMode: null }, { snowBillingMode: { not: "PER_EVENT" } }] } },
+    where: { snowEventId: ev.id, state: "COMPLETED", depthCm: null, pricedAs: { equals: Prisma.DbNull }, isReturn: false, job: { OR: [{ snowBillingMode: null }, { snowBillingMode: { not: "PER_EVENT" } }] } },
     data: { depthCm: depthOf(ev) },
   });
   const { count: created } = await tx.visit.createMany({ data, skipDuplicates: true });

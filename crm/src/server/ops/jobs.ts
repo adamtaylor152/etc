@@ -15,6 +15,7 @@ import { seasonFor } from "../booking/create";
 import { carsPrice, currentCharge, setWalkLine, snowPrices, setCarsLine } from "./drive-size";
 import { jobEditLocks } from "../status/job";
 import { OPEN_VISIT, TransitionError } from "../status/visit";
+import { draftMissedInstalments } from "./invoices";
 import { checkTimes } from "../refused";
 import { getSettings } from "../settings";
 import { cad, lineTotal } from "../money";
@@ -178,9 +179,29 @@ export async function updatePlan(by: Actor | { businessId: string; clientId: str
 
 export async function setPlanPaused(user: Actor, jobId: string, paused: boolean) {
   const job = await db.job.findFirstOrThrow({ where: { id: jobId, businessId: user.businessId, kind: "SNOW_PLAN" } });
-  await db.$transaction(async (tx) => {
-    await tx.job.update({ where: { id: job.id }, data: { planPausedAt: paused ? new Date() : null } });
-    await logActivity(tx, { businessId: user.businessId, type: paused ? "plan.paused" : "plan.resumed", entityType: "Job", entityId: job.id, actorType: "USER", actorUserId: user.id, clientId: job.clientId, jobId: job.id });
+  await db.$transaction((tx) => pausePlan(tx, job, paused, { userId: user.id }));
+}
+
+/**
+ * Pause or resume a plan, whoever asks (the owner, the client on their page or on the phone). Pausing takes its storm
+ * stops nobody has reached off the route, as ending it does (one being cleared stays: someone is there); which ones is
+ * kept, so resuming while that storm is still on puts them back. Once: a second pause changes nothing.
+ */
+export async function pausePlan(tx: Tx, job: { id: string; businessId: string; clientId: string }, paused: boolean, by: { userId?: string; clientId?: string }, data: object = {}) {
+  if (!(await tx.job.updateMany({ where: { id: job.id, planPausedAt: paused ? null : { not: null } }, data: { planPausedAt: paused ? new Date() : null } })).count) return;
+  let cancelled: string[] = [];
+  if (paused) {
+    const planned = { jobId: job.id, snowEventId: { not: null }, isRedo: false, state: { in: ["SCHEDULED", "EN_ROUTE"] satisfies VisitState[] } }; // a free redo is still owed
+    cancelled = (await tx.visit.findMany({ where: planned, select: { id: true } })).map((v) => v.id);
+    await tx.visit.updateMany({ where: { id: { in: cancelled }, ...planned }, data: { state: "CANCELLED" } });
+  } else {
+    const last = await tx.activityEvent.findFirst({ where: { entityType: "Job", entityId: job.id, type: "plan.paused" }, orderBy: { at: "desc" } });
+    const kept = (last?.data as { cancelled?: string[] } | null)?.cancelled ?? [];
+    await tx.visit.updateMany({ where: { id: { in: kept }, jobId: job.id, state: "CANCELLED", snowEvent: { status: "ACTIVE" }, job: { closedAt: null } }, data: { state: "SCHEDULED", enRouteAt: null } });
+  }
+  await logActivity(tx, {
+    businessId: job.businessId, type: paused ? "plan.paused" : "plan.resumed", entityType: "Job", entityId: job.id, clientId: job.clientId, jobId: job.id, data: { ...data, ...(paused ? { cancelled } : {}) },
+    ...(by.clientId ? { actorType: "CLIENT" as const, actorClientId: by.clientId } : { actorType: "USER" as const, actorUserId: by.userId }),
   });
 }
 
@@ -212,6 +233,7 @@ export async function setJobClosed(user: Actor, jobId: string, closed: boolean, 
       });
       // A one-time shovel that was with a storm now over waits for the next one.
       await tx.visit.updateMany({ where: { jobId, state: "SCHEDULED", source: { not: "SNOW_EVENT" }, isReturn: false, snowEvent: { status: { not: "ACTIVE" } } }, data: { snowEventId: null } });
+      await draftMissedInstalments(tx, jobId); // a season plan: what came due while it was ended is the owner's to send
     }
     await logActivity(tx, { businessId: user.businessId, type: closed ? "job.closed" : "job.reopened", entityType: "Job", entityId: jobId, actorType: "USER", actorUserId: user.id, clientId: job.clientId, jobId, data });
   });
@@ -429,18 +451,26 @@ export async function renewalSeason(businessId: string) {
     ?? db.season.findFirst({ where: { businessId, startsOn: { lte: today }, endsOn: { gte: today } } });
 }
 
-/** Clients who had an every-snowfall plan before but not yet in the target season. */
-export async function renewalCandidates(businessId: string, seasonId: string) {
-  const had = await db.job.findMany({ where: { businessId, kind: "SNOW_PLAN", seasonId: { not: seasonId }, client: { doNotService: false }, property: { archivedAt: null } }, select: { clientId: true }, distinct: ["clientId"] });
-  const has = new Set((await db.job.findMany({ where: { businessId, kind: "SNOW_PLAN", seasonId, closedAt: null }, select: { clientId: true } })).map((j) => j.clientId));
-  return had.map((h) => h.clientId).filter((id) => !has.has(id));
+/**
+ * What there is to renew, one per property: each address's latest every-snowfall plan, where that address has no plan
+ * running in the target season. A client with two driveways has two, and renewing one leaves the other.
+ */
+export async function renewable(businessId: string, seasonId: string, clientId?: string) {
+  const plans = await db.job.findMany({ where: { businessId, kind: "SNOW_PLAN", ...(clientId ? { clientId } : {}), client: { doNotService: false }, property: { archivedAt: null } }, orderBy: { createdAt: "desc" }, include: { property: { select: { formatted: true } } } });
+  const has = new Set(plans.filter((p) => p.seasonId === seasonId && !p.closedAt).map((p) => p.propertyId));
+  const seen = new Set<string>();
+  return plans.filter((p) => p.seasonId !== seasonId && !has.has(p.propertyId) && !seen.has(p.propertyId) && seen.add(p.propertyId));
 }
 
-/** Copy a client's most recent plan (same address, trigger, price, ice melt) into the target season. */
-export async function renewPlan(businessId: string, clientId: string, actor: { userId?: string; clientId?: string }) {
+/** Clients with an every-snowfall plan to renew into the target season (one email each, however many addresses). */
+export const renewalCandidates = async (businessId: string, seasonId: string) => [...new Set((await renewable(businessId, seasonId)).map((p) => p.clientId))];
+
+/** Copy a property's most recent plan (same address, trigger, price, ice melt) into the target season. No property named: the client's next one to renew. */
+export async function renewPlan(businessId: string, clientId: string, actor: { userId?: string; clientId?: string }, propertyId?: string) {
   const season = await renewalSeason(businessId);
   if (!season) throw new Error("No season set up to renew into");
-  const last = await db.job.findFirst({ where: { businessId, clientId, kind: "SNOW_PLAN", property: { archivedAt: null } }, orderBy: { createdAt: "desc" }, include: { lineItems: true } });
+  propertyId ??= (await renewable(businessId, season.id, clientId))[0]?.propertyId;
+  const last = await db.job.findFirst({ where: { businessId, clientId, kind: "SNOW_PLAN", property: { archivedAt: null }, ...(propertyId ? { propertyId } : {}) }, orderBy: { createdAt: "desc" }, include: { lineItems: true } });
   if (!last) throw new Error("No previous plan");
   return db.$transaction(async (tx) => {
     const existing = await tx.job.findFirst({ where: { propertyId: last.propertyId, seasonId: season.id, kind: "SNOW_PLAN", closedAt: null } });

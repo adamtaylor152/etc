@@ -277,37 +277,42 @@ export async function invoiceRecurringPeriods(where: { businessId?: string; id?:
   return made;
 }
 
+type SeasonalPlan = Prisma.JobGetPayload<{ include: { season: true } }>;
+/** A seasonal plan's instalments that have come due and have no invoice yet (not even a void one): each makes its own draft. */
+async function instalmentsDue(t: Db | Tx, job: SeasonalPlan) {
+  const today = todayLocal(), count = job.seasonalInstalments!;
+  const schedule = instalmentSchedule(job.seasonalPriceCents!, count, dateOnly(job.seasonalFirstDueOn)!);
+  const due: ((tx: Tx) => Promise<{ id: string }>)[] = [];
+  for (const i of schedule) {
+    const key = instalmentKey(job.id, i.n);
+    if (i.dueOn > today || (await t.invoice.count({ where: { businessId: job.businessId, instalmentKey: key } }))) continue;
+    const name = `Snow clearing · ${job.season?.name ?? "season"}${count > 1 ? ` (instalment ${i.n} of ${count})` : " (full season)"}`;
+    due.push(async (tx) => {
+      // The earlier instalments as billed (after the discount the first one took), so their tax adds up to the season's.
+      const earlier = await tx.invoice.findMany({ where: { jobId: job.id, status: { not: "VOID" }, instalmentKey: { in: schedule.filter((x) => x.n < i.n).map((x) => instalmentKey(job.id, x.n)) } }, include: { lineItems: true } });
+      return createDraft(tx, { id: null, businessId: job.businessId }, {
+        clientId: job.clientId, propertyId: job.propertyId, jobId: job.id, subject: name, instalmentKey: key,
+        priorNetCents: earlier.reduce((n, e) => n + workNetCents(e.lineItems, e.discountCents), 0),
+        lines: [{ name, quantity: 1, unitPriceCents: i.amountCents, totalCents: i.amountCents, serviceDate: toDbDate(i.dueOn), jobId: job.id }],
+      });
+    });
+  }
+  return due;
+}
+const seasonal = { kind: "SNOW_PLAN", snowBillingMode: "SEASONAL", closedAt: null, seasonalPriceCents: { gt: 0 }, seasonalInstalments: { gt: 0 } } as const;
+
 /**
  * Seasonal snow plans: invoice and send every instalment that has come due. Each invoice carries a unique
  * instalmentKey, so the hourly run, the billing run and saving a plan can all call this and never bill one twice
  * (a voided instalment is not re-issued either). Ended plans are skipped: no more instalments after a plan is cancelled.
  */
 export async function invoiceSeasonalInstalments(where: { businessId?: string; id?: string } = {}) {
-  const today = todayLocal();
-  const jobs = await db.job.findMany({
-    where: { ...where, kind: "SNOW_PLAN", snowBillingMode: "SEASONAL", closedAt: null, seasonalPriceCents: { gt: 0 }, seasonalInstalments: { gt: 0 }, seasonalFirstDueOn: { lte: toDbDate(today) } },
-    include: { season: true },
-  });
+  const jobs = await db.job.findMany({ where: { ...where, ...seasonal, seasonalFirstDueOn: { lte: toDbDate(todayLocal()) } }, include: { season: true } });
   let made = 0;
   for (const job of jobs) {
-    const count = job.seasonalInstalments!;
-    const system = { id: null, businessId: job.businessId };
-    const schedule = instalmentSchedule(job.seasonalPriceCents!, count, dateOnly(job.seasonalFirstDueOn)!);
-    for (const i of schedule) {
-      const key = instalmentKey(job.id, i.n);
-      if (i.dueOn > today || (await db.invoice.count({ where: { businessId: job.businessId, instalmentKey: key } }))) continue;
-      const name = `Snow clearing · ${job.season?.name ?? "season"}${count > 1 ? ` (instalment ${i.n} of ${count})` : " (full season)"}`;
+    for (const draft of await instalmentsDue(db, job)) {
       try {
-        await db.$transaction(async (tx) => {
-          // The earlier instalments as billed (after the discount the first one took), so their tax adds up to the season's.
-          const earlier = await tx.invoice.findMany({ where: { jobId: job.id, status: { not: "VOID" }, instalmentKey: { in: schedule.filter((x) => x.n < i.n).map((x) => instalmentKey(job.id, x.n)) } }, include: { lineItems: true } });
-          const inv = await createDraft(tx, system, {
-            clientId: job.clientId, propertyId: job.propertyId, jobId: job.id, subject: name, instalmentKey: key,
-            priorNetCents: earlier.reduce((n, e) => n + workNetCents(e.lineItems, e.discountCents), 0),
-            lines: [{ name, quantity: 1, unitPriceCents: i.amountCents, totalCents: i.amountCents, serviceDate: toDbDate(i.dueOn), jobId: job.id }],
-          });
-          await sendInvoice(system, inv.id, tx);
-        });
+        await db.$transaction(async (tx) => { await sendInvoice({ id: null, businessId: job.businessId }, (await draft(tx)).id, tx); });
         made++;
       } catch (e) {
         if ((e as { code?: string }).code !== "P2002") throw e; // unique instalmentKey: another run invoiced it first
@@ -316,6 +321,15 @@ export async function invoiceSeasonalInstalments(where: { businessId?: string; i
   }
   if (made) kickOutbox();
   return made;
+}
+
+/**
+ * A seasonal plan ended and reopened: the instalments that came due meanwhile are made as drafts, not sent, for the
+ * owner to check and send (or void). In the reopening's own transaction, so the hourly run finds them invoiced already.
+ */
+export async function draftMissedInstalments(tx: Tx, jobId: string) {
+  const job = await tx.job.findFirst({ where: { id: jobId, ...seasonal, seasonalFirstDueOn: { not: null } }, include: { season: true } });
+  for (const draft of job ? await instalmentsDue(tx, job) : []) await draft(tx);
 }
 
 /**
