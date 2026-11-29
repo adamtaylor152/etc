@@ -164,6 +164,22 @@ describe("recurring jobs", () => {
     expect((await visitsOf(job.id)).filter((v) => v.state === "SCHEDULED")).toHaveLength(before.length - 1);
   });
 
+  it("closed twice at once then reopened, its visits come back; a closed job's schedule can't change", async () => {
+    const { owner, ids, today } = await setup("t");
+    const repeat = { freq: "WEEKLY" as const, byDay: [], startsOn: today, endsOn: null };
+    const job = await createRecurringJob(owner, { ...ids, title: "Bins", lines, checklistTemplateId: null, repeat });
+    const n = (await visitsOf(job.id)).length;
+    await Promise.all([setJobClosed(owner, job.id, true), setJobClosed(owner, job.id, true)]);
+    await setJobClosed(owner, job.id, true);
+    await expect(updateRecurrence(owner, job.id, { ...repeat, startsOn: addDays(today, 1) })).rejects.toThrow(/reopen it first/);
+    await setJobClosed(owner, job.id, false);
+    expect((await visitsOf(job.id)).filter((v) => v.state === "SCHEDULED")).toHaveLength(n);
+    // Every coming visit deleted, and the schedule set again: they're back.
+    for (const v of await visitsOf(job.id)) await deleteVisit(owner, v.id);
+    await updateRecurrence(owner, job.id, repeat);
+    expect((await visitsOf(job.id)).filter((v) => v.state === "SCHEDULED")).toHaveLength(n);
+  });
+
   it("a new schedule keeps a visit the client ordered something for", async () => {
     const { owner, ids, today } = await setup("x");
     const job = await createRecurringJob(owner, { ...ids, title: "Bins", lines, checklistTemplateId: null, repeat: { freq: "WEEKLY", byDay: [], startsOn: today, endsOn: null } });

@@ -96,7 +96,7 @@ export async function renewalList(businessId: string, cfg: AutoConfig, today = t
   if (!season || !prev) return { season, firstOn: null, list: [] };
   const plans = await db.job.findMany({ where: { businessId, kind: "SNOW_PLAN", seasonId: { in: [season.id, prev.id] } }, select: { clientId: true, seasonId: true } });
   const renewed = new Set(plans.filter((p) => p.seasonId === season.id).map((p) => p.clientId));
-  const clients = await db.client.findMany({ where: { id: { in: plans.filter((p) => p.seasonId === prev.id && !renewed.has(p.clientId)).map((p) => p.clientId) }, marketingOptOut: false, emailBouncedAt: null, archivedAt: null, email: { not: "" } }, orderBy: { lastName: "asc" } });
+  const clients = await db.client.findMany({ where: { id: { in: plans.filter((p) => p.seasonId === prev.id && !renewed.has(p.clientId)).map((p) => p.clientId) }, marketingOptOut: false, doNotService: false, emailBouncedAt: null, archivedAt: null, email: { not: "" } }, orderBy: { lastName: "asc" } });
   const key = (clientId: string) => `renewal:${season.id}:${clientId}`;
   const msgs = new Map((await db.emailMessage.findMany({ where: { businessId, dedupeKey: { in: clients.flatMap((c) => [key(c.id), `${key(c.id)}:reminder`]) } } })).map((m) => [m.dedupeKey, m]));
   const start = dateOnly(season.startsOn)!;

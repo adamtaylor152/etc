@@ -46,6 +46,7 @@ export async function POST(req: Request) {
     return Response.json({ ok: true, added: true });
   }
   const to = a.data.to;
+  let unskipped: typeof v.skippedAt = null;
   // Reopened after this was tapped (the answer to the first send may have been lost): what the office did since stands.
   const tapped = new Date(Date.now() - Math.max(0, a.data.agoMs ?? 0));
   if (a.data.agoMs != null && (await db.activityEvent.count({ where: { entityType: "Visit", entityId: v.id, type: "visit.scheduled", at: { gt: tapped } } }))) return Response.json({ error: "the office reopened it after that" }, { status: 409 });
@@ -55,6 +56,7 @@ export async function POST(req: Request) {
     const byDepth = v.state === "SKIPPED" && v.skipReason === "BELOW_TRIGGER" && !(await db.activityEvent.count({ where: { entityType: "Visit", entityId: v.id, type: "visit.skipped" } }));
     if (!byDepth) return Response.json({ error: v.state === "SKIPPED" ? "it was skipped" : "it was cancelled" }, { status: 409 });
     await db.visit.updateMany({ where: { id: v.id, state: "SKIPPED" }, data: { state: "SCHEDULED", skippedAt: null, skipReason: null } });
+    unskipped = v.skippedAt ?? new Date();
     v.state = "SCHEDULED";
   }
   // Replays and out-of-order sends: already there (or past it) means nothing to do.
@@ -67,6 +69,7 @@ export async function POST(req: Request) {
       skipReason: (a.data.skipReason ?? undefined) as SkipReason | undefined, skipNote: a.data.skipNote ?? undefined, lat: a.data.lat ?? null, lng: a.data.lng ?? null, agoMs: a.data.agoMs,
     });
   } catch (e) {
+    if (unskipped) await db.visit.updateMany({ where: { id: v.id, state: "SCHEDULED" }, data: { state: "SKIPPED", skipReason: "BELOW_TRIGGER", skippedAt: unskipped } }); // not done after all: as it was
     if (e instanceof TransitionError) return Response.json({ error: e.message }, { status: 409 });
     throw e;
   }

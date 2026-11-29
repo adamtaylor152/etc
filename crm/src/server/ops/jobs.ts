@@ -188,12 +188,15 @@ export async function setJobClosed(user: Actor, jobId: string, closed: boolean, 
   const job = await db.job.findFirstOrThrow({ where: { id: jobId, businessId: user.businessId } });
   await db.$transaction(async (tx) => {
     let data: { cancelled?: string[] } = {};
+    // Once: two tabs closing it must not leave a second "closed" that cancelled nothing.
+    const { count } = await tx.job.updateMany({ where: { id: jobId, closedAt: closed ? null : { not: null } }, data: closed ? { closedAt: new Date(), closeReason: reason || null } : { closedAt: null, closeReason: null } });
+    if (!count) return;
     if (closed) {
       // Closing a job cancels whatever was still planned; which ones is kept, so reopening brings those back.
       const planned = { jobId, state: { in: ["SCHEDULED", "EN_ROUTE"] satisfies VisitState[] } };
       data = { cancelled: (await tx.visit.findMany({ where: planned, select: { id: true } })).map((v) => v.id) };
       await tx.visit.updateMany({ where: { id: { in: data.cancelled }, ...planned }, data: { state: "CANCELLED" } });
-    } else if (job.closedAt) {
+    } else {
       const last = await tx.activityEvent.findFirst({ where: { entityType: "Job", entityId: jobId, type: "job.closed" }, orderBy: { at: "desc" } });
       const kept = (last?.data as { cancelled?: string[] } | null)?.cancelled;
       // Closed before that was kept: a repeating job's coming visits, except ones somebody cancelled themselves.
@@ -202,13 +205,14 @@ export async function setJobClosed(user: Actor, jobId: string, closed: boolean, 
       await tx.visit.updateMany({
         where: {
           jobId, state: "CANCELLED", ...(kept ? { id: { in: kept } } : { recurrenceDate: { not: null }, id: { notIn: byHand } }),
-          // Not a day gone by (a one-off keeps its day: it's late, not over), nor a storm that has finished since.
-          AND: [{ OR: [{ recurrenceDate: null }, { scheduledDate: { gte: from } }] }, { OR: [{ snowEventId: null }, { snowEvent: { status: "ACTIVE" } }] }],
+          // Not a day gone by (a one-off keeps its day: it's late, not over), nor a round of a storm that has finished since.
+          AND: [{ OR: [{ recurrenceDate: null }, { scheduledDate: null }, { scheduledDate: { gte: from } }] }, { OR: [{ source: { not: "SNOW_EVENT" } }, { snowEventId: null }, { snowEvent: { status: "ACTIVE" } }] }],
         },
         data: { state: "SCHEDULED", enRouteAt: null },
       });
+      // A one-time shovel that was with a storm now over waits for the next one.
+      await tx.visit.updateMany({ where: { jobId, state: "SCHEDULED", source: { not: "SNOW_EVENT" }, snowEvent: { status: { not: "ACTIVE" } } }, data: { snowEventId: null } });
     }
-    await tx.job.update({ where: { id: jobId }, data: closed ? { closedAt: new Date(), closeReason: reason || null } : { closedAt: null, closeReason: null } });
     await logActivity(tx, { businessId: user.businessId, type: closed ? "job.closed" : "job.reopened", entityType: "Job", entityId: jobId, actorType: "USER", actorUserId: user.id, clientId: job.clientId, jobId, data });
   });
   if (!closed && job.kind === "RECURRING") await generateRecurringVisits(user.businessId, jobId); // days that came into view while it was closed
@@ -373,6 +377,7 @@ export async function createRecurringJob(user: Actor, input: {
  *  defaults omitted = the job keeps its time and people (the rebuilt visits get them again). */
 export async function updateRecurrence(user: Actor, jobId: string, repeat: Repeat | null, defaults?: VisitDefaults) {
   const job = await db.job.findFirstOrThrow({ where: { id: jobId, businessId: user.businessId, kind: "RECURRING" } });
+  if (job.closedAt) throw new TransitionError("This job is closed: reopen it first");
   const cols = defaults ? await defaultColumns(user, defaults) : {};
   await db.$transaction(async (tx) => {
     await tx.visit.deleteMany({ where: untouched(jobId) });
@@ -380,12 +385,19 @@ export async function updateRecurrence(user: Actor, jobId: string, repeat: Repea
     await logActivity(tx, { businessId: user.businessId, type: "job.schedule_changed", entityType: "Job", entityId: jobId, actorType: "USER", actorUserId: user.id, clientId: job.clientId, jobId });
   });
   await generateRecurringVisits(user.businessId, jobId);
+  // Every coming visit had been deleted one by one, and a schedule was set again: they're wanted back.
+  const coming = { jobId, recurrenceDate: { not: null }, scheduledDate: { gte: toDbDate(todayLocal()) } };
+  if (repeat && !(await db.visit.count({ where: { ...coming, state: { in: OPEN_VISIT } } }))) {
+    await db.visit.deleteMany({ where: { ...coming, state: "CANCELLED", charges: { none: {} }, attachments: { none: {} }, extras: { none: {} } } });
+    await generateRecurringVisits(user.businessId, jobId);
+  }
 }
 
 /** Pause a recurring job between two days (inclusive): untouched visits in the range go and none are generated there.
  *  Both null = resume (the visits come back). Snow plans pause with a plain on/off switch instead (setPlanPaused). */
 export async function setRecurringPause(user: Actor, jobId: string, from: string | null, until: string | null) {
   const job = await db.job.findFirstOrThrow({ where: { id: jobId, businessId: user.businessId, kind: "RECURRING" } });
+  if (job.closedAt) throw new TransitionError("This job is closed: reopen it first");
   if (!from !== !until) throw new TransitionError("Pick both the first and the last day of the pause");
   if (from && until && until < from) throw new TransitionError("The pause has to end on or after the day it starts", "until");
   await db.$transaction(async (tx) => {
@@ -418,7 +430,7 @@ export async function renewalSeason(businessId: string) {
 
 /** Clients who had an every-snowfall plan before but not yet in the target season. */
 export async function renewalCandidates(businessId: string, seasonId: string) {
-  const had = await db.job.findMany({ where: { businessId, kind: "SNOW_PLAN", seasonId: { not: seasonId }, client: { doNotService: false } }, select: { clientId: true }, distinct: ["clientId"] });
+  const had = await db.job.findMany({ where: { businessId, kind: "SNOW_PLAN", seasonId: { not: seasonId }, client: { doNotService: false }, property: { archivedAt: null } }, select: { clientId: true }, distinct: ["clientId"] });
   const has = new Set((await db.job.findMany({ where: { businessId, kind: "SNOW_PLAN", seasonId, closedAt: null }, select: { clientId: true } })).map((j) => j.clientId));
   return had.map((h) => h.clientId).filter((id) => !has.has(id));
 }
@@ -427,7 +439,7 @@ export async function renewalCandidates(businessId: string, seasonId: string) {
 export async function renewPlan(businessId: string, clientId: string, actor: { userId?: string; clientId?: string }) {
   const season = await renewalSeason(businessId);
   if (!season) throw new Error("No season set up to renew into");
-  const last = await db.job.findFirst({ where: { businessId, clientId, kind: "SNOW_PLAN" }, orderBy: { createdAt: "desc" }, include: { lineItems: true } });
+  const last = await db.job.findFirst({ where: { businessId, clientId, kind: "SNOW_PLAN", property: { archivedAt: null } }, orderBy: { createdAt: "desc" }, include: { lineItems: true } });
   if (!last) throw new Error("No previous plan");
   return db.$transaction(async (tx) => {
     const existing = await tx.job.findFirst({ where: { propertyId: last.propertyId, seasonId: season.id, kind: "SNOW_PLAN", closedAt: null } });

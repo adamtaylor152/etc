@@ -157,14 +157,14 @@ describe("money review, the rest", () => {
     expect(await db.job.count({ where: { quoteId: q.id } })).toBe(1);
   }, 30_000);
 
-  it("an archived request takes its assessment off the crew's day, and comes back as booked", async () => {
+  it("an archived request takes its assessment off the crew's day, and comes back with none booked", async () => {
     const s = await setup();
     const r = await createRequest(s.owner, { clientId: s.clientId, title: "Look", services: [], assessmentAt: new Date(Date.now() + 864e5), assigneeIds: [s.owner.id] });
     expect(await db.task.count({ where: { requestId: r.id } })).toBe(1);
     await setRequestArchived(s.owner, r.id, true);
     expect(await db.task.count({ where: { requestId: r.id } })).toBe(0);
     await setRequestArchived(s.owner, r.id, false);
-    expect((await db.request.findUniqueOrThrow({ where: { id: r.id } })).status).toBe("ASSESSMENT_SCHEDULED");
+    expect(await db.request.findUniqueOrThrow({ where: { id: r.id } })).toMatchObject({ status: "NEW", assessmentAt: null });
   }, 30_000);
 
   it("a referral reward not used yet leaves when the qualifying payment is removed", async () => {

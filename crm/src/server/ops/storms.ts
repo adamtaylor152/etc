@@ -137,15 +137,15 @@ export async function setStormDepth(user: Actor, id: string, cm: number) {
     const toDo = new Set((await tx.visit.findMany({ where: { snowEventId: id, isReturn: false, isRedo: false, state: { in: OPEN_VISIT } }, select: { jobId: true } })).map((v) => v.jobId));
     await generate(tx, ev, cm, 1, day, user.id, (p) => onNow === 1 || p.oneVisitPerStorm);
     if (onNow > 1) await generate(tx, ev, cm, onNow, day, user.id, (p) => !toDo.has(p.id));
-    const visits = await tx.visit.findMany({ where: { snowEventId: id, state: "SCHEDULED", isReturn: false, pushNumber: { notIn: auto }, job: { kind: "SNOW_PLAN" } }, include: { job: true } }); // a return visit was asked for by hand: the trigger doesn't apply
+    const visits = await tx.visit.findMany({ where: { snowEventId: id, isReturn: false, isRedo: false, job: { kind: "SNOW_PLAN" } }, include: { job: true } }); // a return visit was asked for by hand: the trigger doesn't matter
     const keep = new Set(plansTriggered(visits.map((v) => v.job), cm, ev.season.defaultTriggerCm).map((j) => j.id));
-    const drop = visits.filter((v) => !keep.has(v.jobId)).map((v) => v.id);
+    const drop = visits.filter((v) => v.state === "SCHEDULED" && !auto.includes(v.pushNumber ?? 0) && !keep.has(v.jobId)).map((v) => v.id);
     if (drop.length) await tx.visit.updateMany({ where: { id: { in: drop } }, data: { state: "SKIPPED", skippedAt: new Date(), skipReason: "BELOW_TRIGGER" } });
-    // ...and any that were skipped as below-trigger but qualify again come back.
-    await tx.visit.updateMany({
-      where: { snowEventId: id, state: "SKIPPED", skipReason: "BELOW_TRIGGER", pushNumber: { notIn: auto }, jobId: { in: [...keep] } },
-      data: { state: "SCHEDULED", skippedAt: null, skipReason: null },
-    });
+    // ...and a plan's latest one that a depth skipped (nobody who went there) comes back when it qualifies again, if it has none to do.
+    const person = new Set((await tx.activityEvent.findMany({ where: { snowEventId: id, entityType: "Visit", type: "visit.skipped" }, select: { entityId: true } })).map((e) => e.entityId));
+    const back = visits.filter((v) => v.state === "SKIPPED" && v.skipReason === "BELOW_TRIGGER" && !auto.includes(v.pushNumber ?? 0) && keep.has(v.jobId) && !person.has(v.id)
+      && !visits.some((o) => o.jobId === v.jobId && (OPEN_VISIT.includes(o.state) || (o.pushNumber ?? 0) > (v.pushNumber ?? 0)))).map((v) => v.id);
+    if (back.length) await tx.visit.updateMany({ where: { id: { in: back } }, data: { state: "SCHEDULED", skippedAt: null, skipReason: null } });
     await logActivity(tx, { businessId: user.businessId, type: "storm.depth", entityType: "SnowEvent", entityId: id, actorType: "USER", actorUserId: user.id, snowEventId: id, data: { cm } });
   });
 }
