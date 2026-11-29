@@ -143,6 +143,17 @@ describe("the all done email", () => {
     expect((await s.mail("invoice.sent")).map((m) => m.entityId).sort()).toEqual([extra.id, price.id].sort());
   }, 30_000);
 
+  it("reopened after the client has the invoice: it stands, and the owner is told", async () => {
+    vi.stubEnv("OWNER_EMAILS", "owner@example.com");
+    const s = await setup({ fixed: true });
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");
+    await db.emailMessage.updateMany({ where: { businessId: s.biz.id, template: "visit.done" }, data: { status: "SENT" } });
+    await transitionVisit(s.owner, s.visits[0].id, "SCHEDULED");
+    vi.unstubAllEnvs();
+    expect((await db.invoice.findMany({ where: { businessId: s.biz.id } })).map((i) => i.status)).toEqual(["AWAITING_PAYMENT"]);
+    expect((await s.mail("owner.notice")).map((m) => m.subject)).toEqual([expect.stringContaining("reopened after it was invoiced")]);
+  }, 30_000);
+
   it("reopened for good before the email went: nobody owes for work not done", async () => {
     const s = await setup({ fixed: true });
     await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");

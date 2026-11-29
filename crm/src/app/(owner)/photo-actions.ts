@@ -1,8 +1,9 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { requireOwner } from "@/server/auth";
-import { forgetVideos } from "@/server/before-after";
+import { forgetVideos, beforeAfter, PHOTOS } from "@/server/before-after";
 import { db } from "@/server/db";
 import { enqueue, kickOutbox } from "@/server/email/outbox";
 import { env } from "@/server/env";
@@ -21,6 +22,12 @@ export async function photoShare(f: FormData) {
   const user = await requireOwner();
   await db.attachment.updateMany({ where: { id: String(f.get("id")), businessId: user.businessId }, data: { sharedWithClient: f.get("shared") === "1" } });
   if (f.get("shared") !== "1") await forgetVideo(user.businessId, String(f.get("id")));
+  else {
+    // Shared again: the video comes back (the same photos make the same link, so an email already sent works again).
+    const a = await db.attachment.findFirst({ where: { id: String(f.get("id")), businessId: user.businessId }, select: { visitId: true } });
+    const v = a?.visitId ? await db.visit.findFirst({ where: { id: a.visitId, state: "COMPLETED" }, include: { attachments: PHOTOS } }) : null;
+    if (v) after(() => beforeAfter(v, v.attachments).then(() => {}));
+  }
   revalidatePath(back(f));
 }
 

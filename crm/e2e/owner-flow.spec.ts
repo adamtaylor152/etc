@@ -36,7 +36,7 @@ test("quote to paid invoice", async ({ page }) => {
     await page.goto(ownerQuote);
     await page.getByLabel("First visit").fill(todayYmd());
     await page.getByRole("button", { name: "Convert to job" }).click();
-    await page.waitForURL(/\/jobs\/\w+$/);
+    await page.waitForURL(/\/jobs\/\w+(\?.*)?$/);
     await expect(page.getByText("1 visit")).toBeVisible();
   });
   const jobUrl = page.url();

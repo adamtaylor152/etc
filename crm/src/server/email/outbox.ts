@@ -130,28 +130,34 @@ async function sendOne(m: EmailMessage) {
   }
 }
 
-let running: Promise<void> | null = null;
-let again = false;
-/** Send whatever is due. Safe to call often and concurrently (in-process and across containers). */
+/** "All done" emails make a video first, which can take minutes on a storm night: they go in a lane of their own, so a sign-in code never waits behind one. */
+const SLOW = "visit.done";
+type Lane = { slow: boolean; running: Promise<void> | null; again: boolean };
+const fast: Lane = { slow: false, running: null, again: false }, slow: Lane = { slow: true, running: null, again: false };
+/** Send whatever is due. Safe to call often and concurrently (in-process and across containers). Done when the quick mail is out. */
 export function processOutbox(): Promise<void> {
-  if (running) {
-    again = true; // something was enqueued mid-run: go round once more
-    return running;
+  go(slow).catch((e) => console.error("outbox", e)); // not waited for: the scheduler's heartbeat is about the rest
+  return go(fast);
+}
+function go(l: Lane): Promise<void> {
+  if (l.running) {
+    l.again = true; // something was enqueued mid-run: go round once more
+    return l.running;
   }
-  running = (async () => {
+  l.running = (async () => {
     try {
       do {
-        again = false;
-        await drain();
-      } while (again);
+        l.again = false;
+        await drain(l.slow);
+      } while (l.again);
     } finally {
-      running = null;
+      l.running = null;
     }
   })();
-  return running;
+  return l.running;
 }
 
-async function drain() {
+async function drain(slowLane: boolean) {
   // Anything stuck in SENDING for 10 minutes (crash mid-send) goes back in the queue.
   await db.$executeRaw`UPDATE "EmailMessage" SET status = 'QUEUED' WHERE status = 'SENDING' AND "nextAttemptAt" < now() - interval '10 minutes'`;
   const sentToday = await db.emailMessage.count({ where: { status: "SENT", template: { not: { startsWith: "push." } }, sentAt: { gte: new Date(Date.now() - 24 * 3600_000) } } });
@@ -160,10 +166,11 @@ async function drain() {
     UPDATE "EmailMessage" SET status = 'SENDING', attempts = attempts + 1, "nextAttemptAt" = now()
     WHERE id IN (
       SELECT id FROM "EmailMessage"
-      WHERE status = 'QUEUED' AND "nextAttemptAt" <= now() AND priority <= ${maxPriority}
-      ORDER BY priority, "createdAt" LIMIT 20 FOR UPDATE SKIP LOCKED)
+      WHERE status = 'QUEUED' AND "nextAttemptAt" <= now() AND priority <= ${maxPriority} AND (template = ${SLOW}) = ${slowLane}
+      ORDER BY priority, "createdAt" LIMIT ${slowLane ? 3 : 20} FOR UPDATE SKIP LOCKED)
     RETURNING *`;
   for (const m of batch) await sendOne(m);
+  if (slowLane && batch.length) await drain(true); // few at a time, so none sits claimed long enough to be taken for stuck
 }
 
 /** Fire-and-forget after a commit so mail goes out now instead of on the next tick. */
