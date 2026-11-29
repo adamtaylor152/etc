@@ -56,6 +56,12 @@ export async function meltByVisit(visits: { id: string; jobId: string; isRedo: b
   return new Map(visits.map((v) => [v.id, meltPlanned({ iceMelt: v.job.iceMelt, lineItems: lines.filter((l) => l.jobId === v.jobId) }, { isRedo: v.isRedo, isReturn: v.isReturn, overrides: parseOverrides(v.lineOverrides) }, extras.filter((e) => e.visitId === v.id))]));
 }
 
+/** Who is on the way to, or at, each of these visits. */
+export async function startedBy(businessId: string, visits: { id: string; state: string }[]) {
+  const going = visits.filter((v) => v.state === "EN_ROUTE" || v.state === "IN_PROGRESS").map((v) => v.id);
+  return new Map((going.length ? await db.activityEvent.findMany({ where: { businessId, entityType: "Visit", entityId: { in: going }, type: { in: ["visit.en_route", "visit.in_progress"] } }, orderBy: { at: "asc" }, select: { entityId: true, actorUserId: true } }) : []).map((e) => [e.entityId, e.actorUserId]));
+}
+
 export async function runStops(businessId: string, date: string, userId: string | "all") {
   // An owner's own list ("mine + unassigned") is not date-limited; a crew member's is.
   const owner = userId !== "all" && (await db.user.findFirst({ where: { id: userId, businessId }, select: { role: true } }))?.role === "OWNER";
@@ -68,8 +74,7 @@ export async function runStops(businessId: string, date: string, userId: string 
   const melts = await meltByVisit(visits), melt = (v: { id: string }) => melts.get(v.id)!;
   const usual = await usualByProperty(businessId, visits.map((v) => v.propertyId));
   const who = await db.visitAssignee.findMany({ where: { visitId: { in: visits.map((v) => v.id) }, user: { active: true } }, include: { user: { select: { name: true, email: true } } } });
-  const going = visits.filter((v) => v.state === "EN_ROUTE" || v.state === "IN_PROGRESS").map((v) => v.id);
-  const started = new Map((going.length ? await db.activityEvent.findMany({ where: { businessId, entityType: "Visit", entityId: { in: going }, type: { in: ["visit.en_route", "visit.in_progress"] } }, orderBy: { at: "asc" }, select: { entityId: true, actorUserId: true } }) : []).map((e) => [e.entityId, e.actorUserId]));
+  const started = await startedBy(businessId, visits);
   const crew = await crewFieldsFor(businessId, visits.map((v) => ({ clientId: v.job.client.id, property: v.property })));
   const needs = new Map<string, string>();
   for (const v of visits.filter((x) => OPEN_VISIT.includes(x.state) && (x.job.checklistTemplateId || x.job.requireSignature))) {

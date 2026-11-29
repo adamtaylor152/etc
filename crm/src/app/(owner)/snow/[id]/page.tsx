@@ -4,6 +4,9 @@ import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Flash } from "@/components/flash";
+import { LiveRefresh } from "@/components/live-refresh";
+import { startedBy } from "@/server/runner";
+import { personName } from "@/server/schedule";
 import { STORM } from "@/components/status";
 import { Badge, btn, Button, ButtonLink, Card, Empty, Field, Input, Notice, Stat, figure } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
@@ -37,6 +40,18 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
   ]);
   const { open, done, skipped, total, pct } = visitProgress(visits);
   const live = ev.status === "ACTIVE";
+  const names = new Map((await db.user.findMany({ where: { businessId: bid } })).map((u) => [u.id, personName(u)])); // people who have left too: they did stops
+  const started = await startedBy(bid, visits);
+  /** Who and when: "Casey, 5:12 a.m." once done, who's there now, else who it's given to. */
+  const whoWhen = (v: (typeof visits)[number]) => {
+    const name = (id: string | null | undefined) => (id ? names.get(id) : undefined);
+    if (v.state === "COMPLETED") return [name(v.completedById), prettyDateTime(v.completedAt)].filter(Boolean).join(", ");
+    if (v.state === "SKIPPED") return prettyDateTime(v.skippedAt);
+    if (v.state === "CANCELLED") return "";
+    const on = name(started.get(v.id)), since = v.state === "IN_PROGRESS" ? v.arrivedAt : v.enRouteAt;
+    if (on) return `${on}${since ? ` since ${prettyDateTime(since)}` : ""}`;
+    return v.assignees.map((a) => name(a.userId)).filter(Boolean).join(" and ") || "Nobody assigned";
+  };
   const other = ev.status === "FORECAST" ? await db.snowEvent.findFirst({ where: { businessId: bid, status: "ACTIVE" }, orderBy: { number: "desc" } }) : null;
   const adds = live ? await pushSize(ev) : 0;
   const here = `/snow/${id}`;
@@ -65,6 +80,7 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
         </>}
       />
       <Flash error={sp.error} />
+      {live && <LiveRefresh />}
       {sp.done === "depth" && <Notice tone="good">Depth saved. Visits and prices follow it.</Notice>}
       {sp.done === "push" && <Notice tone="good">Push added. Its visits are on today’s route.</Notice>}
       <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -159,7 +175,7 @@ export default async function StormPage({ params, searchParams }: PageProps<"/sn
                   {g.visits.map((v) => (
                     <li key={v.id}>
                       <Link href={`/visits/${v.id}`} className="-mx-2 flex min-h-11 items-center justify-between gap-3 rounded-lg px-2 py-2 text-sm hover:bg-tint">
-                        <span className="min-w-0"><span className="font-semibold">{v.property.formatted}</span><span className="block tabular-nums text-ink-soft">{clientName(v.job.client)}{v.pushNumber && v.pushNumber > 1 && ` · push ${v.pushNumber}`}{v.isReturn && " · return visit"}</span></span>
+                        <span className="min-w-0"><span className="font-semibold">{v.property.formatted}</span><span className="block tabular-nums text-ink-soft">{clientName(v.job.client)}{v.pushNumber && v.pushNumber > 1 && ` · push ${v.pushNumber}`}{v.isReturn && " · return visit"}</span>{whoWhen(v) && <span className="block tabular-nums text-ink-soft">{whoWhen(v)}</span>}</span>
                         <Badge tone={v.state === "COMPLETED" ? "green" : v.state === "SKIPPED" || v.state === "CANCELLED" ? "gray" : "blue"}>{v.state === "COMPLETED" ? "Done" : v.state === "SKIPPED" ? (v.skipReason === "BELOW_TRIGGER" ? "Below trigger" : "Skipped") : v.state === "CANCELLED" ? "Cancelled" : v.state === "EN_ROUTE" ? "On the way" : v.state === "IN_PROGRESS" ? "On site" : "To do"}</Badge>
                       </Link>
                     </li>

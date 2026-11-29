@@ -121,6 +121,32 @@ test("a double tap on Done finishes one stop; what someone else left unsent on a
   await crew.close();
 });
 
+test("a Done can be taken back for a few seconds: nothing was sent", async ({ browser }) => {
+  const owner = await browser.newContext({ storageState: STATE.owner });
+  const op = await owner.newPage();
+  const client = await newClient(op, "Undo");
+  await newJob(op, client.id, { title: unique("Undo"), start: "02:00", end: "02:30", crew: true });
+  const visit = (await op.locator("a[href^='/visits/']").first().getAttribute("href"))!.split("/").pop()!.split("?")[0];
+  await owner.close();
+  const state = async () => (await sql<{ state: string }>(`SELECT state FROM "Visit" WHERE id = $1`, [visit]))[0].state;
+  const crew = await browser.newContext({ storageState: STATE.crew });
+  const page = await crew.newPage();
+  await page.goto("/run");
+  const stop = page.getByRole("region", { name: "Current stop" });
+  const pick = page.getByRole("button", { name: new RegExp(`^Go to this stop.*${client.first}`) });
+  if (await pick.isVisible()) await pick.click();
+  await expect(stop).toContainText(client.first);
+  await stop.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(stop).toContainText(client.first);
+  await page.waitForTimeout(7000);
+  expect(await state()).toBe("SCHEDULED");
+  await stop.getByRole("button", { name: "Done" }).click();
+  await expect.poll(state, { timeout: 12_000 }).toBe("COMPLETED");
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await crew.close();
+});
+
 test("crew see their route, are kept out of owner pages, and see no money", async ({ browser }) => {
   const title = unique("Walk");
   const owner = await browser.newContext({ storageState: STATE.owner });
