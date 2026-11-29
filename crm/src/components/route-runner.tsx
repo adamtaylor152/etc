@@ -6,6 +6,8 @@ import { Camera, Check, ChevronDown, ClipboardCheck, MapPin, Navigation, Phone, 
 import type { RunStop } from "@/server/runner";
 import type { DriveSize, VisitState } from "@/generated/prisma/client";
 import { OPEN_VISIT, SKIP_LABEL } from "@/server/status/visit";
+import { stamped } from "@/server/ops/route-pace";
+import { PaceLine } from "./pace-line";
 import { clearWarnings, myActions, myPhotos, photoQueue, queue, holding, holdUntil, release, runner, sendWaiting, setQueue, UNDO_MS, WARNED, warnings as savedWarnings, type Action } from "./run-queue";
 
 const SIZE_WORD = { STANDARD: "Standard", LARGE: "Large", OVERSIZED: "Oversized" } as const, SIZE_HINT = { STANDARD: "1–2 cars", LARGE: "3 or more cars", OVERSIZED: "Acreage, lane" } as const;
@@ -21,7 +23,7 @@ async function shrink(file: File): Promise<Blob> {
   } catch { return file; }
 }
 /** The stops as this phone left them: taps still waiting to send are on top of what the office has. */
-export const withQueued = (stops: RunStop[], q: Action[], me: string) => q.reduce((l, a) => (a.to === "RETURN" ? l : a.to === "SIZE" ? (a.leave ? l.filter((s) => s.visitId !== a.visitId) : l.map((s) => (s.visitId === a.visitId ? { ...s, size: null } : s))) : l.map((s) => (s.visitId === a.visitId && !["COMPLETED", "SKIPPED"].includes(s.state) ? { ...s, state: a.to, startedBy: me } : s))), stops);
+export const withQueued = (stops: RunStop[], q: Action[], me: string) => q.reduce((l, a) => (a.to === "RETURN" ? l : a.to === "SIZE" ? (a.leave ? l.filter((s) => s.visitId !== a.visitId) : l.map((s) => (s.visitId === a.visitId ? { ...s, size: null } : s))) : l.map((s) => (s.visitId === a.visitId && !["COMPLETED", "SKIPPED"].includes(s.state) ? { ...s, state: a.to, startedBy: me, ...stamped(a.to, a.at, me) } : s))), stops);
 /** The stop to show: one picked, else where I am, else where I'm heading (not where someone else is), else the first. */
 export const currentStop = (stops: RunStop[], me: string, picked: string) => {
   const open = stops.filter((s) => !["COMPLETED", "SKIPPED"].includes(s.state)), at = (state: string) => open.find((s) => s.state === state && s.startedBy === me);
@@ -176,7 +178,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
     // On this phone first, at once: the location can take a few seconds, and the next tap builds on this one.
     if (!over) release(s.visitId); // they've gone on with this one: its "on my way" goes first
     add(a);
-    let next = stops.map((x) => (x.visitId === s.visitId ? { ...x, state: to, startedBy: me } : x));
+    let next = stops.map((x) => (x.visitId === s.visitId ? { ...x, state: to, startedBy: me, ...stamped(to, a.at, me) } : x));
     if (over) { setLast({ to, address: s.address }); setMsg(""); }
     // Finishing a stop can text the next client "on my way": the one this screen goes to.
     if ((to === "COMPLETED" || to === "SKIPPED") && autoText) {
@@ -242,6 +244,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
         <div className="h-1.5 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-label="Stops finished" aria-valuemin={0} aria-valuemax={stops.length} aria-valuenow={done}>
           <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${stops.length ? (done / stops.length) * 100 : 0}%` }} />
         </div>
+        {today && !date.endsWith("-all") && <PaceLine stops={stops} me={me} />}
       </div>
       {last && (
         <p className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold ${last.to === "COMPLETED" ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-200" : "border-white/20 bg-white/10 text-white"}`} aria-live="polite">

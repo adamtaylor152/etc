@@ -21,6 +21,8 @@ import { duration } from "@/server/routing/eta";
 import { carsWords } from "@/server/booking/validate";
 import { carsByVisit, meltByVisit, sizeNote } from "@/server/runner";
 import { VISIT_STATUS_LABEL } from "@/server/status/job";
+import { TeamPace } from "@/components/team-pace";
+import { teamPace } from "@/server/ops/team-pace";
 import { routeAutoOrder, routeReorder, routeSplit } from "../route-actions";
 
 export const metadata = { title: "Route" };
@@ -65,6 +67,9 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
   const times = { people: runs.flatMap((r) => r.people), road: runs.every((r) => r.road), serviceMin: runs[0].serviceMin, usual: new Map(runs.flatMap((r) => [...r.usual])) };
   const etas = (id: string) => runs.flatMap((r, i) => { const t = r.stops.get(id); return t ? [{ ...t, name: nameOf(drivers[i]) }] : []; });
   const mixed = !who && drivers.length > 1;
+  // Ahead or behind, while the route is being worked (today's, or a storm still going). It needs the done stops too.
+  const live = storm ? storm.status === "ACTIVE" : day === todayLocal();
+  const pace = live && open.length ? (await teamPace(bid, showDone ? all.visits : (await routeVisits(bid, storm ? { snowEventId: storm.id } : onDay(day))).visits)).filter((p) => !who || p.id === who) : [];
   const stopNo = new Map(visits.map((v, i) => [v.id, i + 1]));
   const codes = groups.map((g) => g.code).filter((c): c is string => !!c);
   const areas = codes.length ? await db.community.findMany({ where: { code: { in: codes } }, select: { code: true, name: true, geometry: true } }) : [];
@@ -176,6 +181,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
                   </tbody>
                 </table>
               </div>
+              {pace.length > 0 && <div className="no-print mt-4 border-t border-line-soft pt-3"><h3 className="mb-2 text-xs font-medium text-ink-soft">Pace so far today</h3><TeamPace rows={pace} /></div>}
               <p className="mt-3 max-w-[70ch] text-xs text-ink-soft">Setting off {prettyTime(from)}, {times.serviceMin} min a stop (or what a property usually takes, once it has 3 timed visits), including the drive back. {times.road ? "Road drive times." : "Straight-line estimates at 30 km/h (no road routing)."} Times are estimates.</p>
             </Card>
           )}
