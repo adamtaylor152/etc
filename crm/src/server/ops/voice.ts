@@ -13,7 +13,7 @@ import { claimConversation, openRecord } from "../conversations";
 import { businessId, db } from "../db";
 import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
 import { arrival } from "../email/sms-templates";
-import { forecast, snowByDay } from "../forecast";
+import { FORECAST_DAYS, forecast, snowByDay } from "../forecast";
 import { env } from "../env";
 import { limited } from "../http";
 import { money } from "../money";
@@ -175,11 +175,11 @@ const plansOf = (businessId: string, clientId: string) => db.job.findMany({
 const openPlan = async (businessId: string, clientId: string, propertyId: string) => (await plansOf(businessId, clientId)).some((p) => p.propertyId === propertyId);
 
 // ---------- the greeting (call start) ----------
-// ponytail: 10 cm is "a big storm"; tune if callers hear it too often (snowByDay's 1 mm water ≈ 1 cm is rough).
-export const SNOW_DAYS = 7, SOME_CM = 0.5, BIG_CM = 10;
+// ponytail: 10 cm is "a big storm"; tune if callers hear it too often (snowByDay's 1 mm water ≈ 1.5 cm is rough).
+export const SNOW_DAYS = FORECAST_DAYS, SOME_CM = 0.5, BIG_CM = 10;
 type Outlook = { first: string; big: string | null } | null;
 
-/** The first snowy day in the next week, and a later big-storm day if one is coming. Pure, unit-tested. */
+/** The first snowy day in the forecast, and a later big-storm day if one is coming. Pure, unit-tested. */
 export function snowOutlook(days: { day: string; cm: number }[], today: string): Outlook {
   const week = days.filter((d) => d.day >= today && d.day <= addDays(today, SNOW_DAYS - 1));
   const first = week.find((d) => d.cm >= SOME_CM);
@@ -187,7 +187,7 @@ export function snowOutlook(days: { day: string; cm: number }[], today: string):
   return { first: first.day, big: week.find((d) => d.day > first.day && d.cm >= BIG_CM)?.day ?? null };
 }
 
-/** The first big-storm day this week after `after` (a booked one-time visit's day), or null. Pure, unit-tested. */
+/** The first big-storm day in the forecast after `after` (a booked one-time visit's day), or null. Pure, unit-tested. */
 export function bigStormAfter(days: { day: string; cm: number }[], today: string, after: string) {
   return days.find((d) => d.day > after && d.day >= today && d.day <= addDays(today, SNOW_DAYS - 1) && d.cm >= BIG_CM) ?? null;
 }

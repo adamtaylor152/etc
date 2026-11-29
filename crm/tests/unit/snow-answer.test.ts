@@ -12,9 +12,11 @@ describe("how much snow", () => {
     expect([0.6, 1.2, 3.75, 10.4].map(sayCm)).toEqual(["about 1 centimetre", "about 1 centimetre", "about 4 centimetres", "about 10 centimetres"]);
     expect(sayCm(0.4)).toBe("less than a centimetre");
     expect(snowWords(snowWeek(monday, today), today)).toBe("Forecast for Calgary: about 4 centimetres on Monday, mostly overnight.");
-    expect(snowWords(snowWeek([], today), today)).toBe("No snow in the forecast for Calgary for the next week.");
+    expect(snowWords(snowWeek([], today), today)).toBe("No snow in the forecast for Calgary for the next 10 days.");
     expect(snowWords(snowWeek([p("2026-11-28T22:00:00Z", 2)], today), today)).toContain("about 3 centimetres still to come today, mostly in the afternoon");
-    expect(snowWords(snowWeek([p("2026-11-30T18:00:00Z", 5, 6, "rain"), p("2026-12-09T18:00:00Z", 5)], today), today)).toMatch(/^No snow/); // rain, and past the week
+    expect(snowWords(snowWeek([p("2026-11-30T18:00:00Z", 5, 6, "rain"), p("2026-12-09T18:00:00Z", 5)], today), today)).toMatch(/^No snow/); // rain, and past the forecast
+    // The whole 10-day forecast, like the homepage; a week or more out, the weekday alone would mean this week.
+    expect(snowWords(snowWeek([p("2026-12-05T20:00:00Z", 2)], today), today)).toBe("Forecast for Calgary: about 3 centimetres on Saturday, December 5, mostly in the afternoon.");
   });
   it("adds up days in a row", () => {
     const w = snowWeek([p("2026-11-29T20:00:00Z", 1), p("2026-11-30T20:00:00Z", 0.8), p("2026-12-03T20:00:00Z", 3)], today);

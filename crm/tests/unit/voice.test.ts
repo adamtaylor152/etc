@@ -63,12 +63,13 @@ describe("phone assistant call flow", () => {
     expect(fresh).toContain("Are you a new or an existing client?");
     expect(fresh).not.toContain("snow");
   });
-  it("says the first snowy day this week, plus a later big storm", () => {
+  it("says the first snowy day in the forecast, plus a later big storm", () => {
     // 2026-11-28 is a Saturday.
     const days = [{ day: "2026-11-27", cm: 5 }, { day: "2026-11-28", cm: 0.2 }, { day: "2026-11-30", cm: 3 }, { day: "2026-12-02", cm: 4 }, { day: "2026-12-04", cm: 15 }, { day: "2026-12-06", cm: 30 }];
-    expect(snowOutlook(days, "2026-11-28")).toEqual({ first: "2026-11-30", big: "2026-12-04" }); // Dec 6 is past the week
+    expect(snowOutlook(days, "2026-11-28")).toEqual({ first: "2026-11-30", big: "2026-12-04" }); // the first big one
     expect(snowOutlook(days.slice(0, 4), "2026-11-28")).toEqual({ first: "2026-11-30", big: null });
-    expect(snowOutlook([{ day: "2026-12-05", cm: 20 }], "2026-11-28")).toBeNull(); // 7 days out: next week
+    expect(snowOutlook([{ day: "2026-12-06", cm: 20 }], "2026-11-28")).toEqual({ first: "2026-12-06", big: null }); // 8 days out: still in the forecast
+    expect(snowOutlook([{ day: "2026-12-08", cm: 20 }], "2026-11-28")).toBeNull(); // past the 10-day forecast
     expect(snowOutlook([{ day: "2026-12-04", cm: 20 }], "2026-11-28")).toEqual({ first: "2026-12-04", big: null }); // the big one is the first one
     const line = greeting({ firstName: "AJ", snow: { first: "2026-11-29", big: "2026-12-04" }, today: "2026-11-28", city: "Calgary" });
     expect(line).toContain("there's snow in the forecast for Calgary tomorrow, and it looks like a big storm on Friday. We're");
@@ -79,10 +80,11 @@ describe("phone assistant call flow", () => {
     expect(g).toMatch(/^Hi AJ\. We're out clearing snow right now\. We're on the line/);
     expect(g).not.toContain("forecast");
   });
-  it("finds a big storm after the booked day, this week only", () => {
+  it("finds a big storm after the booked day, in the forecast only", () => {
     const days = [{ day: "2026-11-29", cm: 2 }, { day: "2026-12-01", cm: 14 }, { day: "2026-12-03", cm: 25 }, { day: "2026-12-06", cm: 40 }];
     expect(bigStormAfter(days, "2026-11-28", "2026-11-29")).toEqual({ day: "2026-12-01", cm: 14 });
     expect(bigStormAfter(days, "2026-11-28", "2026-12-01")?.day).toBe("2026-12-03"); // booked on the storm: offer the next one
-    expect(bigStormAfter(days, "2026-11-28", "2026-12-03")).toBeNull(); // Dec 6 is past the week
+    expect(bigStormAfter(days, "2026-11-28", "2026-12-03")?.day).toBe("2026-12-06");
+    expect(bigStormAfter(days, "2026-11-28", "2026-12-06")).toBeNull();
   });
 });

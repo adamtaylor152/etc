@@ -34,6 +34,9 @@ export function trimForecast(input: unknown): Period[] {
  *  storms actually came in at. Keep public/forecast.js in step. */
 export const SNOW_RATIO = 1.5;
 
+/** Days ahead the dashboard and phone assistant look at: MET Norway's whole forecast, same as the homepage cards. */
+export const FORECAST_DAYS = 10;
+
 /** Snow cm per Calgary calendar day. */
 export function snowByDay(periods: Period[]): { day: string; cm: number; lo: number | null; hi: number | null }[] {
   const days = new Map<string, { cm: number; lo: number | null; hi: number | null }>();
