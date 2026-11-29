@@ -20,9 +20,9 @@ export const metadata = { title: "Reports" };
 // The tabular reports, grouped by what the owner is asking about. Anything not listed lands under "More".
 const GROUPS: [string, string[]][] = [
   ["Money", ["aged-receivables", "payments", "invoices", "gst", "gst-paid"]],
-  ["Work", ["jobs", "quotes", "plan-profit", "community-profit", "materials"]],
+  ["Work", ["jobs", "quotes", "property-profit", "plan-profit", "community-profit", "materials"]],
   ["Clients", ["client-balances", "lead-source"]],
-  ["Team", ["timesheets"]],
+  ["Team", ["timesheets", "staff-pace"]],
 ];
 
 /** Each summary card shows this many rows; the rest is in its full report. */

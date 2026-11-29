@@ -19,6 +19,7 @@ import { DetailHeader } from "@/components/detail-header";
 import { Gallery } from "@/components/gallery";
 import { Menu } from "@/components/menu";
 import { NotesCard } from "@/components/notes-card";
+import { PropertyProfitCard } from "@/components/property-profit-card";
 import { InvoiceBadge, JobBadge, QUOTE, RequestBadge, VisitBadge } from "@/components/status";
 import { Badge, Button, ButtonLink, Card, Dl, Empty, Field, Input, Notice, Stat, Tabs, btn, figure } from "@/components/ui";
 import { activityFeed } from "@/server/activity";
@@ -333,6 +334,8 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
               </ul>
             ) : <p className="text-sm text-ink-soft">Just {c.firstName}. Add a spouse, tenant or property manager.</p>}
           </Card>
+
+          <PropertyProfitCard businessId={bid} propertyIds={c.properties.map((p) => p.id)} className="order-3 lg:order-none" />
 
           <Card title="Account credit" className="order-3 lg:order-none" actions={credit > 0 ? <span className="font-display font-semibold text-emerald-700 tabular-nums">{cad(credit)}</span> : undefined}>
             {credits.length ? (
