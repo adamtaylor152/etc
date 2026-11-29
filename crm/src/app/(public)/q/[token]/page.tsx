@@ -2,6 +2,7 @@
 // Client quote page: see the quote and photos, choose an option (when offered), tick optional extras, approve (then pay the deposit right here), ask for changes or decline.
 import { Download } from "lucide-react";
 import { InvoicePay } from "@/components/invoice-pay";
+import { KeepForm } from "@/components/keep-form";
 import { Done, Help, LinkProblem, PageTitle, Tap, textLink } from "@/components/public/kit";
 import { QuoteApprove } from "@/components/quote-approve";
 import { cad } from "@/server/money";
@@ -90,11 +91,11 @@ export default async function PublicQuote({ params, searchParams }: PageProps<"/
           <section className="rounded-xl border border-line bg-white px-4 shadow-card sm:px-5" aria-label="Other choices">
             <details className="border-b border-line-soft">
               <summary className="py-3.5 font-semibold">Ask for changes</summary>
-              <form action={clientRequestChanges} className="space-y-3 pb-4">
+              <KeepForm action={clientRequestChanges} className="space-y-3 pb-4">
                 <input type="hidden" name="t" value={token} />
                 <textarea name="message" rows={3} required maxLength={2000} aria-label="What would you like changed?" placeholder="e.g. Could you leave out the gate and add the back steps?" className={inputCls} />
                 <Tap>Send to etc.</Tap>
-              </form>
+              </KeepForm>
             </details>
             <details>
               <summary className="py-3.5 font-semibold">Decline this quote</summary>

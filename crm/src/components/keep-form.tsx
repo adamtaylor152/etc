@@ -21,7 +21,8 @@ export function KeepForm({ action, children, ...p }: Omit<ComponentProps<"form">
     if (!no || !form.current) return;
     window.dispatchEvent(new Event("etc:refused")); // a "Saved." still on screen goes
     const [name, nth] = (no.field ?? "").split(":");
-    const el = name ? form.current.querySelectorAll<HTMLElement>(`[name="${CSS.escape(name)}"]`)[Number(nth ?? 0)] : undefined;
+    const at = name ? form.current.querySelectorAll<HTMLElement>(`[name="${CSS.escape(name)}"]`)[Number(nth ?? 0)] : undefined;
+    const el = at instanceof HTMLInputElement && at.type === "hidden" ? at.closest<HTMLElement>("[role=group]") ?? at : at; // the signature pad, for the drawing in it
     if (!el) { form.current.scrollIntoView({ block: "start" }); return; } // (Chrome returns a promise from it, which is no cleanup)
     openAround(el);
     el.setAttribute("aria-invalid", "true");

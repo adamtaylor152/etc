@@ -59,7 +59,7 @@ describe("booking slots", () => {
 });
 
 import { estimate, sizeFromCars, validate } from "@/server/booking/validate";
-import { currentCharge, snowCharge } from "@/server/ops/drive-size";
+import { addOns, currentCharge, snowCharge } from "@/server/ops/drive-size";
 import { sizeNote } from "@/server/runner";
 
 describe("driveway size", () => {
@@ -88,6 +88,16 @@ describe("driveway size", () => {
   });
   it("reads the current charge off job lines", () => {
     expect(currentCharge([{ name: "Snow shovelling (one-time)", unitPriceCents: 3500 }, { name: "Ice melt", unitPriceCents: 500 }, { name: "Extra sidewalk (corner lot / long walk)", unitPriceCents: 1000 }])).toEqual({ base: 3500, walk: 1000 });
+  });
+  it("adds what the visit charges besides the driveway, the same for a plan and a one-time visit", () => {
+    const job = { billingType: "PER_VISIT" as const, snowBillingMode: "PER_PUSH" as const, pricePerPushCents: 3000, addonsIncluded: false };
+    const line = (name: string, unitPriceCents: number, quantity = 1) => ({ name, unitPriceCents, quantity });
+    const own = [line("Extra sidewalk (corner lot / long walk)", 1000), line("Clean off cars", 1000, 2), line("Ice melt", 500)];
+    // A plan's ice melt is its own switch at the price book's price; the line booking left is never added as well.
+    expect(addOns({ ...job, kind: "SNOW_PLAN", iceMelt: true, lineItems: [line("Snow shovelling, every snowfall (per push)", 3000), ...own] }, 500)).toEqual({ cents: 2500, words: "ice melt and 2 cars cleaned off" });
+    expect(addOns({ ...job, kind: "SNOW_PLAN", iceMelt: false, lineItems: own }, 500)).toEqual({ cents: 2000, words: "2 cars cleaned off" });
+    expect(addOns({ ...job, kind: "ONE_OFF", iceMelt: false, lineItems: [line("Snow shovelling (one-time)", 3500), line("Clean off cars", 1000), line("Ice melt", 500), line("Back steps", 700)] }, 900)).toEqual({ cents: 2200, words: "1 car cleaned off, ice melt and Back steps" });
+    expect(addOns({ ...job, kind: "ONE_OFF", iceMelt: false, lineItems: [line("Snow shovelling (one-time)", 3500)] }, 500)).toEqual({ cents: 0, words: "" });
   });
   it("warns the crew only on unchecked snow stops", () => {
     expect(sizeNote(true, { sizeCheckedAt: null, driveSize: "LARGE" })).toMatch(/booked as large/);

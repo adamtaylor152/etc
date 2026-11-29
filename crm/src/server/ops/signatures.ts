@@ -21,9 +21,9 @@ export const invoiceSignable = (s: InvoiceStatus) => s !== "VOID" && s !== "BAD_
 /** "data:image/png;base64,..." -> PNG bytes (max 300 KB). Pure, unit-tested. */
 export function decodeSignature(dataUrl: string): Buffer {
   const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl.trim());
-  if (!m) throw new TransitionError("Please sign in the box");
+  if (!m) throw new TransitionError("Please sign in the box", "signature");
   const buf = Buffer.from(m[1], "base64");
-  if (buf.length < 100 || buf.length > 300_000) throw new TransitionError("Please sign in the box");
+  if (buf.length < 100 || buf.length > 300_000) throw new TransitionError("Please sign in the box", "signature");
   return buf;
 }
 
@@ -70,14 +70,14 @@ export async function saveSignature(input: {
   quoteChoice?: { option: string; selected: string[] }; // the option (and extras) being approved with this signature
 }) {
   const name = input.signerName.trim().slice(0, 100);
-  if (!name) throw new TransitionError("Type your name");
+  if (!name) throw new TransitionError("Type your name", "name");
   const png = decodeSignature(input.dataUrl);
   // A 300 KB PNG can declare a huge canvas (compresses to nothing, decodes to gigabytes): read the header first.
   // The pad draws a few hundred pixels across; limitInputPixels makes sharp itself refuse too.
   const meta = await sharp(png, PIXELS).metadata().catch(() => null);
-  if (!meta?.width || !meta.height || meta.width > MAX_SIG_W || meta.height > MAX_SIG_H) throw new TransitionError("Please sign in the box");
+  if (!meta?.width || !meta.height || meta.width > MAX_SIG_W || meta.height > MAX_SIG_H) throw new TransitionError("Please sign in the box", "signature");
   const { data, info } = await sharp(png, PIXELS).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  if (inkPixels(data, info.channels) < 150) throw new TransitionError("That signature is too small. Sign with your finger or mouse in the box.");
+  if (inkPixels(data, info.channels) < 150) throw new TransitionError("That signature is too small. Sign with your finger or mouse in the box.", "signature");
   // White background so the signature reads on any page (the stored variants are WebP).
   const flat = await sharp(png, PIXELS).flatten({ background: "#ffffff" }).png().toBuffer();
   const att = await saveImage(input.businessId, { bytes: flat, contentType: "image/png" }, {

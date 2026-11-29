@@ -9,6 +9,8 @@ import { Check } from "lucide-react";
 import { depositCents, type TaxSettings } from "@/server/billing/invoice";
 import { cad } from "@/server/money";
 import { optionTotals, type QuoteDiscount, type QuoteOption } from "@/server/status/quote";
+import type { Refusal } from "@/server/refused";
+import { FieldError, KeepForm } from "./keep-form";
 import { Cta, TickRow, TotalRow, tap } from "./public/kit";
 import { SignaturePad } from "./signature-pad";
 import { Badge, Card, inputCls } from "./ui";
@@ -18,7 +20,7 @@ type Line = { id: string; name: string; description: string | null; totalCents: 
 const COLS: Record<number, string> = { 2: "sm:grid-cols-2", 4: "sm:grid-cols-2" };
 
 export function QuoteApprove({ token, lines, options, chosen, discount, tax, taxName, action, canAct, deposit }: {
-  token: string; lines: Line[]; options: QuoteOption[]; chosen: string | null; discount: QuoteDiscount; tax: TaxSettings; taxName: string; action: (f: FormData) => Promise<void>; canAct: boolean;
+  token: string; lines: Line[]; options: QuoteOption[]; chosen: string | null; discount: QuoteDiscount; tax: TaxSettings; taxName: string; action: (f: FormData) => Promise<Refusal | void>; canAct: boolean;
   /** The quote's deposit setting, to show what is due on approval (the same sum the deposit invoice is made from). */
   deposit?: { type: string; value: number; required: boolean };
 }) {
@@ -69,11 +71,12 @@ export function QuoteApprove({ token, lines, options, chosen, discount, tax, tax
   );
 
   return (
-    <form action={action} className="grid gap-5">
+    <KeepForm action={action} className="grid gap-5">
       <input type="hidden" name="t" value={token} />
       {options.length > 0 && (
         <section role="radiogroup" aria-labelledby="quote-options">
           <h2 id="quote-options" className="mb-3 font-display text-[1.05rem] font-semibold">{canAct ? "Choose one option" : "The options"}</h2>
+          <FieldError name="option" />
           <div className={`grid gap-3 ${COLS[options.length] ?? ""}`}>
             {options.map((o) => {
               const on = option === o.key;
@@ -127,8 +130,8 @@ export function QuoteApprove({ token, lines, options, chosen, discount, tax, tax
         <div ref={approve} id="approve" className="scroll-mt-4">
           <Card title="Approve this quote">
             <div className="space-y-4">
-              <label className="block"><span className="mb-1 block font-semibold">Your name</span><input name="name" required maxLength={100} autoComplete="name" className={`${inputCls} min-h-12`} /></label>
-              <div><span className="mb-1 block font-semibold">Signature</span><SignaturePad /></div>
+              <label className="block"><span className="mb-1 block font-semibold">Your name</span><input name="name" required maxLength={100} autoComplete="name" className={`${inputCls} min-h-12`} /><FieldError name="name" /></label>
+              <div><span className="mb-1 block font-semibold">Signature</span><SignaturePad /><FieldError name="signature" /></div>
               <TickRow required>I approve this quote and authorize etc. to do the work described.</TickRow>
               <Cta disabled={undecided} title={undecided ? "Choose one of the options first" : undefined}>{undecided ? "Choose an option to approve" : `Approve quote (${cad(total)})`}</Cta>
             </div>
@@ -146,6 +149,6 @@ export function QuoteApprove({ token, lines, options, chosen, discount, tax, tax
           </div>
         </div>
       )}
-    </form>
+    </KeepForm>
   );
 }

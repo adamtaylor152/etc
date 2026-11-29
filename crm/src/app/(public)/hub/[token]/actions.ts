@@ -97,13 +97,14 @@ export async function hubPlanAddOn(f: FormData) {
   const p = z.object({ jobId: z.string().max(40), addon: z.enum(["iceMelt", "extraWalk", "clearCars"]), on: z.enum(["0", "1"]), cars: z.coerce.number().int().min(0).max(MAX_CARS).optional() }).safeParse(Object.fromEntries(f));
   if (!p.success) redirect(`/hub/${token}`);
   const cars = p.data.addon === "clearCars" ? p.data.cars ?? 0 : 0;
-  const on = p.data.addon === "clearCars" ? cars > 0 : p.data.on === "1", what = p.data.addon === "iceMelt" ? "ice melt" : p.data.addon === "extraWalk" ? "extra sidewalk" : `cleaning off cars${cars ? ` (${cars})` : ""}`;
+  const on = p.data.addon === "clearCars" ? cars > 0 : p.data.on === "1", what = p.data.addon === "iceMelt" ? "ice melt" : "extra sidewalk";
   // updatePlan only finds this client's own open plan that isn't held for a price OK.
   const job = await updatePlan({ businessId: client.businessId, clientId: client.id }, p.data.jobId, p.data.addon === "clearCars" ? { clearCars: cars } : { [p.data.addon]: on }).catch(() => null);
   if (!job) redirect(back(token, "That plan can’t be changed online right now. Give us a call!"));
-  await tellOwners(client.businessId, `${client.firstName} turned ${what} ${on ? "on" : "off"} on their snow plan`,
-    `${clientName(client)} turned ${what} ${on ? "ON" : "OFF"} from their client page. It applies from the next visit.`, `/jobs/${job.id}`);
-  redirect(`/hub/${token}?addon=${encodeURIComponent(`${what} ${on ? "on" : "off"}`)}`);
+  const now = p.data.addon !== "clearCars" ? `${what} ${on ? "on" : "off"}` : cars ? `${cars} car${cars === 1 ? "" : "s"} cleaned off each visit` : "no more cars cleaned off";
+  const did = p.data.addon === "clearCars" ? `asked for ${now}` : `turned ${now}`;
+  await tellOwners(client.businessId, `${client.firstName} ${did} on their snow plan`, `${clientName(client)} ${did} from their client page. It applies from the next visit.`, `/jobs/${job.id}`);
+  redirect(`/hub/${token}?addon=${encodeURIComponent(now)}`);
 }
 
 /** Client adds a fixed-price add-on to one of their visits that hasn't started (or takes it back). */

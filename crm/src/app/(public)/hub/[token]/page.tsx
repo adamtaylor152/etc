@@ -173,12 +173,13 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
         )}
         {plans.map((p) => {
           const walk = currentCharge(p.lineItems).walk, cars = carsOn(p.lineItems), carsLine = p.lineItems.find((l) => isCars(l.name));
+          const on = [p.iceMelt && "ice melt", cars > 0 && `cleaning off ${cars} car${cars === 1 ? "" : "s"}`].filter(Boolean);
           const per = p.snowBillingMode === "PER_EVENT" ? "per storm" : "per clearing";
           const tiers = p.snowBillingMode === "SEASONAL" ? [] : parseTiers(p.depthTiers);
           return (
           <Card key={p.id} title="Every-snowfall plan" actions={p.planPausedAt ? <Badge tone="amber">Paused</Badge> : <Badge tone="green">Active</Badge>}>
             <p>{p.property.formatted} · {p.season?.name} · we come when {p.triggerCm ?? p.season?.defaultTriggerCm ?? 2} cm or more falls · {p.snowBillingMode === "SEASONAL"
-              ? `${cad(p.seasonalPriceCents ?? 0)} for the season${p.iceMelt ? (p.addonsIncluded ? ", ice melt included" : " + ice melt") : ""}`
+              ? `${cad(p.seasonalPriceCents ?? 0)} for the season${on.length ? (p.addonsIncluded ? `, ${on.join(" and ")} included` : ` + ${on.join(" + ")}`) : ""}`
               : `${tiers.length ? "from " : ""}${cad(p.pricePerPushCents ?? 3000)} per ${p.snowBillingMode === "PER_EVENT" ? "storm" : "clearing"}${p.iceMelt ? " + ice melt" : ""}${walk ? " + extra sidewalk" : ""}${cars ? ` + ${carsWords(cars)}` : ""}`}.</p>
             {tiers.length > 0 && <p className="mt-1 text-sm text-ink-soft">By snow depth: {describeTiers(tiers, p.pricePerPushCents ?? 3000, cad)}.</p>}
             {/* Add-ons are charged with each clearing, so not on a season-price plan, and not while a new price is waiting for an OK. */}
@@ -199,7 +200,7 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
                   ))}
                   {(carsCents != null || cars > 0) && (
                     <li><form action={hubPlanAddOn} className="flex items-center justify-between gap-3 py-2">{hidden}<input type="hidden" name="jobId" value={p.id} /><input type="hidden" name="addon" value="clearCars" /><input type="hidden" name="on" value="1" />
-                      <span className="min-w-0"><span className="block font-semibold">Clean off cars</span><span className="block text-sm text-ink-soft tabular-nums">{cars > 0 ? `${cars} on · ` : "+"}{cad(carsLine?.unitPriceCents ?? carsCents ?? 0)} a car, per visit</span></span>
+                      <span className="min-w-0"><span className="block font-semibold">Clean off cars</span><span className="block text-sm text-ink-soft tabular-nums">{cars > 0 ? `${cars} on · ` : "+"}{cad(carsLine?.unitPriceCents ?? carsCents ?? 0)} a car, per visit{cars > 0 && carsCents != null && carsCents !== carsLine!.unitPriceCents && <span className="block">Add a car and they’re all {cad(carsCents)} each</span>}</span></span>
                       <span className="flex shrink-0 items-center gap-2"><CarsSelect name="cars" from={0} value={cars} /><Tap>Save</Tap></span>
                     </form></li>
                   )}
