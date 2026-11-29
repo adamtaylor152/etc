@@ -141,8 +141,9 @@ describe("sharing tips", () => {
     for (let c = 0; c < 200; c++) expect(splitCents(c, [3, 1, 2, 1]).reduce((a, b) => a + b, 0)).toBe(c);
   });
   it("only reads an e-Transfer's extra as a tip when tips are on and it isn't a deposit", () => {
-    expect(etransferTips({ totalCents: 4500, tipChosenCents: 850, kind: "STANDARD" }, true)).toEqual([850, 700, 1100, 1600]);
-    expect(etransferTips({ totalCents: 4500, tipChosenCents: 850, kind: "STANDARD" }, false)).toEqual([]);
-    expect(etransferTips({ totalCents: 4500, tipChosenCents: null, kind: "DEPOSIT" }, true)).toEqual([]);
+    expect(etransferTips({ tipChosenCents: 850, kind: "STANDARD" }, true)).toEqual([850]);
+    expect(etransferTips({ tipChosenCents: null, kind: "STANDARD" }, true)).toEqual([]); // a suggested amount nobody picked is an overpayment
+    expect(etransferTips({ tipChosenCents: 850, kind: "STANDARD" }, false)).toEqual([]);
+    expect(etransferTips({ tipChosenCents: null, kind: "DEPOSIT" }, true)).toEqual([]);
   });
 });

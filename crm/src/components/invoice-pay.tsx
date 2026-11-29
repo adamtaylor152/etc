@@ -7,7 +7,7 @@ import { cad, money } from "@/server/money";
 import { MAX_TIP_CENTS, tipOptions } from "@/server/billing/adjustments";
 import { stripeEnabled } from "@/server/stripe";
 import { CopyField } from "./public/copy-field";
-import { Cta, Tap, TickRow } from "./public/kit";
+import { Cta, cta, Tap, TickRow } from "./public/kit";
 import { inputCls } from "./ui";
 
 const chip = (on: boolean) => `flex min-h-[60px] w-full flex-col items-center justify-center rounded-lg border px-2 text-center font-semibold leading-tight ${on ? "border-blue bg-blue text-white" : "border-line bg-white hover:border-ink-faint/60"}`;
@@ -40,9 +40,9 @@ function TipPicker({ token, totalCents, tip }: { token: string; totalCents: numb
 
 /** `token` is the invoice's link token; `quoteToken` (deposits) sends the client back to their quote after paying. */
 /** `offerSave`: saved cards are switched on and this client has none yet, so offer to keep this one (their own tick boxes). */
-export function InvoicePay({ token, quoteToken, balanceCents, allowPartial, etransfer, etransferRef, offerSave, tipOn, tip = 0 }: {
+export function InvoicePay({ token, quoteToken, balanceCents, allowPartial, etransfer, etransferRef, offerSave, tipOn, tip = 0, tipSaved = true }: {
   /** Tips are switched on: the invoice total the percentages are worked out from. `tip`: the one picked so far. */
-  tipOn?: number; tip?: number; offerSave?: boolean; token: string; quoteToken?: string; balanceCents: number; allowPartial: boolean; etransfer: string | null; etransferRef: string | null;
+  tipOn?: number; tip?: number; /** false = from a button in an email, not saved on the invoice yet */ tipSaved?: boolean; offerSave?: boolean; token: string; quoteToken?: string; balanceCents: number; allowPartial: boolean; etransfer: string | null; etransferRef: string | null;
 }) {
   return (
     <div className="no-print divide-y divide-line-soft [&>*]:py-5 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
@@ -50,7 +50,12 @@ export function InvoicePay({ token, quoteToken, balanceCents, allowPartial, etra
       {etransfer && (
         <section aria-labelledby="pay-etransfer">
           <h3 id="pay-etransfer" className={h3}>Interac e-Transfer</h3>
-          <p className="mt-1 text-ink-soft">Send <b className="font-semibold text-navy tabular-nums">{cad(balanceCents + tip)}</b> from your bank’s app or website{tip > 0 && <> ({cad(balanceCents)} plus your {cad(tip)} tip)</>}.</p>
+          <p className="mt-1 text-ink-soft">Send <b className="font-semibold text-navy tabular-nums">{cad(balanceCents + (tipSaved ? tip : 0))}</b> from your bank’s app or website{tip > 0 && tipSaved && <> ({cad(balanceCents)} plus your {cad(tip)} tip)</>}.</p>
+          {tip > 0 && !tipSaved && (
+            <form action={chooseTip} className="mt-3"><input type="hidden" name="t" value={token} /><input type="hidden" name="tip" value="custom" /><input type="hidden" name="tipCustom" value={(tip / 100).toFixed(2)} />
+              <button className={cta("secondary")}>Add my {cad(tip)} tip to the e-Transfer</button>
+            </form>
+          )}
           <div className="mt-3 space-y-3">
             <CopyField label="Send to" value={etransfer} />
             {etransferRef && <CopyField label="Message" value={etransferRef} hint="Put this in the message so we can match it." />}

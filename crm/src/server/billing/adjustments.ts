@@ -67,9 +67,9 @@ export function tipCents(invoiceTotalCents: number, choice: string, customDollar
   return TIP_PERCENTS.some((p) => String(p) === choice) ? tipOptions(invoiceTotalCents).findLast((o) => o.pct <= Number(choice))?.cents ?? 0 : 0;
 }
 
-/** The extra on an e-Transfer that is a tip rather than an overpayment: the tip the client picked, or one we suggested. */
-export const etransferTips = (inv: { totalCents: number; tipChosenCents: number | null; kind: string }, tipsEnabled: boolean) =>
-  tipsEnabled && inv.kind === "STANDARD" ? [...(inv.tipChosenCents ? [inv.tipChosenCents] : []), ...tipOptions(inv.totalCents).map((o) => o.cents)] : [];
+/** The extra on an e-Transfer that is a tip rather than an overpayment: exactly the tip the client picked, nothing else. */
+export const etransferTips = (inv: { tipChosenCents: number | null; kind: string }, tipsEnabled: boolean) =>
+  tipsEnabled && inv.kind === "STANDARD" && inv.tipChosenCents ? [inv.tipChosenCents] : [];
 
 /** Share `cents` by weight, to the cent: everyone gets their whole cents, leftover cents go to the largest remainders (then list order). */
 export function splitCents(cents: number, weights: number[]): number[] {

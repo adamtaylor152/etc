@@ -1,12 +1,12 @@
 // Against a real database: the "all done" email stands in for the invoice email, a fixed price is invoiced when its last
 // visit is done, and tips are shared between the crew assigned to the work (in a business of its own).
 import sharp from "sharp";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { saveImage } from "@/server/media";
 import { todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
 import { attachmentsFor, renderMessage } from "@/server/email/outbox";
-import { createCustomInvoice, recordPayment, sendInvoice } from "@/server/ops/invoices";
+import { createCustomInvoice, recordPayment, sendInvoice, invoiceUnbilled, invoiceFixedJob } from "@/server/ops/invoices";
 import { syncStripeRefund } from "@/server/ops/refunds";
 import { tipsByPerson } from "@/server/ops/tips";
 import { transitionVisit } from "@/server/ops/visits";
@@ -72,7 +72,82 @@ describe("the all done email", () => {
     expect(await s.mail("invoice.sent")).toHaveLength(0);
     await transitionVisit(s.owner, s.visits[1].id, "SCHEDULED");
     await transitionVisit(s.owner, s.visits[1].id, "COMPLETED");
+    expect(await db.invoice.count({ where: { businessId: s.biz.id, status: { not: "VOID" } } })).toBe(1); // the unsent one was taken back on reopening
+  }, 30_000);
+
+  it("an invoice the waiting all-done email won't carry is emailed on its own", async () => {
+    const s = await setup({ fixed: true, visits: 2 });
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED"); // its all-done waits; the job isn't finished
+    const inv = await createCustomInvoice(s.owner, { clientId: s.client.id, jobId: s.job.id, subject: "Deposit on materials", lines: [{ name: "Materials", quantity: 1, unitPriceCents: 9000 }] });
+    await sendInvoice(s.owner, inv.id);
+    expect((await s.mail("invoice.sent")).map((m) => m.entityId)).toEqual([inv.id]);
+  }, 30_000);
+
+  it("a mistaken Done: the all-done email is held back, and the next Done sends it with the invoice", async () => {
+    const s = await setup({ fixed: true });
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");
+    await transitionVisit(s.owner, s.visits[0].id, "SCHEDULED");
+    expect(await s.mail("visit.done")).toHaveLength(0);
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");
+    const [m] = await s.mail("visit.done");
+    expect((await renderMessage(m)).html).toContain("$45");
+    expect(await db.invoice.count({ where: { businessId: s.biz.id, status: { not: "VOID" } } })).toBe(1);
+  }, 30_000);
+
+  it("two people finishing the last two visits at once: one invoice, not none or two", async () => {
+    const s = await setup({ fixed: true, visits: 2 });
+    await Promise.all(s.visits.map((v) => transitionVisit(s.owner, v.id, "COMPLETED")));
     expect(await db.invoice.count({ where: { businessId: s.biz.id } })).toBe(1);
+  }, 30_000);
+
+  it("a redo still open doesn't hold up the price; an extra invoiced first does, and the owner is told", async () => {
+    const s = await setup({ fixed: true });
+    await db.visit.create({ data: { businessId: s.biz.id, jobId: s.job.id, propertyId: s.visits[0].propertyId, isRedo: true } });
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");
+    expect(await db.invoice.count({ where: { businessId: s.biz.id } })).toBe(1);
+
+    vi.stubEnv("OWNER_EMAILS", "owner@example.com");
+    const x = await setup({ fixed: true, visits: 2 });
+    await transitionVisit(x.owner, x.visits[0].id, "COMPLETED");
+    await db.visitCharge.create({ data: { businessId: x.biz.id, visitId: x.visits[0].id, name: "Extra", quantity: 1, unitPriceCents: 800, totalCents: 800 } });
+    await invoiceUnbilled(x.owner, { clientId: x.client.id, jobId: x.job.id });
+    await transitionVisit(x.owner, x.visits[1].id, "COMPLETED");
+    vi.unstubAllEnvs();
+    expect((await db.invoice.findMany({ where: { businessId: x.biz.id } })).map((i) => i.totalCents)).toEqual([800]); // never billed twice
+    expect((await x.mail("owner.notice")).map((m) => m.subject)).toEqual([expect.stringContaining("check what was billed")]);
+  }, 30_000);
+
+  it("the email keeps the invoice it was queued with; another sent meanwhile goes out on its own", async () => {
+    const s = await setup({ fixed: true });
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");
+    const extra = await createCustomInvoice(s.owner, { clientId: s.client.id, jobId: s.job.id, subject: "x", lines: [{ name: "Dump fee", quantity: 1, unitPriceCents: 1234 }] });
+    await sendInvoice(s.owner, extra.id);
+    await db.visit.create({ data: { businessId: s.biz.id, jobId: s.job.id, propertyId: s.visits[0].propertyId } }); // more work added
+    const html = (await renderMessage((await s.mail("visit.done"))[0])).html;
+    expect(html).toContain("$45");
+    expect(html).not.toContain("12.34");
+    expect((await s.mail("invoice.sent")).map((m) => m.entityId)).toEqual([extra.id]);
+  }, 30_000);
+
+  it("invoices on Done off: the price the owner sends goes with the email, the extra after it on its own", async () => {
+    const s = await setup({ fixed: true, settings: { autoSendVisitInvoices: false } });
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");
+    const price = await invoiceFixedJob(s.owner, s.job.id);
+    await sendInvoice(s.owner, price.id);
+    const extra = await createCustomInvoice(s.owner, { clientId: s.client.id, jobId: s.job.id, subject: "x", lines: [{ name: "Dump fee", quantity: 1, unitPriceCents: 1234 }] });
+    await sendInvoice(s.owner, extra.id);
+    expect((await s.mail("visit.done"))[0].props).toMatchObject({ invoiceId: price.id });
+    expect((await s.mail("visit.done"))[0].priority).toBe(3); // an invoice's priority once it carries one
+    expect((await s.mail("invoice.sent")).map((m) => m.entityId)).toEqual([extra.id]);
+    await transitionVisit(s.owner, s.visits[0].id, "SCHEDULED"); // reopened: the owner's own invoice is sent by itself
+    expect((await s.mail("invoice.sent")).map((m) => m.entityId).sort()).toEqual([extra.id, price.id].sort());
+  }, 30_000);
+
+  it("reopened for good before the email went: nobody owes for work not done", async () => {
+    const s = await setup({ fixed: true });
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");
+    await transitionVisit(s.owner, s.visits[0].id, "SCHEDULED");
+    expect((await db.invoice.findMany({ where: { businessId: s.biz.id } })).map((i) => i.status)).toEqual(["VOID"]);
   }, 30_000);
 
   it("an invoice nobody would otherwise get is still emailed: all done is off, or a billing contact gets invoices", async () => {
@@ -107,7 +182,7 @@ describe("tips", () => {
     expect((await shares()).map((x) => x.cents)).toEqual([200, 200]);
   }, 30_000);
 
-  it("an e-Transfer over by exactly a suggested or picked tip is the tip; any other extra is credit", async () => {
+  it("an e-Transfer over by exactly the tip they picked is the tip; any other extra, a suggested amount too, is credit", async () => {
     const s = await setup();
     const make = async () => { const i = await createCustomInvoice(s.owner, { clientId: s.client.id, jobId: s.job.id, subject: "x", lines: [{ name: "Driveway", quantity: 1, unitPriceCents: 4500 }] }); await sendInvoice(s.owner, i.id); return i; };
     const pay = async (cents: number, chosen?: number) => {
@@ -116,8 +191,8 @@ describe("tips", () => {
       const p = (await recordPayment({ id: null, businessId: s.biz.id }, { invoiceId: inv.id, method: "ETRANSFER", amountCents: cents }))!;
       return { tip: p.tipCents, credit: await db.clientCredit.count({ where: { paymentId: p.id } }), shares: (await db.tipShare.findMany({ where: { paymentId: p.id } })).length };
     };
-    expect(await pay(5200)).toEqual({ tip: 700, credit: 0, shares: 2 });
+    expect(await pay(5200, 700)).toEqual({ tip: 700, credit: 0, shares: 2 });
     expect(await pay(5350, 850)).toEqual({ tip: 850, credit: 0, shares: 2 });
-    expect(await pay(5300)).toEqual({ tip: null, credit: 1, shares: 0 });
+    expect(await pay(5200)).toEqual({ tip: null, credit: 1, shares: 0 });
   }, 30_000);
 });

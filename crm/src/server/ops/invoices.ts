@@ -16,6 +16,7 @@ import { qualifyReferral, unqualifyReferral } from "./marketing";
 import { autoPayChargeOn, autoPayReady } from "../billing/autopay";
 import { stripeEnabled } from "../stripe";
 import { cad, lineTotal } from "../money";
+import { visitInvoice, type DoneProps } from "./visit-invoice";
 import { shareTip, visitsFor } from "./tips";
 
 /** Address for invoices, receipts and reminders (see billingEmail). */
@@ -189,10 +190,13 @@ export async function invoiceUnbilled(user: Actor, where: { clientId: string; jo
 }
 
 /** Fixed-price job: invoice the job's line items once. */
+/** The job's last Done and its "Create invoice" button, one at a time: only one of them bills the price. */
+export const lockDone = (tx: Tx, jobId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`done:${jobId}`}))`;
 export async function invoiceFixedJob(user: Actor, jobId: string, outer?: Tx) {
   const run = async (tx: Tx) => {
     const job = await tx.job.findFirstOrThrow({ where: { id: jobId, businessId: user.businessId }, include: { lineItems: { orderBy: { sortOrder: "asc" } } } });
     if (job.billingType !== "FIXED_PRICE") throw new TransitionError("This job is billed per visit");
+    await lockDone(tx, jobId); // a crew's last Done at this moment
     if (job.kind === "RECURRING") throw new TransitionError("This job's fixed price is invoiced automatically each month");
     if (await tx.invoice.count({ where: { jobId, status: { not: "VOID" } } })) throw new TransitionError("This job already has an invoice");
     return createDraft(tx, user, {
@@ -367,8 +371,18 @@ export async function sendInvoice(user: Actor, invoiceId: string, tx?: Tx) {
     const to = await billingEmailFor(t, inv.client);
     if (user.id && !to.trim()) throw new TransitionError(`${inv.client.firstName} has no email address. Add one first${inv.status === "DRAFT" ? ", or mark the invoice sent" : ""}.`);
     // The "all done" email for this work is still waiting to go to the same address: it carries the invoice, so they get one email.
-    const visits = await visitsFor(t, inv.id);
-    if (visits.length && await t.emailMessage.count({ where: { businessId: user.businessId, template: "visit.done", status: "QUEUED", to, entityId: { in: visits.filter((v) => v.state === "COMPLETED").map((v) => v.id) } } })) return;
+    const waiting = await t.emailMessage.findMany({ where: { businessId: user.businessId, template: "visit.done", status: "QUEUED", to, entityId: { in: (await visitsFor(t, inv.id)).filter((v) => v.state === "COMPLETED").map((v) => v.id) } } });
+    for (const m of waiting) {
+      const p = m.props as DoneProps;
+      if (p.invoiceId === inv.id) { // asked for by a person now: a reopen sends it rather than taking it back
+        if (user.id && p.auto) await t.emailMessage.updateMany({ where: { id: m.id, status: "QUEUED" }, data: { props: { ...p, auto: false } } });
+        return;
+      }
+      const v = p.invoiceId ? null : await t.visit.findUnique({ where: { id: p.visitId }, select: { id: true, jobId: true, isRedo: true } });
+      if (!v || (await visitInvoice(t, user.businessId, v))?.id !== inv.id) continue;
+      // It carries nothing yet: it takes this one. Gone out or taken by another meanwhile = this invoice goes out on its own.
+      if ((await t.emailMessage.updateMany({ where: { id: m.id, status: "QUEUED", props: { equals: m.props! } }, data: { props: { ...p, invoiceId: inv.id }, priority: Math.min(m.priority, 3) } })).count) return; // an invoice's priority
+    }
     if (await queuedRecently(t, { businessId: user.businessId, template: "invoice.sent", entityId: inv.id, to })) return; // a double click
     await enqueue(t, {
       businessId: user.businessId, template: "invoice.sent", to, replyTo: env.helpEmail, priority: 3, props: { invoiceId: inv.id },
@@ -427,7 +441,7 @@ export async function recordPayment(user: Actor, input: {
     // the rest is kept as account credit, linked to this payment. The owner's own form asks first (recordPaymentKeepingExtra).
     const { appliedCents, creditCents } = splitOverpayment(inv.totalCents - inv.amountPaidCents, input.amountCents);
     let extraCents = creditCents;
-    // An e-Transfer that is over by exactly the tip they picked (or one we suggested) is the tip, not an overpayment.
+    // An e-Transfer that is over by exactly the tip they picked is the tip, not an overpayment.
     let tip = input.tipCents ?? 0;
     if (!tip && input.method === "ETRANSFER" && extraCents > 0 && appliedCents > 0 && etransferTips(inv, parseSettings((await tx.business.findUniqueOrThrow({ where: { id: inv.businessId } })).settings).tipsEnabled).includes(extraCents)) {
       tip = extraCents;
@@ -499,8 +513,8 @@ export async function deletePayment(user: Actor, paymentId: string) {
 }
 
 /** Void: charges go back to unbilled so they can be invoiced again. */
-export async function voidInvoice(user: Actor, invoiceId: string, reason: string) {
-  await db.$transaction(async (tx) => {
+export async function voidInvoice(user: Actor, invoiceId: string, reason: string, outer?: Tx) {
+  const run = async (tx: Tx) => {
     await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${invoiceId} FOR UPDATE`; // same lock order as an edit or a payment
     const inv = await tx.invoice.findFirstOrThrow({ where: { id: invoiceId, businessId: user.businessId }, include: { payments: true } });
     if (inv.payments.some((p) => p.refundedCents < p.amountCents)) throw new TransitionError("Remove or refund its payments first"); // fully refunded payments hold no money
@@ -519,8 +533,9 @@ export async function voidInvoice(user: Actor, invoiceId: string, reason: string
     const refIds = credits.flatMap((c) => (c.referralId ? [c.referralId] : []));
     if (refIds.length) await tx.referral.updateMany({ where: { id: { in: refIds }, status: "REWARDED", NOT: { id: { in: await stillUsed(tx, refIds) } } }, data: { status: "QUALIFIED" } });
     await tx.invoice.update({ where: { id: invoiceId }, data: { status: "VOID", voidedAt: new Date(), voidReason: reason || null } });
-    await logActivity(tx, { businessId: user.businessId, type: "invoice.voided", entityType: "Invoice", entityId: invoiceId, actorType: "USER", actorUserId: user.id ?? undefined, clientId: inv.clientId });
-  });
+    await logActivity(tx, { businessId: user.businessId, type: "invoice.voided", entityType: "Invoice", entityId: invoiceId, actorType: user.id ? "USER" : "SYSTEM", actorUserId: user.id ?? undefined, clientId: inv.clientId });
+  };
+  return outer ? run(outer) : db.$transaction(run);
 }
 
 export type DraftLineIn = { id?: string; name: string; description?: string; quantity: number; unitPriceCents: number; serviceDate?: Date | null };
