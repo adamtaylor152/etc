@@ -1,5 +1,5 @@
 // Tasks and calendar events (Jobber's "basic tasks"): optional client/job, date + time or all day, repeat, assignees.
-import { addDays, dateOnly } from "../dates";
+import { fromLocalInput, toLocalInput, addDays, dateOnly } from "../dates";
 import { db } from "../db";
 import { TransitionError } from "../status/visit";
 import { toDbDate } from "../dates";
@@ -92,6 +92,16 @@ export async function updateTask(user: Actor, id: string, t: TaskInput, scope: "
     db.taskAssignee.deleteMany({ where: { taskId: { in: ids } } }),
     db.taskAssignee.createMany({ data: ids.flatMap((taskId) => t.assigneeIds.map((userId) => ({ taskId, userId }))) }),
   ]));
+  await assessmentFollows(id);
+}
+
+/** An assessment moved on the calendar moves on its request too (a day with no time keeps the time it had). */
+async function assessmentFollows(id: string) {
+  const t = await db.task.findUnique({ where: { id }, select: { requestId: true, date: true, startAt: true, allDay: true } });
+  const r = t?.requestId && t.date ? await db.request.findUnique({ where: { id: t.requestId }, select: { assessmentAt: true } }) : null;
+  if (!r?.assessmentAt) return;
+  const at = t!.allDay ? fromLocalInput(`${dateOnly(t!.date)}T${toLocalInput(r.assessmentAt).slice(11)}`) : t!.startAt;
+  if (at) await db.request.update({ where: { id: t!.requestId! }, data: { assessmentAt: at } });
 }
 
 export async function setTaskDone(user: Actor, id: string, done: boolean) {
@@ -113,6 +123,7 @@ export async function deleteTask(user: Actor, id: string, scope: "one" | "future
 export async function moveTask(user: Actor, id: string, m: { date: string | null; startAt?: Date | null; endAt?: Date | null; allDay: boolean } | null, userIds: string[] | null = null) {
   await withAssignAlert(user, taskSnap(user, id), async () => {
     if (m) await db.task.updateMany({ where: { id, businessId: user.businessId }, data: { date: m.date ? toDbDate(m.date) : null, allDay: m.allDay, startAt: m.allDay ? null : m.startAt ?? null, endAt: m.allDay ? null : m.endAt ?? null } });
+    if (m) await assessmentFollows(id);
     if (userIds) {
       await db.task.findFirstOrThrow({ where: { id, businessId: user.businessId } });
       const ok = await db.user.findMany({ where: { id: { in: userIds }, businessId: user.businessId }, select: { id: true } });

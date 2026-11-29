@@ -81,7 +81,7 @@ it("a driveway another storm has just cleared, or still has to do, isn't given a
 
 it("a depth measured after an extra day doesn't reprice the rounds before it", async () => {
   const s = await setup();
-  const j = await s.plan({ depthTiers: [{ fromCm: 12, addCents: 1500 }] });
+  const j = await s.plan({ depthTiers: [{ overCm: 10, addCents: 1500 }] });
   await db.snowEvent.update({ where: { id: s.ev.id }, data: { measuredCm: 8 } });
   expect(await addStormDays(s.now, [])).toBe(1);
   await setStormDepth(s.user, s.ev.id, 12);
@@ -108,7 +108,7 @@ it("a stop the client waved off for the other storm an hour ago isn't added for 
 
 it("an extra day leaves a per-storm charge to the whole storm, and prices a late round by what it cleared", async () => {
   const s = await setup();
-  const once = await s.plan({ snowBillingMode: "PER_EVENT", depthTiers: [{ fromCm: 12, addCents: 1500 }] });
+  const once = await s.plan({ snowBillingMode: "PER_EVENT", depthTiers: [{ overCm: 10, addCents: 1500 }] });
   const late = await s.plan({}, { state: "SCHEDULED", completedAt: null });
   await s.plan();
   await db.snowEvent.update({ where: { id: s.ev.id }, data: { measuredCm: 8 } });
@@ -119,6 +119,55 @@ it("an extra day leaves a per-storm charge to the whole storm, and prices a late
   await db.visit.update({ where: { id: (await first(late.id)).id }, data: { state: "COMPLETED", completedAt: new Date(s.now.getTime() - 25 * H) } });
   expect(await addStormDays(s.now, [])).toBe(1);
   expect((await first(late.id)).depthCm).toBe(8);
+});
+
+it("a clearing of a plan that gets no extra day isn't repriced by that day's snow either", async () => {
+  const s = await setup();
+  await s.plan();
+  const tiers = { depthTiers: [{ overCm: 10, addCents: 1500 }] };
+  const one = await s.plan({ oneVisitPerStorm: true, ...tiers }), deep = await s.plan({ triggerCm: 5, ...tiers });
+  await db.snowEvent.update({ where: { id: s.ev.id }, data: { measuredCm: 8 } });
+  expect(await addStormDays(s.now, [])).toBe(1);
+  await setStormDepth(s.user, s.ev.id, 14);
+  for (const j of [one, deep]) expect((await db.visit.findFirstOrThrow({ where: { jobId: j.id, pushNumber: 1 } })).depthCm).toBe(8);
+});
+
+it("a per-storm charge that lands on the extra day's visit goes by the whole storm", async () => {
+  const s = await setup();
+  const j = await s.plan({ snowBillingMode: "PER_EVENT", depthTiers: [{ overCm: 10, addCents: 1500 }] }, { state: "SKIPPED", completedAt: null, skippedAt: new Date(s.now.getTime() - 25 * H), skipReason: "BLOCKED_BY_CAR" });
+  expect(await addStormDays(s.now, [])).toBe(1);
+  await transitionVisit(s.user, (await s.second(j.id))[0].id, "COMPLETED");
+  const base = await db.job.findUniqueOrThrow({ where: { id: j.id } });
+  expect((await db.visitCharge.findMany({ where: { visit: { jobId: j.id } } })).reduce((n, c) => n + c.totalCents, 0)).toBe((base.pricePerPushCents ?? 0) + 1500);
+});
+
+it("a Done sent late, from a phone with no signal, is timed when it was tapped", async () => {
+  const s = await setup();
+  const j = await s.plan({}, { state: "SCHEDULED", completedAt: null });
+  const v = await db.visit.findFirstOrThrow({ where: { jobId: j.id } });
+  const ago = async () => { const x = await db.visit.findUniqueOrThrow({ where: { id: v.id } }); return [x.arrivedAt, x.completedAt].map((d) => Math.round((Date.now() - d!.getTime()) / 60_000)); };
+  await transitionVisit(s.user, v.id, "IN_PROGRESS", { agoMs: 5 * H });
+  await transitionVisit(s.user, v.id, "COMPLETED", { agoMs: 5 * H - 12 * 60_000 });
+  expect(await ago()).toEqual([300, 288]);
+});
+
+it("taking a visit off the route at the moment the crew finish it leaves it done", async () => {
+  const s = await setup();
+  const j = await s.plan({}, { state: "SCHEDULED", completedAt: null });
+  const v = await db.visit.findFirstOrThrow({ where: { jobId: j.id } });
+  const [del] = await Promise.allSettled([deleteVisit(s.user, v.id), transitionVisit(s.user, v.id, "COMPLETED")]);
+  const after = await db.visit.findUniqueOrThrow({ where: { id: v.id }, include: { charges: true } });
+  expect(after.state === "CANCELLED" && after.charges.length > 0).toBe(false);
+  if (del.status === "rejected") expect(after.state).toBe("COMPLETED");
+});
+
+it("a person who looked and skipped it as too shallow counts, in either storm", async () => {
+  const s = await setup();
+  const j = await s.plan();
+  const two = await db.snowEvent.create({ data: { businessId: s.user.businessId, seasonId: s.ev.seasonId, number: 2, name: "Second storm", status: "ACTIVE", measuredCm: 5, activatedAt: new Date(s.now.getTime() - 10 * H) } });
+  const v = await db.visit.create({ data: { businessId: s.user.businessId, jobId: j.id, propertyId: j.propertyId, snowEventId: two.id, pushNumber: 1, scheduledDate: toDbDate(todayLocal()), source: "SNOW_EVENT" } });
+  await transitionVisit(s.user, v.id, "SKIPPED", { skipReason: "BELOW_TRIGGER" });
+  expect(await addStormDays(new Date(), [])).toBe(0);
 });
 
 it("a stop skipped as too shallow in another storm doesn't hold back this one's next day", async () => {

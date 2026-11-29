@@ -18,6 +18,7 @@ type Links = { clientId?: string | null; propertyId?: string | null; requestId?:
 export async function saveImage(businessId: string, file: { bytes: Buffer; contentType: string }, meta: Links & {
   kind: AttachmentKind; uploadedByType: ActorType; uploadedById?: string; capturedLat?: number | null; capturedLng?: number | null;
   caption?: string; sharedWithClient?: boolean;
+  id?: string; // the sender's own id for it
 }) {
   if (file.bytes.length > MAX_UPLOAD_BYTES) throw new MediaError("That photo is too big (25 MB max)");
   let img: Sharp, info: Metadata;
@@ -28,7 +29,7 @@ export async function saveImage(businessId: string, file: { bytes: Buffer; conte
     throw new MediaError("That file isn't a photo we can read");
   }
   if (!info.width || !info.height || info.pages && info.pages > 1 && info.format === "gif") throw new MediaError("That file isn't a photo we can read");
-  const id = randomUUID();
+  const id = meta.id ?? randomUUID();
   const prefix = `${businessId}/${id}`;
   let w = 0, h = 0;
   for (const [name, size] of Object.entries(VARIANTS)) {

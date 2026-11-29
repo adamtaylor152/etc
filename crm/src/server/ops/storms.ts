@@ -213,11 +213,15 @@ async function addDay(tx: Tx, s: { id: string; businessId: string }, now: Date, 
   });
   // Two storms going at once: the 24 hours, and the new snow, run from a driveway's last clearing, whichever storm it was
   // for; and one the other storm still has to do is covered.
-  const others = await tx.visit.findMany({
+  const near = await tx.visit.findMany({
     where: { jobId: { in: plans.map((p) => p.id) }, snowEventId: { not: ev.id }, isReturn: false, isRedo: false,
       OR: [{ state: { in: OPEN_VISIT }, snowEvent: { status: "ACTIVE" } }, { state: "COMPLETED", snowEventId: { not: null }, completedAt: { gt: ev.activatedAt } }, { state: "SKIPPED", snowEventId: { not: null }, skippedAt: { gt: ev.activatedAt } }] },
-    select: { jobId: true, state: true, completedAt: true, skippedAt: true, skipReason: true },
-  }).then((v) => v.filter((x) => x.skipReason !== "BELOW_TRIGGER")); // set by a depth, not by anyone going there
+    select: { id: true, jobId: true, state: true, completedAt: true, skippedAt: true, skipReason: true },
+  });
+  // Skipped as too shallow by a depth, nobody went; by a person (it's in the activity), they looked, and it counts.
+  const shallow = near.filter((v) => v.skipReason === "BELOW_TRIGGER").map((v) => v.id);
+  const looked = new Set((shallow.length ? await tx.activityEvent.findMany({ where: { entityType: "Visit", entityId: { in: shallow }, type: "visit.skipped" }, select: { entityId: true } }) : []).map((e) => e.entityId));
+  const others = near.filter((v) => v.skipReason !== "BELOW_TRIGGER" || looked.has(v.id));
   const day = todayLocal(now);
   let count = ev.pushCount;
   const auto = [...ev.autoPushes];
@@ -235,10 +239,12 @@ async function addDay(tx: Tx, s: { id: string; businessId: string }, now: Date, 
   }
   await tx.snowEvent.update({ where: { id: ev.id }, data: { snowLog: log, pushCount: count, autoPushes: auto } });
   if (!data.length) return 0;
-  // What these plans had cleared so far is priced by the snow there was then: a storm total measured later has this day's in it
-  // too. Not a plan billed once a storm: its one charge is for the whole storm.
-  const getting = plans.filter((p) => p.snowBillingMode !== "PER_EVENT" && data.some((d) => d.jobId === p.id)).map((p) => p.id);
-  if (depthOf(ev)) await tx.visit.updateMany({ where: { snowEventId: ev.id, jobId: { in: getting }, state: "COMPLETED", depthCm: null, isReturn: false }, data: { depthCm: depthOf(ev) } });
+  // Everything cleared so far is priced by the snow there was then: a storm total measured later has this day's in it too.
+  // Not a plan billed once a storm: its one charge is for the whole storm.
+  if (depthOf(ev)) await tx.visit.updateMany({
+    where: { snowEventId: ev.id, state: "COMPLETED", depthCm: null, isReturn: false, job: { OR: [{ snowBillingMode: null }, { snowBillingMode: { not: "PER_EVENT" } }] } },
+    data: { depthCm: depthOf(ev) },
+  });
   const { count: created } = await tx.visit.createMany({ data, skipDuplicates: true });
   await logActivity(tx, { businessId: ev.businessId, type: "storm.push", entityType: "SnowEvent", entityId: ev.id, actorType: "SYSTEM", snowEventId: ev.id, data: { push: count, created, automatic: true } });
   for (const to of env.ownerEmails) {

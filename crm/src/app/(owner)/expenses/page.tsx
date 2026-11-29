@@ -35,7 +35,7 @@ export default async function Expenses({ searchParams }: PageProps<"/expenses">)
   const monthName = new Date(`${month}-15T12:00:00Z`).toLocaleDateString("en-CA", { month: "long", year: "numeric", timeZone: "UTC" });
   return (
     <>
-      <PageHeader title="Expenses" sub="What the business spent that isn’t tied to one job. Job costs are added on the job."
+      <PageHeader title="Expenses" sub="Everything the business spent. Add what isn’t for one job here; a job’s own costs are added on the job."
         actions={<a href={`/api/export/expenses?month=${month}`} className={btn("secondary")}><Download className="size-4" strokeWidth={1.75} aria-hidden />Download {monthName} CSV</a>} />
       <Flash error={sp.error} />
       {sp.spent && <Notice tone="good">Expense added.</Notice>}

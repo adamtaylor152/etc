@@ -18,7 +18,7 @@ import { clientName } from "@/server/queries";
 import { depotOf, mapsLink, routeEtas, routeVisits } from "@/server/routing";
 import { duration } from "@/server/routing/eta";
 import { carsWords } from "@/server/booking/validate";
-import { carsByVisit, sizeNote } from "@/server/runner";
+import { carsByVisit, meltByVisit, sizeNote } from "@/server/runner";
 import { VISIT_STATUS_LABEL } from "@/server/status/job";
 import { routeAutoOrder, routeReorder, routeSplit } from "../route-actions";
 
@@ -35,7 +35,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
   const states = showDone ? undefined : { in: ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"] as ("SCHEDULED" | "EN_ROUTE" | "IN_PROGRESS")[] };
   const { visits, groups } = await routeVisits(bid, storm ? { snowEventId: storm.id, state: states } : { scheduledDate: toDbDate(day), state: states });
   // An empty page is either a day with nothing on it or one that's all finished: only the second has done stops to show.
-  const cars = await carsByVisit(visits);
+  const [cars, melt] = await Promise.all([carsByVisit(visits), meltByVisit(visits)]);
   const finished = visits.length || showDone ? 0 : await db.visit.count({ where: { businessId: bid, ...ON_ROUTE, ...(storm ? { snowEventId: storm.id } : { scheduledDate: toDbDate(day) }) } });
   const nothing = !visits.length && !finished && !showDone;
   // ETAs run from a set-off time: ?start=HH:MM, else now for today or a storm, else 8am.
@@ -171,7 +171,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
                             )}
                             <span className="mt-0.5 block text-sm text-ink-soft">
                               {clientName(v.job.client)} · {v.isRedo ? <span className="font-semibold text-red-700">Redo</span> : v.isReturn ? <span className="font-semibold text-navy">Return visit</span> : v.job.kind === "SNOW_PLAN" ? "Every snowfall" : v.job.title}
-                              {(v.state !== "COMPLETED" && v.job.kind === "SNOW_PLAN" ? v.job.iceMelt : v.iceMeltApplied) ? " · ice melt" : ""}{cars.get(v.id) ? ` · ${carsWords(cars.get(v.id)!)}` : ""}{v.pushNumber && v.pushNumber > 1 ? ` · push ${v.pushNumber}` : ""}
+                              {(v.state === "COMPLETED" ? v.iceMeltApplied : melt.get(v.id)) ? " · ice melt" : ""}{cars.get(v.id) ? ` · ${carsWords(cars.get(v.id)!)}` : ""}{v.pushNumber && v.pushNumber > 1 ? ` · push ${v.pushNumber}` : ""}
                               {v.assignees.length > 0 && ` · ${team.filter((u) => v.assignees.some((a) => a.userId === u.id)).map(who).join(", ")}`}
                               {times.usual.has(v.id) && ` · usually ${times.usual.get(v.id)} min`}
                             </span>

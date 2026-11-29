@@ -197,7 +197,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
                     {hidden("COMPLETED")}<GeoFields />
                     {isSnowVisit(v) && (
                       <Field label="Snow depth (cm, optional)">
-                        <Input name="depthCm" type="number" inputMode="numeric" min={0} max={300} defaultValue={v.depthCm ?? v.snowEvent?.measuredCm ?? ""} />
+                        <Input name="depthCm" type="number" inputMode="numeric" min={0} max={300} defaultValue={v.depthCm ?? ""} placeholder={v.snowEvent?.measuredCm != null ? `Storm: ${v.snowEvent.measuredCm}` : undefined} />
                       </Field>
                     )}
                     {hasIceMelt && (

@@ -11,7 +11,7 @@ export type MapLine = { color: string; pts: [number, number][] };
 
 const icon = (n: number, done: boolean, color = "#14213d") => L.divIcon({
   className: "",
-  html: `<div style="width:28px;height:28px;border-radius:50%;background:${done ? "#059669" : color};color:#fff;border:2px solid #fff;box-shadow:0 1px 4px rgba(20,33,61,.4);display:flex;align-items:center;justify-content:center;font:600 13px system-ui;font-variant-numeric:tabular-nums">${n}</div>`,
+  html: `<div style="width:28px;height:28px;border-radius:50%;background:${done ? "#047857" : color};color:#fff;border:2px solid #fff;box-shadow:0 1px 4px rgba(20,33,61,.4);display:flex;align-items:center;justify-content:center;font:600 13px system-ui;font-variant-numeric:tabular-nums">${n}</div>`,
   iconSize: [28, 28], iconAnchor: [14, 14],
 });
 

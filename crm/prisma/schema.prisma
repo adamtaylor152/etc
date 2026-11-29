@@ -1378,6 +1378,7 @@ model Task {
   clientId     String?
   propertyId   String?
   jobId        String?
+  requestId    String? // the request this is the assessment for
   date         DateTime? @db.Date
   startAt      DateTime?
   endAt        DateTime?
@@ -1392,6 +1393,7 @@ model Task {
   @@index([businessId, date])
   @@index([businessId, clientId])
   @@index([seriesId])
+  @@index([requestId])
 }
 
 model TaskAssignee {

@@ -12,7 +12,8 @@ import { isSnowVisit, usualByProperty, usualKey } from "./ops/visit-times";
 export type RunStop = {
   visitId: string; client: string; phone: string | null; address: string; lat: number | null; lng: number | null;
   access: string | null; gate: string | null; pets: string | null; hazards: string | null; job: string; snow: boolean; iceMelt: boolean;
-  state: string; time: string | null; people: string[]; communityName: string | null;
+  state: string; startedBy: string | null; // who is on the way or on site
+  time: string | null; people: string[]; communityName: string | null;
   sizeNote: string | null; // snow stop whose driveway size nobody has checked yet
   cars: number; // to clean the snow off
   extras: string[]; // one-off add-ons the client ordered for this visit: names only, crew never see prices
@@ -43,6 +44,15 @@ export async function carsByVisit(visits: { id: string; jobId: string; isRedo: b
   return new Map(visits.map((v) => [v.id, carsPlanned({ billingType: v.job.billingType, lineItems: lines.filter((l) => l.jobId === v.jobId) }, { isRedo: v.isRedo, isReturn: v.isReturn, overrides: parseOverrides(v.lineOverrides) }, extras.filter((e) => e.visitId === v.id))]));
 }
 
+/** Visits with ice melt to put down: what was ordered now, whatever was copied onto the visit when the storm started. */
+export async function meltByVisit(visits: { id: string; jobId: string; isRedo: boolean; isReturn: boolean; lineOverrides: unknown; job: { iceMelt: boolean } }[]) {
+  const [lines, extras] = await Promise.all([
+    db.jobLineItem.findMany({ where: { jobId: { in: visits.map((v) => v.jobId) }, name: "Ice melt" }, select: { jobId: true, name: true } }),
+    db.visitExtra.findMany({ where: { visitId: { in: visits.map((v) => v.id) } }, select: { visitId: true, serviceKey: true } }),
+  ]);
+  return new Map(visits.map((v) => [v.id, meltPlanned({ iceMelt: v.job.iceMelt, lineItems: lines.filter((l) => l.jobId === v.jobId) }, { isRedo: v.isRedo, isReturn: v.isReturn, overrides: parseOverrides(v.lineOverrides) }, extras.filter((e) => e.visitId === v.id))]));
+}
+
 export async function runStops(businessId: string, date: string, userId: string | "all") {
   // An owner's own list ("mine + unassigned") is not date-limited; a crew member's is.
   const owner = userId !== "all" && (await db.user.findFirst({ where: { id: userId, businessId }, select: { role: true } }))?.role === "OWNER";
@@ -53,16 +63,17 @@ export async function runStops(businessId: string, date: string, userId: string 
   });
   const extras = await db.visitExtra.findMany({ where: { visitId: { in: visits.map((v) => v.id) } }, orderBy: { createdAt: "asc" }, select: { visitId: true, name: true, serviceKey: true } });
   const cars = await carsByVisit(visits);
-  const meltLines = await db.jobLineItem.findMany({ where: { jobId: { in: visits.map((v) => v.jobId) }, name: "Ice melt" }, select: { jobId: true, name: true } });
-  const melt = (v: (typeof visits)[number]) => meltPlanned({ iceMelt: v.job.iceMelt, lineItems: meltLines.filter((l) => l.jobId === v.jobId) }, { isRedo: v.isRedo, isReturn: v.isReturn, overrides: parseOverrides(v.lineOverrides) }, extras.filter((e) => e.visitId === v.id));
+  const melts = await meltByVisit(visits), melt = (v: { id: string }) => melts.get(v.id)!;
   const usual = await usualByProperty(businessId, visits.map((v) => v.propertyId));
   const who = await db.visitAssignee.findMany({ where: { visitId: { in: visits.map((v) => v.id) }, user: { active: true } }, include: { user: { select: { name: true, email: true } } } });
+  const going = visits.filter((v) => v.state === "EN_ROUTE" || v.state === "IN_PROGRESS").map((v) => v.id);
+  const started = new Map((going.length ? await db.activityEvent.findMany({ where: { businessId, entityType: "Visit", entityId: { in: going }, type: { in: ["visit.en_route", "visit.in_progress"] } }, orderBy: { at: "asc" }, select: { entityId: true, actorUserId: true } }) : []).map((e) => [e.entityId, e.actorUserId]));
   const crew = await crewFieldsFor(businessId, visits.map((v) => ({ clientId: v.job.client.id, property: v.property })));
   return visits.map((v, i): RunStop => ({
     visitId: v.id, client: clientName(v.job.client), phone: v.job.client.phone, address: v.property.formatted.replace(/, Calgary.*$/, ""),
     lat: v.property.lat, lng: v.property.lng, access: [v.property.accessNotes, ...crew[i]].filter(Boolean).join(" · ") || null, gate: v.property.gateCode, pets: v.property.petNotes, hazards: v.property.hazards,
-    job: v.isRedo ? "Redo" : v.isReturn ? "Return visit" : v.job.kind === "SNOW_PLAN" ? "Snow" : v.job.title, snow: v.job.kind === "SNOW_PLAN" || !!v.snowEventId, iceMelt: melt(v), // what was ordered now, whatever was copied onto the visit when the storm started
-    state: v.state, time: v.startAt && !v.anytime ? v.startAt.toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" }) : null,
+    job: v.isRedo ? "Redo" : v.isReturn ? "Return visit" : v.job.kind === "SNOW_PLAN" ? "Snow" : v.job.title, snow: v.job.kind === "SNOW_PLAN" || !!v.snowEventId, iceMelt: melt(v),
+    state: v.state, startedBy: started.get(v.id) ?? null, time: v.startAt && !v.anytime ? v.startAt.toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" }) : null,
     people: who.filter((a) => a.visitId === v.id).map((a) => a.user.name || a.user.email.split("@")[0]), communityName: v.property.community?.name ?? null,
     sizeNote: sizeNote(v.job.kind === "SNOW_PLAN" || !!v.snowEventId, v.property),
     cars: cars.get(v.id)!,

@@ -20,9 +20,10 @@ export const personName = (u: { name: string | null; email: string }) => u.name 
 /** Whoever a piece of work is given to. Someone who has left doesn't count, unless it is their own page asking (`keep`). */
 const people = (list: { user: { id: string; name: string | null; email: string; color: string; active: boolean } }[], keep?: string) => list.filter(({ user: u }) => u.active || u.id === keep).map(({ user: u }) => ({ id: u.id, name: personName(u), color: u.color }));
 
-/** A request's assessment is a task named after the request; on screen it is named after the client. */
+/** A request's assessment is a task named after the request; on screen it is named after the client, unless renamed. */
 export const isAssessment = (title: string) => /^Assessment: request #\d+$/.test(title);
 export const taskLabel = (title: string, client?: string) => (isAssessment(title) && client ? `Assessment · ${client}` : title);
+
 export async function team(businessId: string): Promise<Person[]> {
   const users = await db.user.findMany({ where: { businessId, active: true }, orderBy: { createdAt: "asc" } });
   return users.map((u) => ({ id: u.id, name: personName(u), color: u.color }));
@@ -57,7 +58,7 @@ export async function calendarItems(businessId: string, from = addDays(todayLoca
   }
   const going = new Set<string>(); // assessments someone has as a task: that block stands for both
   for (const t of tasks) {
-    if (isAssessment(t.title)) going.add(t.title);
+    if (t.requestId) going.add(t.requestId);
     const p = people(t.assignees, keep);
     const d = dateOnly(t.date);
     const it: CalItem = {
@@ -69,7 +70,7 @@ export async function calendarItems(businessId: string, from = addDays(todayLoca
     (d ? items : unscheduled).push(it);
   }
   for (const r of requests) {
-    if (going.has(`Assessment: request #${r.number}`)) continue;
+    if (going.has(r.id)) continue;
     items.push({
       id: r.id, kind: "assessment", title: `Assessment · ${clientName(r.client)}`, sub: r.property?.formatted.split(",")[0] ?? "", start: r.assessmentAt!.toISOString(),
       allDay: false, color: KIND_COLOR.assessment, done: r.status === "CONVERTED", late: false, editable: false, href: `/requests/${r.id}`, people: [],

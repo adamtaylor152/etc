@@ -12,6 +12,7 @@ import { refundPayment } from "@/server/ops/refunds";
 import { jobProfit } from "@/server/ops/costing";
 import { createSnowPlan, updatePlan } from "@/server/ops/jobs";
 import { calendarItems } from "@/server/schedule";
+import { moveTask } from "@/server/ops/tasks";
 import { exclusive } from "@/server/scheduler";
 
 const tag = () => Math.random().toString(36).slice(2, 10);
@@ -135,8 +136,14 @@ describe("money review, the rest", () => {
     const r = await db.request.create({ data: { businessId: s.bid, clientId: s.clientId, number: 900_000_000 + Math.floor(Math.random() * 1e8), title: "Look", source: "PHONE", status: "ASSESSMENT_SCHEDULED", assessmentAt: at } });
     const mine = async () => (await calendarItems(s.bid)).items.filter((i) => i.title === `Assessment · ${name}`);
     expect((await mine()).map((i) => i.kind)).toEqual(["assessment"]);
-    await db.task.create({ data: { businessId: s.bid, title: `Assessment: request #${r.number}`, clientId: s.clientId, date: toDbDate(todayLocal(at)), startAt: at, allDay: false } });
+    const task = await db.task.create({ data: { businessId: s.bid, title: `Assessment: request #${r.number}`, requestId: r.id, clientId: s.clientId, date: toDbDate(todayLocal(at)), startAt: at, allDay: false } });
     expect((await mine()).map((i) => [i.kind, i.editable])).toEqual([["task", true]]);
+    // Moved on the calendar, it moves on the request; renamed, it's still the one block.
+    const later = new Date(at.getTime() + 2 * 3_600_000);
+    await moveTask(s.owner, task.id, { date: todayLocal(later), startAt: later, endAt: null, allDay: false });
+    expect((await db.request.findUniqueOrThrow({ where: { id: r.id } })).assessmentAt).toEqual(later);
+    await db.task.update({ where: { id: task.id }, data: { title: "Measure the yard" } });
+    expect((await calendarItems(s.bid)).items.some((i) => i.id === r.id)).toBe(false);
   }, 30_000);
 
   it("a referral reward not used yet leaves when the qualifying payment is removed", async () => {
