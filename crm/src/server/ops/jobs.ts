@@ -1,5 +1,6 @@
 // Job operations from the back office: new one-off jobs, every-snowfall plans, pause/close.
 import type { VisitState } from "@/generated/prisma/client";
+import { autoInsert } from "./auto-insert";
 import { alertAssigned } from "./assign-alerts";
 import { CARS_NAME, carsOn, isCars, MAX_CARS, WALK_PREFIX } from "../billing/charges";
 import { defaultChecklistFor } from "./checklists";
@@ -55,7 +56,7 @@ export async function createOneOffJob(user: Actor, input: {
   checkTimes(input.startAt, input.endAt);
   const checklistTemplateId = input.checklistTemplateId === undefined ? await defaultChecklistFor(user.businessId, input.lines.map((l) => l.name)) : input.checklistTemplateId;
   const prop = await db.property.findFirstOrThrow({ where: { id: input.propertyId, clientId: input.clientId, businessId: user.businessId } });
-  return db.$transaction(async (tx) => {
+  const made = await db.$transaction(async (tx) => {
     const lines = input.lines.map((l, i) => ({ ...l, totalCents: lineTotal(l.quantity, l.unitPriceCents), sortOrder: i, perVisit: input.billingType === "PER_VISIT" }));
     const job = await tx.job.create({
       data: {
@@ -81,14 +82,18 @@ export async function createOneOffJob(user: Actor, input: {
     await logActivity(tx, { businessId: user.businessId, type: "job.created", entityType: "Job", entityId: job.id, actorType: "USER", actorUserId: user.id, clientId: input.clientId, jobId: job.id });
     return job;
   });
+  if (!input.assigneeIds?.length) await autoInsert(user.businessId, made.id); // people picked by hand stay as picked
+  return made;
 }
 
 export async function createSnowPlan(user: Actor, input: { clientId: string; propertyId: string; triggerCm: number | null; pricePerPushCents: number; iceMelt: boolean; clearCars?: number; billing?: PlanBilling; depthTiers?: DepthTier[] }) {
   const prop = await db.property.findFirstOrThrow({ where: { id: input.propertyId, clientId: input.clientId, businessId: user.businessId } });
-  return db.$transaction(async (tx) => {
+  let isNew = false;
+  const plan = await db.$transaction(async (tx) => {
     const season = await seasonFor(tx, user.businessId, todayLocal());
     const existing = await tx.job.findFirst({ where: { propertyId: prop.id, seasonId: season.id, kind: "SNOW_PLAN", closedAt: null } });
     if (existing) return existing;
+    isNew = true;
     const tiers = input.depthTiers ?? (await getSettings(tx, user.businessId)).depthTiers; // not given = the business's usual tiers
     const job = await tx.job.create({
       data: {
@@ -103,6 +108,8 @@ export async function createSnowPlan(user: Actor, input: { clientId: string; pro
     await logActivity(tx, { businessId: user.businessId, type: "plan.created", entityType: "Job", entityId: job.id, actorType: "USER", actorUserId: user.id, clientId: input.clientId, jobId: job.id });
     return job;
   });
+  if (isNew) await autoInsert(user.businessId, plan.id); // a storm that's going covers it from now
+  return plan;
 }
 
 /** A number of cars to clean off that makes sense. */

@@ -1,5 +1,6 @@
 // Quotes (estimates): build -> send -> client approves / asks for changes -> convert to a job.
 // Photos the client sent with the request stay linked (requestId) and show on the quote and the job.
+import { autoInsert } from "./auto-insert";
 import { createDepositInvoice } from "./invoices";
 import { change, lineChanges } from "../changes";
 import { claimConversation } from "../conversations";
@@ -237,7 +238,7 @@ export async function markQuoteApproved(user: Actor, quoteId: string, optionKey?
 
 /** Approved quote -> one-off job with the chosen lines (the chosen option's, the common ones and ticked extras) and a visit to schedule. */
 export async function convertQuote(user: Actor, quoteId: string, input: { date: string | null; billingType: "PER_VISIT" | "FIXED_PRICE"; skipDeposit?: boolean }) {
-  return db.$transaction(async (tx) => {
+  const made = await db.$transaction(async (tx) => {
     const q = await tx.quote.findFirstOrThrow({ where: { id: quoteId, businessId: user.businessId }, include: { lineItems: { orderBy: { sortOrder: "asc" } }, request: true } });
     assertQuoteTransition(q.status, "CONVERTED");
     if (q.depositRequired && !input.skipDeposit) {
@@ -267,6 +268,8 @@ export async function convertQuote(user: Actor, quoteId: string, input: { date: 
     await logActivity(tx, { businessId: user.businessId, type: "quote.converted", entityType: "Quote", entityId: q.id, actorType: "USER", actorUserId: user.id, clientId: q.clientId, jobId: job.id });
     return job;
   });
+  await autoInsert(user.businessId, made.id);
+  return made;
 }
 
 export async function archiveQuote(user: Actor, quoteId: string) {

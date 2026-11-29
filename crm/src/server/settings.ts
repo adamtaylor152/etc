@@ -27,6 +27,7 @@ export const SettingsSchema = z.object({
   reviewDelayHours: z.coerce.number().int().min(1).max(240).default(24), // after a visit is done
   referralRewardCents: z.coerce.number().int().min(0).max(50_000).default(1000), // credit for the referrer
   referralDiscountCents: z.coerce.number().int().min(0).max(50_000).default(0), // credit for the new client // new invoices let clients pay part online       // ask for a Google review after the first job of the season
+  autoInsert: z.boolean().default(true),            // work booked for now goes onto the route by itself (ops/auto-insert.ts)
   serviceMinutes: z.coerce.number().int().min(1).max(240).default(12), // time at a stop, for route ETAs (12 = a snow stop)
   // Team goals (Settings › Team goals, ops/pace.ts). null = no goal set: a stop then falls back to serviceMinutes.
   goalSnowStandardMin: z.coerce.number().int().min(1).max(240).nullable().default(null),  // minutes per snow stop, by driveway size
@@ -115,6 +116,7 @@ export const SETTING_LABELS: Record<ToggleKey, [string, string]> = {
   onMyWayEmail: ["“On my way” email", "Emails the client when you tap On my way."],
   stormHeadsUp: ["Storm heads-up", "Emails every plan client “you’re on our route” when a storm starts."],
   stormDays: ["Extra days in long storms", "When a storm goes past 24 hours, adds another visit each day for every-snowfall plans with their trigger depth of new snow since they were last cleared. Each one is billed as its own snowfall, except on plans billed once per storm or season. A plan set to one visit per storm is left out. You get a notice."],
+  autoInsert: ["Add new bookings to the route", "Snow work booked while a storm is going, and any visit booked for today while the team is out, goes onto the route by itself: to the person, and the place in their stops, that adds the least driving. They get a notice, it’s in the activity, and you can still move it on the Route page. Off: it waits for you to assign."],
   snowAlert: ["Snow alert to owners", "Emails you when the forecast meets a plan trigger in the next 36 hours."],
   allowPartialPayments: ["Partial payments", "New invoices let clients pay part of the balance online (you can change it per invoice)."],
   tipsEnabled: ["Tips", "Clients can add a tip (15%, 25% or 35%, rounded to the dollar, or their own amount) on the invoice page, from the emails and when tapping a card. Split between the crew assigned to the job; kept apart from the invoice and from GST."],
@@ -140,7 +142,7 @@ export const SETTING_LABELS: Record<ToggleKey, [string, string]> = {
 
 // The automation switches, grouped by what they affect (the phone app’s Settings; the web has a page per area).
 const AUTOMATION_GROUPS: { title: string; keys: ToggleKey[] }[] = [
-  { title: "Visits", keys: ["visitReminders", "reminderMorningOf", "clientReschedule", "clientRedo", "onMyWayEmail", "visitDoneEmail", "smsUpdates", "skipNotice", "stormHeadsUp", "stormDays"] },
+  { title: "Visits", keys: ["visitReminders", "reminderMorningOf", "clientReschedule", "clientRedo", "onMyWayEmail", "visitDoneEmail", "smsUpdates", "skipNotice", "stormHeadsUp", "stormDays", "autoInsert"] },
   { title: "Quotes", keys: ["quoteFollowUp", "quoteFollowUp2"] },
   { title: "Invoices & payments", keys: ["autoSendVisitInvoices", "allowPartialPayments", "tipsEnabled", "autoPay", "lateFee"] },
   { title: "Reviews & marketing", keys: ["reviewRequests", "reviewFollowUp", "missedCallText"] },

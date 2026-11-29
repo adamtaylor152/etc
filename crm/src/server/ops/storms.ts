@@ -35,31 +35,52 @@ async function plansForPush(tx: Tx | typeof db, ev: Storm) {
   const toDo = new Set((await tx.visit.findMany({ where: { snowEventId: ev.id, isReturn: false, isRedo: false, state: { in: OPEN_VISIT } }, select: { jobId: true } })).map((v) => v.jobId));
   return { triggered: hit.length, ids: new Set(hit.filter((p) => !toDo.has(p.id)).map((p) => p.id)) };
 }
+/** A plan's visit in round `push` of this storm. */
+const stormVisit = (ev: SnowEvent, p: { id: string; propertyId: string; iceMelt: boolean }, push: number, day: string) => ({
+  businessId: ev.businessId, jobId: p.id, propertyId: p.propertyId, snowEventId: ev.id, pushNumber: push,
+  scheduledDate: toDbDate(day), anytime: true, source: "SNOW_EVENT" as const,
+  iceMeltApplied: p.iceMelt || null,
+});
+/** One-time shovelling bookings waiting for snow: "as soon as possible", or dated on/before `day`. */
+const waitingForSnow = (businessId: string, day: string) => ({
+  businessId, snowEventId: null, state: "SCHEDULED" as const, isRedo: false, // a redo keeps the day it was booked for
+  job: { kind: "ONE_OFF" as const, closedAt: null, sizeHoldAt: null, title: { startsWith: "Snow" } },
+  OR: [{ scheduledDate: null }, { scheduledDate: { lte: toDbDate(day) } }],
+});
+/** The round that's on now: the last one a person added (not one a long storm added by itself). */
+const onNow = (ev: SnowEvent) => Array.from({ length: ev.pushCount }, (_, i) => i + 1).findLast((n) => !ev.autoPushes.includes(n)) ?? 1;
 
 /** Create visits for push `push` of this storm. Returns how many new visits were created. */
 async function generate(tx: Tx, ev: Storm, cm: number, push: number, day: string, actorId: string, only: (p: { id: string; oneVisitPerStorm: boolean }) => boolean = () => true) {
   const hit = (await plansHit(tx, ev, cm, push)).filter(only);
-  const res = await tx.visit.createMany({
-    skipDuplicates: true,
-    data: hit.map((p) => ({
-      businessId: ev.businessId, jobId: p.id, propertyId: p.propertyId, snowEventId: ev.id, pushNumber: push,
-      scheduledDate: toDbDate(day), anytime: true, source: "SNOW_EVENT" as const,
-      iceMeltApplied: p.iceMelt || null,
-    })),
-  });
+  const res = await tx.visit.createMany({ skipDuplicates: true, data: hit.map((p) => stormVisit(ev, p, push, day)) });
   if (push === 1) {
-    // One-time shovelling bookings waiting for snow ("as soon as possible", or dated on/before today) ride along.
-    const where = {
-      businessId: ev.businessId, snowEventId: null, state: "SCHEDULED" as const, isRedo: false, // a redo keeps the day it was booked for
-      job: { kind: "ONE_OFF" as const, closedAt: null, sizeHoldAt: null, title: { startsWith: "Snow" } },
-      OR: [{ scheduledDate: null }, { scheduledDate: { lte: toDbDate(day) } }],
-    };
+    // One-time shovelling bookings waiting for snow ride along.
+    const where = waitingForSnow(ev.businessId, day);
     // Whoever was already on one of those bookings (on another day, or none) now has it today.
     const riders = await tx.visitAssignee.findMany({ where: { visit: { ...where, OR: [{ scheduledDate: null }, { scheduledDate: { lt: toDbDate(day) } }] } }, select: { userId: true } });
     await tx.visit.updateMany({ where, data: { snowEventId: ev.id, scheduledDate: toDbDate(day) } });
     await alertAssigned(tx, ev.businessId, actorId, riders.map((r) => r.userId), day);
   }
   return res.count;
+}
+
+/**
+ * Snow work booked while a storm is going joins it now, the way the next change of depth would have added it: a plan
+ * the storm's depth triggers gets a visit in the round that's on, and a one-time shovel waiting for snow rides along.
+ * Nothing when no storm is going, or it wouldn't visit this job (held, paused, a deeper trigger, already on it).
+ */
+export async function joinStorm(tx: Tx, businessId: string, jobId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`storm:${businessId}`}))`; // not while one is starting
+  const ev = await tx.snowEvent.findFirst({ where: { businessId, status: "ACTIVE" }, orderBy: { activatedAt: "desc" }, include: { season: true } });
+  const job = ev && await tx.job.findFirst({ where: { id: jobId, businessId }, select: { kind: true, oneVisitPerStorm: true } });
+  if (!ev || !job) return;
+  const day = todayLocal();
+  if (job.kind !== "SNOW_PLAN") return void await tx.visit.updateMany({ where: { ...waitingForSnow(businessId, day), jobId }, data: { snowEventId: ev.id, scheduledDate: toDbDate(day) } });
+  if (await tx.visit.count({ where: { jobId, snowEventId: ev.id, isReturn: false, isRedo: false } })) return;
+  const push = job.oneVisitPerStorm ? 1 : onNow(ev);
+  const plan = (await plansHit(tx, ev, depthOf(ev), push)).find((p) => p.id === jobId);
+  if (plan) await tx.visit.create({ data: stormVisit(ev, plan, push, day) });
 }
 
 const load = (tx: Tx, user: Actor, id: string) =>
@@ -141,10 +162,10 @@ export async function setStormDepth(user: Actor, id: string, cm: number) {
     const auto = ev.autoPushes;
     // A plan that now qualifies joins the round that's on now, not the earlier ones as well (one visit, one charge). A plan
     // that wants one visit a storm only ever has the first.
-    const onNow = Array.from({ length: ev.pushCount }, (_, i) => i + 1).findLast((n) => !auto.includes(n)) ?? 1;
+    const now = onNow(ev);
     const toDo = new Set((await tx.visit.findMany({ where: { snowEventId: id, isReturn: false, isRedo: false, state: { in: OPEN_VISIT } }, select: { jobId: true } })).map((v) => v.jobId));
-    await generate(tx, ev, cm, 1, day, user.id, (p) => onNow === 1 || p.oneVisitPerStorm);
-    if (onNow > 1) await generate(tx, ev, cm, onNow, day, user.id, (p) => !toDo.has(p.id));
+    await generate(tx, ev, cm, 1, day, user.id, (p) => now === 1 || p.oneVisitPerStorm);
+    if (now > 1) await generate(tx, ev, cm, now, day, user.id, (p) => !toDo.has(p.id));
     const visits = await tx.visit.findMany({ where: { snowEventId: id, isReturn: false, isRedo: false, job: { kind: "SNOW_PLAN" } }, include: { job: true } }); // a return visit was asked for by hand: the trigger doesn't matter
     const keep = new Set(plansTriggered(visits.map((v) => v.job), cm, ev.season.defaultTriggerCm).map((j) => j.id));
     const drop = visits.filter((v) => v.state === "SCHEDULED" && !auto.includes(v.pushNumber ?? 0) && !keep.has(v.jobId)).map((v) => v.id);

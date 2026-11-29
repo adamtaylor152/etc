@@ -1,4 +1,5 @@
 // Visit operations: the field flow (on my way -> arrived -> done / skip), scheduling and reopening.
+import { autoInsert } from "./auto-insert";
 import { cad } from "../money";
 import { visitInvoice, type DoneProps } from "./visit-invoice";
 import { assertChecklistDone } from "./checklists";
@@ -259,9 +260,11 @@ async function scheduleTx(user: Actor, visitId: string, date: string | null, not
 
 export async function addVisit(user: Actor, jobId: string, date: string | null) {
   const job = await db.job.findFirstOrThrow({ where: { id: jobId, businessId: user.businessId } });
-  return db.visit.create({
+  const v = await db.visit.create({
     data: { businessId: user.businessId, jobId, propertyId: job.propertyId, scheduledDate: date ? toDbDate(date) : null, source: "MANUAL" },
   });
+  await autoInsert(user.businessId, jobId, v.id);
+  return v;
 }
 
 /**
