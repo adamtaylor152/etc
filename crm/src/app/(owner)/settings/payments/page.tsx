@@ -42,7 +42,7 @@ export default async function PaymentSettings({ searchParams }: PageProps<"/sett
                 <FormActions><Button>Save GST &amp; payments</Button></FormActions>
               </KeepForm>
       </Card>
-      <AutomationForm title="Getting paid" keys={["autoSendVisitInvoices", "allowPartialPayments", "tipsEnabled", "autoPay", "lateFee"]} settings={settings} back="/settings/payments" />
+      <AutomationForm title="Payment options" keys={["autoSendVisitInvoices", "allowPartialPayments", "tipsEnabled", "autoPay", "lateFee"]} settings={settings} back="/settings/payments" />
     </SettingsBody>
   );
 }

@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element -- private line photos, our own variants */
-import { KeepForm } from "@/components/keep-form";
+import { ConfirmButton } from "@/components/confirm-button";
+import { FieldError, KeepForm } from "@/components/keep-form";
 import { requireOwner } from "@/server/auth";
 import { depositCents } from "@/server/billing/invoice";
 import { SignatureCard } from "@/components/signatures";
@@ -19,7 +20,7 @@ import { business, businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
 import { clientName } from "@/server/queries";
 import { smsEnabled, toE164 } from "@/server/sms";
-import { optionTotals, quoteEditable, quoteExpired, quoteOptions, valuedOption } from "@/server/status/quote";
+import { optionTotals, priceProblem, quoteEditable, quoteExpired, quoteOptions, valuedOption } from "@/server/status/quote";
 import { quoteArchive, quoteConvert, quoteDecline, quoteMarkApproved, quoteReopen, quoteSaveTemplate, quoteSend, quoteUpdate, quoteViewAsClient } from "../../quote-actions";
 import { prettyPhone } from "@/components/phone";
 
@@ -57,6 +58,11 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
   const expired = quoteExpired({ status: q.status, validUntil: dateOnly(q.validUntil) }, todayLocal());
   // Same rule the outbox applies to every automatic text: a mobile number, said yes to texts, hasn't texted STOP.
   const textable = smsEnabled() && !!toE164(q.client.phone) && q.client.smsOptIn && !q.client.smsOptOutAt;
+  // Sent once on a yes: sending it again asks again.
+  const free = priceProblem(q.lineItems, q, options);
+  const again = (label: string) => free
+    ? <><input type="hidden" name="confirmed" value="1" /><ConfirmButton message={free.confirm} className={btn("secondary")}>{label}</ConfirmButton></>
+    : <Button variant="secondary">{label}</Button>;
   const awaiting = q.status === "AWAITING_RESPONSE" || q.status === "CHANGES_REQUESTED";
   const more = "text-sm font-semibold text-blue hover:text-blue-deep";
   const link = "font-semibold text-blue hover:text-blue-deep";
@@ -96,8 +102,8 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
               <Button variant={editable ? "secondary" : "primary"} className="shrink-0 whitespace-nowrap">Mark approved</Button>
             </form>
           )}
-          {!editable && (q.status === "AWAITING_RESPONSE") && <form action={quoteSend}>{hidden}<Button variant="secondary">Resend</Button></form>}
-          {q.status === "AWAITING_RESPONSE" && textable && <form action={quoteSend}>{hidden}<input type="hidden" name="via" value="SMS" /><Button variant="secondary">Send by text</Button></form>}
+          {!editable && (q.status === "AWAITING_RESPONSE") && <form action={quoteSend}>{hidden}{again("Resend")}</form>}
+          {q.status === "AWAITING_RESPONSE" && textable && <form action={quoteSend}>{hidden}<input type="hidden" name="via" value="SMS" />{again("Send by text")}</form>}
           {q.status === "DECLINED" && <form action={quoteReopen}>{hidden}<Button>Reopen as draft</Button></form>}
           {q.jobId && <Link href={`/jobs/${q.jobId}`} className={btn("primary")}>Open job</Link>}
           <a href={`/api/export/pdf/quote/${q.id}`} target="_blank" rel="noreferrer" className={btn("secondary")}><Download className="-ml-0.5 size-4" aria-hidden />PDF</a>
@@ -149,6 +155,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
                           <select name="discountType" defaultValue={q.discountType} aria-label="Discount type" className={inputCls}><option value="FIXED">$ off</option><option value="PERCENT">% off</option></select>
                           <Input name="discount" type="number" step="0.01" min="0" aria-label="Discount amount" defaultValue={(q.discountType === "PERCENT" ? q.discountValue : q.discountCents) / 100 || ""} className="tabular-nums" />
                         </span>
+                        <FieldError name="discount" />
                       </Field>
                       <Field label="Deposit">
                         <span className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2">

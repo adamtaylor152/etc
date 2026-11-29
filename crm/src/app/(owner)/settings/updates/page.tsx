@@ -18,7 +18,7 @@ export default async function UpdateSettings({ searchParams }: PageProps<"/setti
   const s = parseSettings((await business()).settings);
   return (
     <SettingsBody title="Client updates" sub="What clients are told around a visit, and what they can do without calling you." sp={sp}>
-      <AutomationForm title="On the day" keys={["onMyWayEmail", "visitDoneEmail", "smsUpdates", "stormHeadsUp"]} settings={s} back="/settings/updates" />
+      <AutomationForm title="Visit updates" keys={["onMyWayEmail", "visitDoneEmail", "smsUpdates", "stormHeadsUp"]} settings={s} back="/settings/updates" />
       <Card title="Skipped visits">
         <KeepForm action={saveSkipNotice} className="scroll-mt-24">
                   <SwitchRow name="skipNotice" defaultChecked={s.skipNotice} label="Tell the client when a visit is skipped" description="By text and email, when it was skipped because:">
@@ -27,10 +27,10 @@ export default async function UpdateSettings({ searchParams }: PageProps<"/setti
                     </div>
                     <p className="max-w-[70ch] text-xs text-ink-soft">Says what happened, that there’s no charge, and what to do next. Never sent for “already cleared”, “below the trigger depth”, “client cancelled” or “other”. Goes 3 minutes after the skip; reopening the visit in that time stops it.</p>
                   </SwitchRow>
-          <FormActions><Button>Save</Button></FormActions>
+          <FormActions><Button>Save skipped visits</Button></FormActions>
         </KeepForm>
       </Card>
-      <AutomationForm title="What clients can do themselves" keys={["clientReschedule", "clientRedo"]} settings={s} back="/settings/updates" />
+      <AutomationForm title="Self-service" keys={["clientReschedule", "clientRedo"]} settings={s} back="/settings/updates" />
     </SettingsBody>
   );
 }

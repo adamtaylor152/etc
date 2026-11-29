@@ -7,17 +7,15 @@ import { db } from "@/server/db";
 import { newCalendarKey } from "@/server/ical";
 import { setPersonRings } from "@/server/ops/call-settings";
 import { saveTeamMember, updateTeamMember } from "@/server/ops/team";
-import { TransitionError } from "@/server/status/visit";
+import { refused, type Refusal } from "@/server/refused";
 
-type Result = { error: string } | void;
+type Result = Refusal | void;
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
 const page = (id: string, tab: string) => `/settings/team/${encodeURIComponent(id)}?tab=${tab}&saved=1`;
 async function save(to: (id: string) => string, fn: () => Promise<string>): Promise<Result> {
   let id = "";
-  try { id = await fn(); } catch (e) {
-    if (e instanceof TransitionError) return { error: e.message };
-    throw e;
-  }
+  const no = await refused(async () => { id = await fn(); });
+  if (no) return no;
   revalidatePath("/", "layout");
   redirect(to(id));
 }

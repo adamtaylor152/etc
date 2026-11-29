@@ -17,7 +17,7 @@ export default async function Notices({ searchParams }: PageProps<"/settings/not
   const settings = parseSettings((await business()).settings);
   return (
     <SettingsBody title="Your notices" sub="What you and the team are told about. Notices also go to devices with notifications turned on." sp={sp}>
-      <AutomationForm title="You and the team" keys={(Object.keys(SETTING_LABELS) as ToggleKey[]).filter((k) => !ELSEWHERE.includes(k))} settings={settings} back="/settings/notifications" />
+      <AutomationForm title="Notices" keys={(Object.keys(SETTING_LABELS) as ToggleKey[]).filter((k) => !ELSEWHERE.includes(k))} settings={settings} back="/settings/notifications" />
     </SettingsBody>
   );
 }

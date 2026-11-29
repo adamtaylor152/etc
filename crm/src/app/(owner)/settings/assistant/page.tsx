@@ -44,7 +44,7 @@ export default async function AssistantSettings({ searchParams }: PageProps<"/se
             <FormActions><Button>Save</Button></FormActions>
           </KeepForm>
         </Card>
-          <AutomationForm title="By text" keys={["textAssistant", "droppedBookingText"]} settings={s} back="/settings/assistant" />
+          <AutomationForm title="Texts" keys={["textAssistant", "droppedBookingText"]} settings={s} back="/settings/assistant" />
         </>}
         {answers && (
         <Card title="Questions and answers">

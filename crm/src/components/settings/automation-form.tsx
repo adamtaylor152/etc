@@ -17,7 +17,7 @@ export function AutomationForm({ title, keys, settings, back, children }: { titl
         {keys.map((k) => <input key={k} type="hidden" name="keys" value={k} />)}
         {children}
         {keys.map((k) => <Toggle key={k} k={k} settings={settings} cards={cards} describe={(t) => settingDescription(t, { texting, cards })} />)}
-        <FormActions><Button>Save</Button></FormActions>
+        <FormActions><Button>Save {title.charAt(0).toLowerCase() + title.slice(1)}</Button></FormActions>
       </KeepForm>
     </Card>
   );

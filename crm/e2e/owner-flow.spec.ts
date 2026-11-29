@@ -67,6 +67,29 @@ test("quote to paid invoice", async ({ page }) => {
   expect(queued.map((r) => r.template)).not.toContain("invoice.sent");
 });
 
+test("a quote with no price isn't sent unless the owner says so", async ({ page }) => {
+  const client = await newClient(page, "Free");
+  await page.goto(`/quotes/new?client=${client.id}`);
+  await page.getByLabel("Title").fill("Window cleaning");
+  await page.getByRole("combobox", { name: "Item 1 name" }).fill("Windows by quote");
+  await page.getByRole("button", { name: "Create quote" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Window cleaning" })).toBeVisible();
+  let asked = "";
+  page.once("dialog", (d) => { asked = d.message(); void d.dismiss(); });
+  await page.getByRole("button", { name: /^Save and send to/ }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "“Windows by quote” has no price" })).toBeAttached();
+  expect(asked).toContain("$0.00");
+  const price = page.getByRole("spinbutton", { name: "Price" }).first();
+  await expect(price).toBeFocused();
+  await price.fill("150");
+  await page.getByLabel("Discount amount").fill("500");
+  await page.getByRole("button", { name: /^Save and send to/ }).click();
+  await expect(page.getByLabel("Discount amount")).toHaveAttribute("aria-invalid", "true");
+  await page.getByLabel("Discount amount").fill("");
+  await page.getByRole("button", { name: /^Save and send to/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: `Quote emailed to ${client.email}` })).toBeVisible();
+});
+
 test("a quote that can't be saved keeps what was typed, on create and on edit", async ({ page }) => {
   const client = await newClient(page, "Keep");
   await page.goto(`/quotes/new?client=${client.id}`);

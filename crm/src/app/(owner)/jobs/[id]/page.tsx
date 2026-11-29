@@ -362,7 +362,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             <form action={jobRequireSignature} className="mt-4 flex items-center justify-between gap-3 border-t border-line-soft pt-4">
               <input type="hidden" name="jobId" value={job.id} /><input type="hidden" name="on" value={job.requireSignature ? "0" : "1"} />
               <p className="min-w-0 text-sm"><span className="block font-semibold">Client signature</span><span className="text-ink-soft">{job.requireSignature ? "Required before each visit is marked Done" : "Not required"}</span></p>
-              <Button variant="secondary">{job.requireSignature ? "Turn off" : "Require"}</Button>
+              <Button variant="secondary" className="shrink-0 whitespace-nowrap">{job.requireSignature ? "Turn off" : "Require"}</Button>
             </form>
           </Card>
 

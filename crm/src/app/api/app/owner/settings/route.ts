@@ -43,8 +43,6 @@ export async function POST(req: Request) {
     }
   } catch (e) {
     if (e instanceof TransitionError) return Response.json({ error: e.message }, { status: 409 });
-    // The only field the details form can get wrong is the name (1 to 80 characters), as on the web.
-    if (e instanceof z.ZodError) return Response.json({ error: "Give the business a name, up to 80 characters" }, { status: 400 });
     throw e;
   }
   revalidatePath("/", "layout");

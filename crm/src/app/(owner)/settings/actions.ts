@@ -7,24 +7,21 @@ import { deleteQuoteTemplate, renameQuoteTemplate } from "@/server/ops/quotes";
 import * as routes from "@/server/ops/routes";
 import * as settingsOps from "@/server/ops/settings";
 import { SETTING_DAYS, SETTING_LABELS } from "@/server/settings";
+import { refused, type Refusal } from "@/server/refused";
 import { safePath } from "@/server/safe-path";
 import { TransitionError } from "@/server/status/visit";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const opt = (v: string) => v || null;
-type Result = { error: string } | void;
+type Result = Refusal | void;
 
 /** A refused save comes back as a message, with everything typed still on screen (KeepForm); a good one reloads the page it was on. */
 async function save(page: string, fn: () => Promise<unknown>): Promise<Result> {
-  try { await fn(); } catch (e) {
-    if (e instanceof TransitionError) return { error: e.message };
-    if (e instanceof z.ZodError) return { error: `Check ${LABEL[String(e.issues[0].path[0])] ?? "the numbers"} and try again` };
-    throw e;
-  }
+  const no = await refused(fn);
+  if (no) return no;
   revalidatePath("/", "layout");
   redirect(`${page}?saved=1`);
 }
-const LABEL: Record<string, string> = { depotLat: "the latitude", depotLng: "the longitude", taxRatePct: "the GST rate", name: "the name", helpEmail: "the help email", etransferEmail: "the e-Transfer email", startsOn: "the start date", endsOn: "the end date", defaultTriggerCm: "the trigger" };
 const num = (f: FormData, k: string, or: string, name: string) => { const n = Number(s(f, k) || or); if (!Number.isFinite(n)) throw new TransitionError(`Check ${name} and try again`); return n; };
 
 export async function saveBusiness(f: FormData): Promise<Result> {

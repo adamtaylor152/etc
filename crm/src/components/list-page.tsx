@@ -49,8 +49,8 @@ export function Pager({ base, params, at }: { base: string; params: Record<strin
 // The same visual language as `Stat` in the kit (label, headline number, quiet sub-line), so every tile reads as one family.
 const TILE = "rounded-xl border border-line bg-white shadow-card";
 const TILE_LABEL = "text-xs font-medium text-ink-soft";
-// Phones: metrics are compact label/number rows inside one card. From `sm` up each is a tile of its own.
-const METRIC = "group/tile @container grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3 max-sm:min-h-11 sm:block sm:rounded-xl sm:border sm:border-line sm:bg-white sm:p-4 sm:shadow-card";
+// Phones: metrics are compact chips in the strip. From `sm` up each is a tile of its own.
+const METRIC = "group/tile max-sm:shrink-0 max-sm:whitespace-nowrap max-sm:rounded-xl max-sm:border max-sm:border-line max-sm:bg-white max-sm:px-3 max-sm:py-1.5 sm:@container sm:block sm:min-w-0 sm:rounded-xl sm:border sm:border-line sm:bg-white sm:p-4 sm:shadow-card";
 
 export function ListPage({ title, base, params, newHref, newLabel, actions, overview, metrics = [], filters = [], searchPlaceholder, columns, rows, empty, footer, bulk, at }: {
   title: string; base: string; params: Record<string, string | undefined>; newHref?: string; newLabel?: string; actions?: ReactNode;
@@ -88,15 +88,17 @@ export function ListPage({ title, base, params, newHref, newLabel, actions, over
       </div>
 
       {(overview || metrics.length > 0) && (
-        <div className={`mb-5 grid gap-3 sm:grid-cols-2 ${wide ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
+        // Phones: one strip that scrolls sideways (the status you picked first, then the rest, then the figures), so the
+        // records start on the first screen. From `sm` up each is a tile.
+        <div role="group" aria-label={`${title} overview`} className={`mb-5 gap-3 max-sm:-mx-4 max-sm:mb-4 max-sm:flex max-sm:gap-2 max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[scrollbar-width:none] sm:grid sm:grid-cols-2 ${wide ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
           {overview && (
-            <section className={`${TILE} p-4 ${wide ? "lg:col-span-2" : ""}`} aria-label={`${title} by status`}>
-              <h2 className={TILE_LABEL}>Overview</h2>
-              <ul className={`-mx-1.5 mt-1.5 grid gap-x-3 ${wide ? "sm:grid-cols-2" : ""}`}>
+            <section className={`max-sm:contents sm:rounded-xl sm:border sm:border-line sm:bg-white sm:p-4 sm:shadow-card ${wide ? "lg:col-span-2" : ""}`} aria-label={`${title} by status`}>
+              <h2 className={`${TILE_LABEL} max-sm:hidden`}>Overview</h2>
+              <ul className={`-mx-1.5 mt-1.5 grid gap-x-3 max-sm:contents ${wide ? "sm:grid-cols-2" : ""}`}>
                 {overview.map((o) => (
-                  <li key={o.label} className="min-w-0">
+                  <li key={o.label} className={`min-w-0 max-sm:shrink-0 ${o.active ? "max-sm:order-first" : ""}`}>
                     <Link href={o.href} aria-current={o.active ? "true" : undefined}
-                      className={`flex min-h-7 items-center gap-2 rounded-md px-1.5 py-0.5 text-sm leading-tight hover:bg-tint max-sm:min-h-11 ${o.active ? "bg-tint font-semibold" : ""}`}>
+                      className={`flex min-h-7 items-center gap-2 rounded-md px-1.5 py-0.5 text-sm leading-tight hover:bg-tint max-sm:min-h-12 max-sm:rounded-xl max-sm:border max-sm:px-3 max-sm:whitespace-nowrap ${o.active ? "bg-tint font-semibold max-sm:border-blue/30 max-sm:bg-blue/8 max-sm:text-blue-deep" : "max-sm:border-line max-sm:bg-white"}`}>
                       <span className={`size-2 shrink-0 rounded-full ${o.dot}`} aria-hidden />
                       {/* A long status name takes a second line before it is cut. */}
                       <span className="line-clamp-2 min-w-0">{o.label}</span>
@@ -108,13 +110,13 @@ export function ListPage({ title, base, params, newHref, newLabel, actions, over
             </section>
           )}
           {metrics.length > 0 && (
-            <div className={`divide-y divide-line-soft overflow-hidden ${TILE} sm:contents`}>
+            <div className="contents">
               {metrics.map((m) => {
                 const body = (
                   <>
                     <h2 className={`${TILE_LABEL} flex items-center justify-between gap-2`}>{m.label}{m.href && <ChevronRight className="hidden size-4 text-ink-faint group-hover/tile:text-blue sm:block" aria-hidden />}</h2>
-                    <p className="row-span-2 font-display text-[1.35rem] font-semibold leading-none tabular-nums sm:mt-1 sm:text-[clamp(1.15rem,14cqw,1.7rem)]">{figure(m.value)}</p>
-                    {m.sub && <p className="text-xs text-ink-soft sm:mt-1.5">{m.sub}</p>}
+                    <p className="font-display text-base max-sm:inline font-semibold leading-tight tabular-nums sm:mt-1 sm:leading-none sm:text-[clamp(1.15rem,14cqw,1.7rem)]">{figure(m.value)}</p>
+                    {m.sub && <p className="text-xs text-ink-soft max-sm:ml-1.5 max-sm:inline sm:mt-1.5">{m.sub}</p>}
                   </>
                 );
                 return m.href

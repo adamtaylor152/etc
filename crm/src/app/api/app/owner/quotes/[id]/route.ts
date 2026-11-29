@@ -19,7 +19,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/app/owner/quote
 }
 
 const Body = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("send"), via: z.enum(["EMAIL", "SMS"]).default("EMAIL") }),
+  z.object({ action: z.literal("send"), via: z.enum(["EMAIL", "SMS"]).default("EMAIL"), confirmed: z.boolean().optional() }) /* confirmed: send it even with an unpriced line or a $0 total */,
   z.object({
     action: z.literal("update"), title: z.string().trim().min(1).max(200), message: z.string().max(2000).default(""),
     discountCents: z.number().int().min(0).max(10_000_000).default(0), discount: DiscountIn.optional(), // discount wins when sent
@@ -43,7 +43,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/app/owner/quote
   let jobId: string | null = null;
   try {
     const a = b.data;
-    if (a.action === "send") await sendQuote(user, id, a.via);
+    if (a.action === "send") await sendQuote(user, id, a.via, a.confirmed);
     else if (a.action === "update") {
       if (!appCanEditQuote(q)) throw new TransitionError("Only draft quotes (or ones the client asked to change) can be edited");
       assertKeepsOptions(q.options, a.options);
