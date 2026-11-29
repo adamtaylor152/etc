@@ -23,14 +23,14 @@ import { smsFrom, toE164 } from "../sms";
 import { TransitionError } from "../status/visit";
 import { followUpMissed } from "./calls";
 import { clientByPhone } from "./texts";
-import { assistant, doc, esc, ringSeconds, voiceEnabled } from "./voice";
+import { assistant, doc, esc, ringSeconds, say, voiceEnabled } from "./voice";
 
 /** On once the Telnyx browser-calling connection and the phone-line TeXML app are both set. */
 export const softphoneEnabled = () => !!(process.env.TELNYX_API_KEY && process.env.TELNYX_PUBLIC_KEY && process.env.TELNYX_FROM && process.env.TELNYX_SOFTPHONE_CONNECTION_ID && process.env.TELNYX_TEXML_APP_ID);
 
 const SEEN_MS = 45_000; // a ready browser says so every few seconds; quiet for this long = closed
 /** How long a room needs after it says it's started. Sent right away, 2 in 14 first holds were accepted by Telnyx and did nothing. */
-export const timing = { settleMs: 1500, retryMs: 1500 };
+export const timing = { settleMs: 1500, retryMs: 1500, newLoginMs: 4000 };
 const LIVE_MS = 4 * 3_600_000; // no real call is still going after this
 const RING_MS = 2 * 60_000;
 const DAY = 86_400_000;
@@ -115,7 +115,7 @@ export function roomDoc(c: Pick<LiveCall, "id">, label: string, hold: string | n
 const ASK_MS = 12_000; // how long past the ringing a caller waits for someone who has just picked up
 /** What the person hears. Pure, unit-tested. */
 export const askDoc = (o: { callId: string; x: string; who: string }) =>
-  doc(`<Gather numDigits="1" timeout="5" action="${esc(eventUrl(o.callId, "accept", o.x))}" method="POST"><Say>Call for etc. from ${esc(o.who)}. Press 1 to take it.</Say></Gather><Hangup/>`);
+  doc(`<Gather numDigits="1" timeout="5" action="${esc(eventUrl(o.callId, "accept", o.x))}" method="POST">${say(`Business call from ${o.who}. Press 1 to take it.`)}</Gather><Hangup/>`);
 /** The caller hears ringing a little longer, then /after decides again. */
 export const waitDoc = () => doc(`<Play>${esc(RINGBACK())}</Play><Redirect method="POST">${esc(`${env.appUrl}/api/telnyx/voice/after`)}</Redirect>`);
 /** The office phone: a number, or a SIP phone's address. */
@@ -138,7 +138,7 @@ export function ringAll(o: { callId: string; cell: string | null; phones: { id: 
 
 /** Nobody could take it: the assistant if it's on, else say so and hang up (the missed-call text and task follow). */
 export const noAnswerDoc = (assistantId = process.env.TELNYX_ASSISTANT_ID) =>
-  assistantId ? assistant(assistantId) : doc("<Say>Sorry, we can't get to the phone right now. We'll call you back as soon as we can.</Say><Hangup/>");
+  assistantId ? assistant(assistantId) : doc(`${say("Sorry, we can't get to the phone right now. We'll call you back as soon as we can.")}<Hangup/>`);
 
 // ---------- browsers ----------
 const DEVICE = /^[\w-]{8,64}$/;
@@ -159,7 +159,7 @@ export async function softphoneToken(user: Pick<User, "id" | "businessId">, devi
       if (p.credentialId !== made.id) await telnyx(`/telephony_credentials/${made.id}`, "DELETE").catch(() => {}); // two tabs at once: the other one's login is used
       else fresh = true;
     }
-    if (fresh) await new Promise((r) => setTimeout(r, 4000)); // Telnyx: a new login takes a few seconds to work
+    if (fresh) await new Promise((r) => setTimeout(r, timing.newLoginMs)); // Telnyx: a new login takes a few seconds to work
     const ask = () => telnyx(`/telephony_credentials/${p.credentialId}/token`);
     const t = await ask().catch(() => new Promise((r) => setTimeout(r, timing.retryMs)).then(ask)); // Telnyx answers 503 now and then
     return { token: String(t.text ?? t), phone: p.id };
@@ -387,7 +387,7 @@ export async function phoneEvent(q: { call: string; k: string; x: string }, form
 
   if (q.k === "ask") {
     if (q.x === "office" && c.state === "RINGING") await db.liveCall.updateMany({ where: { id: c.id, cellState: "ringing" }, data: { cellState: "asking" } });
-    if (q.x === "office" ? c.state !== "RINGING" : c.targetLabel !== q.x) return doc("<Say>Someone else has this call.</Say><Hangup/>");
+    if (q.x === "office" ? c.state !== "RINGING" : c.targetLabel !== q.x) return doc(`${say("Someone else has this call.")}<Hangup/>`);
     const client = c.clientId ? await db.client.findUnique({ where: { id: c.clientId } }) : null;
     return askDoc({ callId: c.id, x: q.x, who: client ? clientName(client) : "a new caller" });
   } else if (q.k === "accept") {
@@ -449,19 +449,19 @@ export async function phoneEvent(q: { call: string; k: string; x: string }, form
 async function accept(c: LiveCall, x: string, sid: string): Promise<string | null> {
   if (x === "office") {
     const got = await db.liveCall.updateMany({ where: { id: c.id, state: "RINGING", OR: [{ cellState: null }, { cellState: { not: "gone" } }] }, data: { state: "ACTIVE", answeredAt: new Date(), elsewhere: true, agentSid: sid, cellSid: sid, cellState: "taken", moving: true } });
-    if (!got.count) return doc("<Say>Someone else has this call.</Say><Hangup/>");
+    if (!got.count) return doc(`${say("Someone else has this call.")}<Hangup/>`);
     try {
       await again(() => updateCall(c.customerSid!, { Texml: roomDoc(c, "customer", RINGBACK()) })); // stops the browsers ringing, too
     } catch (e) {
       console.error("office phone", e); // the caller is still ringing: let someone else have it
       await db.liveCall.updateMany({ where: { id: c.id, state: "ACTIVE" }, data: { state: "RINGING", answeredAt: null, elsewhere: false, agentSid: null, cellState: "gone", moving: false } });
-      return doc("<Say>Sorry, that didn't work.</Say><Hangup/>");
+      return doc(`${say("Sorry, that didn't work.")}<Hangup/>`);
     }
     await db.liveCall.update({ where: { id: c.id }, data: { customerSent: true } }).catch((e) => console.error("office phone", e)); // they're on their way either way
     return roomDoc(c, "agent", RINGBACK());
   }
   const got = await db.liveCall.updateMany({ where: { id: c.id, state: "ACTIVE", targetTo: { not: null }, targetLabel: x }, data: { targetSid: sid, targetIn: true } });
-  if (!got.count) return doc("<Say>They've gone back to the caller.</Say><Hangup/>");
+  if (!got.count) return doc(`${say("They've gone back to the caller.")}<Hangup/>`);
   // Once they're in the room (this answer is what puts them there).
   setTimeout(() => void advance(c.id).catch((e) => console.error("softphone accept", e)), timing.retryMs);
   return roomDoc(c, x, RINGBACK(), false);
