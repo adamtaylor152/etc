@@ -142,8 +142,8 @@ describe("M2: the one-time shovel's stop is cancelled mid-storm", () => {
     const plan = await s.plan();
     const once = await db.job.create({ data: { businessId: s.bid, number: 1000 + n++, clientId: plan.clientId, propertyId: plan.propertyId, kind: "ONE_OFF", title: "Snow shovelling", billingType: "PER_VISIT", invoiceSchedule: "AFTER_EACH_VISIT" } });
     await db.visit.create({ data: { businessId: s.bid, jobId: once.id, propertyId: plan.propertyId, snowEventId: ev.id, scheduledDate: toDbDate(today), source: "BOOKING", state: "COMPLETED", completedAt: new Date(now.getTime() - 25 * H) } });
-    await addStormDays(now, []);
-    await addStormDays(now, []); // the next hour's run adds nothing more
+    await addStormDays(now, [], s.bid);
+    await addStormDays(now, [], s.bid); // the next hour's run adds nothing more
     expect(await db.visit.findMany({ where: { jobId: plan.id }, select: { state: true, depthCm: true, pushNumber: true } })).toEqual([{ state: "SCHEDULED", depthCm: 4, pushNumber: 2 }]);
   });
 });

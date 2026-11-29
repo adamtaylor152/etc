@@ -57,6 +57,11 @@ export const smsTemplates = {
     if (p.followUp) return `Hi ${first(c.firstName)}, got 30 seconds to tell us how we did? ${env.appUrl}/r/${raw} We won't ask again. - etc.`;
     return worded("sms.review_request", { first_name: first(c.firstName), link: `${env.appUrl}/r/${raw}` });
   },
+  // A storm gave the visit a one-time shovel was waiting for to the address's every-snowfall plan (ops/storms.ts supersede).
+  "sms.booking_replaced": async (p: { jobId: string }) => {
+    const j = await db.job.findUniqueOrThrow({ where: { id: p.jobId }, include: { client: true, property: true } });
+    return worded("sms.booking_replaced", { first_name: first(j.client.firstName), address: j.property.formatted.split(",")[0] });
+  },
   "sms.visit_skipped": async (p: { visitId: string }) => {
     const v = await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, include: { job: { include: { client: true } }, property: true } });
     const n = skipNotice(v.skipReason)!;

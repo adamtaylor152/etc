@@ -27,7 +27,7 @@ type Storm = SnowEvent & { season: { defaultTriggerCm: number } };
  *     on a storm that is over (planStops; a one-time shovel left there rides, waitingForSnow) instead of adding a second.
  * Who goes by it: plansHit and planStops (start, a new depth, a push, joinStorm, planTakesOver), waitingForSnow (the same,
  * for one-time shovels), addDay, inTheWay (putBack: a plan resumed, a job reopened; visits.ts: a stop reopened by hand),
- * doneCovers (visits.ts: every Done, so a late one too), stillCleared (booking/create.ts: what a client is told).
+ * doneCovers (visits.ts: every Done, so a late one too: what comes off the route, and whether it is charged), stillCleared (booking/create.ts: what a client is told).
  * auto-insert.ts only re-dates a stop (tomorrow): it stays its storm's, and the next storm takes it over here.
  */
 /**
@@ -120,6 +120,11 @@ export async function supersede(tx: Tx, businessId: string, where: Prisma.JobWhe
     await tx.visit.updateMany({ where: { id: { in: cancelled } }, data: { state: "CANCELLED" } });
     await tx.job.update({ where: { id: w.id }, data: { closedAt: new Date(), closeReason: "Replaced by their every-snowfall plan" } });
     await logActivity(tx, { businessId, type: "job.closed", entityType: "Job", entityId: w.id, clientId: w.clientId, jobId: w.id, data: { cancelled, replacedBy: planId(w.propertyId) }, ...(by ? { actorType: "CLIENT" as const, actorClientId: by } : { actorType: "SYSTEM" as const }) });
+    if (by) continue; // they bought the plan just now, and were told then
+    // A storm did it: they are told once, as their booking was confirmed (email; a text only if they opted in). No price.
+    const client = await tx.client.findUniqueOrThrow({ where: { id: w.clientId } }), m = { businessId, props: { jobId: w.id }, entityType: "Job", entityId: w.id };
+    if (client.email && !client.emailBouncedAt) await enqueue(tx, { ...m, template: "booking.replaced", to: client.email, replyTo: env.helpEmail, priority: 4, dedupeKey: `job:${w.id}:replaced`, clientId: client.id });
+    await enqueueSms(tx, { ...m, template: "sms.booking_replaced", client, dedupeKey: `job:${w.id}:replaced:sms` });
   }
   return waiting.length;
 }
@@ -192,17 +197,23 @@ export async function inTheWay(tx: Tx, v: Stop) {
 }
 
 /**
- * Rule 1 when a stop is done, however late its Done reaches us: the address is cleared for this round, so another job's
- * stop there that nobody has reached comes off the route (it would be a second clearing and a second charge). Which ones.
- * ponytail: no storm lock (every Done would wait on a storm starting); a stop added there at this very moment is not seen.
+ * Rule 1 when a stop is done, however late its Done reaches us: the address is cleared for this round. `off`: another
+ * job's stops there that nobody has reached, taken off the route (a second clearing, a second charge). `charged`: another
+ * job's stop there already done this round and carrying the charge, so this one is saved as done with no charge of its own
+ * (the stop done first keeps the charge, whichever was tapped first).
+ * ponytail: no storm lock (every Done would wait on a storm starting); a stop added or done there at this very moment is not seen.
  */
-export async function doneCovers(tx: Tx, v: { id: string; businessId: string; jobId: string; propertyId: string; snowEventId: string | null; isReturn: boolean; isRedo: boolean }) {
-  if (!v.snowEventId || v.isReturn || v.isRedo) return [];
+export async function doneCovers(tx: Tx, v: { id: string; businessId: string; jobId: string; propertyId: string; pushNumber: number | null; snowEventId: string | null; isReturn: boolean; isRedo: boolean; job: { kind: string } }) {
+  if (!v.snowEventId || v.isReturn || v.isRedo) return { off: [], charged: null };
+  const ev = await tx.snowEvent.findUniqueOrThrow({ where: { id: v.snowEventId }, select: { id: true, activatedAt: true, pushCount: true } });
+  const since = await roundStart(tx, ev, v.job.kind === "SNOW_PLAN" ? v.pushNumber ?? 1 : ev.pushCount);
+  const done = await tx.visit.findMany({ where: { ...covers(ev.id, since), state: "COMPLETED", businessId: v.businessId, propertyId: v.propertyId, jobId: { not: v.jobId } }, orderBy: { completedAt: "asc" }, select: { id: true, pricedAs: true, job: { select: { kind: true, number: true } } } });
+  const charged = done.find((o) => !(o.pricedAs as { coveredBy?: string } | null)?.coveredBy) ?? null; // not one that is itself saved with no charge
   const where = { businessId: v.businessId, snowEventId: v.snowEventId, propertyId: v.propertyId, jobId: { not: v.jobId }, isReturn: false, isRedo: false, state: { in: ["SCHEDULED", "EN_ROUTE"] satisfies VisitState[] } };
   const off = await tx.visit.findMany({ where, select: { id: true, jobId: true, job: { select: { kind: true, clientId: true } } } });
   await tx.visit.updateMany({ where: { ...where, id: { in: off.map((o) => o.id) } }, data: { state: "CANCELLED" } });
   for (const o of off) await logActivity(tx, { businessId: v.businessId, type: "visit.cancelled", entityType: "Visit", entityId: o.id, actorType: "SYSTEM", clientId: o.job.clientId, jobId: o.jobId, snowEventId: v.snowEventId, data: { coveredBy: v.id } });
-  return off;
+  return { off, charged };
 }
 
 /**
@@ -362,8 +373,8 @@ export async function finishStorm(user: Actor, id: string) {
  * new snow has fallen since (snow/days.ts). The visit carries that depth, so a deep-snow price goes by the new snow only.
  * Safe to re-run: a plan with a visit still to do is left alone.
  */
-export async function addStormDays(now = new Date(), periods?: Awaited<ReturnType<typeof forecast>>) {
-  const storms = await db.snowEvent.findMany({ where: { status: "ACTIVE", activatedAt: { not: null } }, select: { id: true, businessId: true } });
+export async function addStormDays(now = new Date(), periods?: Awaited<ReturnType<typeof forecast>>, only?: string) {
+  const storms = await db.snowEvent.findMany({ where: { status: "ACTIVE", activatedAt: { not: null }, ...(only ? { businessId: only } : {}) }, select: { id: true, businessId: true } }); // `only`: one business (tests sharing a database)
   if (!storms.length) return 0;
   const fresh = periods === undefined ? await forecast() : periods; // network: outside the transaction
   let added = 0;

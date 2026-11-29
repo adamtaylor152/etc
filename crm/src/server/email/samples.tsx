@@ -5,7 +5,7 @@ import { BookingConfirmation } from "@/emails/booking";
 import { AutoPayFailed, InvoiceSent, PaymentReceipt, RefundReceipt, StatementEmail, type InvoiceEmailData } from "@/emails/invoice";
 import { HubLink, PlanRenewal, PriceChange, QuoteApproved, QuoteSent, type QuoteEmailData } from "@/emails/quote";
 import { ReviewRequest, VisitScheduled } from "@/emails/schedule";
-import { OnMyWay, StormHeadsUp, VisitSkipped } from "@/emails/snow";
+import { BookingReplaced, OnMyWay, StormHeadsUp, VisitSkipped } from "@/emails/snow";
 import { PhotoUploadRequest, VisitDone } from "@/emails/visit";
 import { env } from "../env";
 import type { EmailKey } from "./wording";
@@ -24,6 +24,7 @@ export function samples(): Record<EmailKey, { props: object; el: ReactElement }>
     "booking.confirmation": { props: {}, el: <BookingConfirmation number={312} name={name} email="sam@example.com" phone="(403) 555-0101" address={address} access="" notes="" plan="One time" payment="e-Transfer" services={["Snow shovelling"]} serviceLines={["Snow shovelling (driveway + walk)"]} when="as soon as possible" estimate="$45" site={site} phone_={phone} helpEmail={env.helpEmail} etransferEmail="pay@example.com" /> },
     "photo_upload.request": { props: {}, el: <PhotoUploadRequest name="Sam" services={["Yard cleanup"]} url={url} site={site} phone={phone} /> },
     "price.change": { props: {}, el: <PriceChange name={name} address="123 Sample St SW" size="Large" was="$45" now="$60" plan url={url} site={site} phone={phone} /> },
+    "booking.replaced": { props: {}, el: <BookingReplaced name={name} address="123 Sample St SW" site={site} phone={phone} /> },
     "visit.scheduled": { props: {}, el: <VisitScheduled {...visit} /> },
     "visit.skipped": { props: {}, el: <VisitSkipped name={name} address={address} what="a car was parked across the driveway" next="Move the car and reply to this email, and we'll come back." site={site} phone={phone} /> },
     "visit.on_my_way": { props: {}, el: <OnMyWay name={name} address={address} site={site} phone={phone} /> },

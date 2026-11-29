@@ -8,7 +8,9 @@ import { addDays, prettyDate, todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
 import { setJobClosed, setPlanPaused } from "@/server/ops/jobs";
 import { addPush, addStormDays, finishStorm, setStormDepth, startNewStorm } from "@/server/ops/storms";
-import { transitionVisit } from "@/server/ops/visits";
+import { setVisitDepth, transitionVisit } from "@/server/ops/visits";
+import { smsTemplates } from "@/server/email/sms-templates";
+import { smsText, type SmsKey } from "@/server/email/wording";
 import { runStops } from "@/server/runner";
 
 vi.mock("@/server/forecast", async (orig) => ({ ...(await orig<typeof import("@/server/forecast")>()), forecast: async () => [] }));
@@ -143,7 +145,7 @@ describe("M2: a job has one storm stop to do, whichever storm it is on", () => {
     const big = await db.snowEvent.create({ data: { businessId: s.bid, seasonId: s.season.id, number: 99, name: "Big storm", status: "ACTIVE", measuredCm: 12, activatedAt: new Date(now.getTime() - 30 * H), snowLog } });
     const at = (await s.open())[0].propertyId;
     await db.visit.create({ data: { businessId: s.bid, jobId: plan.jobId!, propertyId: at, snowEventId: big.id, pushNumber: 1, scheduledDate: toDbDate(addDays(today, -1)), source: "SNOW_EVENT", state: "COMPLETED", completedAt: new Date(now.getTime() - 25 * H) } });
-    await addStormDays(now, []);
+    await addStormDays(now, [], s.bid);
     expect((await s.open()).map((v) => v.snowEventId)).toEqual([one.id]);
   });
 
@@ -201,6 +203,28 @@ describe("M3: a one-time shovel booked after the plan's stop was done this round
     expect(kinds(await s.open())).toEqual(["SNOW_PLAN"]);
     expect(await db.job.findUniqueOrThrow({ where: { id: res.jobId! }, select: { closeReason: true } })).toEqual({ closeReason: "Replaced by their every-snowfall plan" });
     expect(await s.doAll()).toBe(6000);
+  });
+
+  it("the client is told once that the plan covers their one-time booking: by email, and by text only if they opted in", async () => {
+    const told = async (optIn: boolean) => {
+      const s = await setup();
+      await s.book("Every snowfall", { phone: "403-555-0100" });
+      const once = await s.book("One-time visit");
+      await db.client.updateMany({ where: { businessId: s.bid }, data: { smsOptIn: optIn } });
+      const { ev } = await startNewStorm(s.owner, { forecastCm: 10 }, 10);
+      await setStormDepth(s.owner, ev.id, 12);
+      expect(kinds(await s.open())).toEqual(["SNOW_PLAN"]);
+      const sent = await db.emailMessage.findMany({ where: { businessId: s.bid, template: { in: ["booking.replaced", "sms.booking_replaced"] } }, orderBy: { template: "asc" } });
+      return { s, once, sent };
+    };
+    const { s, once, sent } = await told(true);
+    expect(sent.map((m) => [m.template, m.to, m.dedupeKey])).toEqual([["booking.replaced", s.email, `job:${once.jobId}:replaced`], ["sms.booking_replaced", "+14035550100", `job:${once.jobId}:replaced:sms`]]);
+    expect(sent[0].subject).toBe("Your one-time shovelling is covered by your plan");
+    const w = await smsTemplates["sms.booking_replaced"]({ jobId: once.jobId! }) as { key: SmsKey; vars: Record<string, string> };
+    expect(smsText(w.key, null, w.vars)).toBe("Hi New, your one-time shovelling booking for 14 Elm St SW is now covered by your every-snowfall plan. We'll clear it as part of the plan, and you won't be charged for the one-time booking. - etc.");
+    const { renderMessage } = await import("@/server/email/outbox");
+    expect((await renderMessage({ template: "booking.replaced", props: { jobId: once.jobId! }, businessId: s.bid, to: s.email })).text).toContain("Your one-time snow shovelling booking for 14 Elm St SW is now covered by your every-snowfall plan. We’ll clear it as part of the plan, and you won’t be charged for the one-time booking.");
+    expect((await told(false)).sent.map((m) => m.template)).toEqual(["booking.replaced"]);
   });
 
   it("with no storm on, or no plan there, a one-time shovel is told and treated as before", async () => {
@@ -266,8 +290,64 @@ describe("L1: a late Done that is saved takes the stop that replaced it off the 
     expect(await (await send({ visitId: stop.id, to: "COMPLETED", iceMeltApplied: false, agoMs: 20 * MIN })).json()).toEqual({ ok: true, state: "COMPLETED" });
     expect(await s.open()).toEqual([]);
     expect(await s.doAll()).toBe(3500);
-    expect((await s.notices()).map((x) => x.title).sort()).toEqual(["14 Elm St SW was done before its job was closed", "14 Elm St SW was on the route twice"]);
-    expect((await s.notices()).find((x) => x.title.endsWith("twice"))!.body).toContain("their every-snowfall plan’s stop there for the same round was taken off the route");
+    // One email for the late Done, saying both things; a retry from the phone adds none.
+    expect(await (await send({ visitId: stop.id, to: "COMPLETED", iceMeltApplied: false, agoMs: 21 * MIN })).json()).toMatchObject({ ok: true, noop: true });
+    expect(await s.notices()).toEqual([expect.objectContaining({
+      title: "14 Elm St SW was done before its job was closed",
+      body: "The crew’s phone had no signal, so its Done reached us after the job was closed. The work was done, so the visit is saved as done and billed as usual. The job stays closed. Their every-snowfall plan’s stop there for the same round was taken off the route, so the address isn’t cleared and billed a second time. If it does need a second visit, add a return visit to this one.",
+    })]);
+  });
+
+  it("the plan's replacement stop was done first: the late Done is saved with no charge, $30 once, and one notice says which stop carries the charge", async () => {
+    const s = await setup(), sam = await s.person("Sam", 51.0, 51.2);
+    await startNewStorm(s.owner, { forecastCm: 10 }, 10);
+    const once = await s.book("One-time visit");
+    const plan = await s.book("Every snowfall");
+    const [stop] = await s.open();
+    await db.visitAssignee.create({ data: { visitId: stop.id, userId: sam.id } });
+    await setJobClosed(s.owner, once.jobId!, true);
+    expect(await s.doAll()).toBe(3000); // the plan's stop that took its place
+    me.current = sam;
+    for (const agoMs of [20 * MIN, 21 * MIN]) expect((await send({ visitId: stop.id, to: "COMPLETED", iceMeltApplied: false, agoMs })).status).toBe(200); // and the phone's retry
+    expect(await db.visit.findUniqueOrThrow({ where: { id: stop.id }, select: { state: true, completedById: true } })).toEqual({ state: "COMPLETED", completedById: sam.id });
+    expect(await db.visitCharge.count({ where: { visitId: stop.id } })).toBe(0);
+    expect(await s.billed()).toBe(3000);
+    const number = (await db.job.findUniqueOrThrow({ where: { id: plan.jobId! } })).number;
+    expect(await s.notices()).toEqual([expect.objectContaining({
+      title: "14 Elm St SW was done before its job was closed",
+      body: `The crew’s phone had no signal, so its Done reached us after the job was closed. The work was done, so the visit is saved as done. The job stays closed. Nothing was billed for this visit: the address was already cleared this round, and the charge is on their every-snowfall plan’s visit (job #${number}). One clearing, one charge.`,
+    })]);
+  });
+
+  it("the other order (a paused plan's late Done after the one-time shovel booked since was done): $35 once, and a corrected depth doesn't bill it either", async () => {
+    const s = await setup(), sam = await s.person("Sam", 51.0, 51.2);
+    await startNewStorm(s.owner, { forecastCm: 10 }, 10);
+    const plan = await s.book("Every snowfall");
+    const [stop] = await s.open();
+    await db.visitAssignee.create({ data: { visitId: stop.id, userId: sam.id } });
+    await setPlanPaused(s.owner, plan.jobId!, true);
+    const once = await s.book("One-time visit");
+    expect(await s.doAll()).toBe(3500);
+    me.current = sam;
+    for (const agoMs of [20 * MIN, 21 * MIN]) expect((await send({ visitId: stop.id, to: "COMPLETED", iceMeltApplied: false, agoMs })).status).toBe(200);
+    await setVisitDepth(s.owner, stop.id, 12);
+    expect([(await db.visit.findUniqueOrThrow({ where: { id: stop.id } })).state, await db.visitCharge.count({ where: { visitId: stop.id } }), await s.billed()]).toEqual(["COMPLETED", 0, 3500]);
+    const number = (await db.job.findUniqueOrThrow({ where: { id: once.jobId! } })).number;
+    expect(await s.notices()).toEqual([expect.objectContaining({
+      title: "14 Elm St SW was done twice this round",
+      body: `Nothing was billed for this visit: the address was already cleared this round, and the charge is on a one-time shovel’s visit (job #${number}). One clearing, one charge.`,
+    })]);
+  });
+
+  it("a round later is a clearing of its own: the plan's next push is billed after a one-time shovel done the round before", async () => {
+    const s = await setup();
+    const { ev } = await startNewStorm(s.owner, { forecastCm: 10 }, 10);
+    await s.book("One-time visit");
+    await s.book("Every snowfall");
+    expect(await s.doAll()).toBe(3500);
+    await db.visit.updateMany({ where: { businessId: s.bid }, data: { completedAt: new Date(Date.now() - H) } });
+    await addPush(s.owner, ev.id, { push: 2, visits: 1 });
+    expect(await s.doAll()).toBe(6500);
   });
 
   it("the plan was paused and a one-time shovel booked: the plan's late Done is $30 once, and the owner is told", async () => {
@@ -283,7 +363,7 @@ describe("L1: a late Done that is saved takes the stop that replaced it off the 
     expect(await (await send({ visitId: stop.id, to: "COMPLETED", iceMeltApplied: false, agoMs: 20 * MIN })).json()).toEqual({ ok: true, state: "COMPLETED" });
     expect(await s.open()).toEqual([]);
     expect(await s.billed()).toBe(3000);
-    expect((await s.notices()).map((x) => x.body)).toEqual([expect.stringContaining("a one-time shovel’s stop there for the same round was taken off the route")]);
+    expect(await s.notices()).toEqual([expect.objectContaining({ title: "14 Elm St SW was on the route twice", body: expect.stringContaining("A one-time shovel’s stop there for the same round was taken off the route") })]);
   });
 
   it("any Done does it: two stops that got onto one driveway for a round are billed once", async () => {

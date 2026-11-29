@@ -7,7 +7,7 @@ import { AutoPayFailed, InvoiceSent, OwnerPaymentReceived, PaymentReceipt, Refun
 import { autoPayPending, cardLabel, declineText } from "../billing/autopay";
 import { HubLink, OwnerNotice, PlanRenewal, PriceChange, QuoteApproved, QuoteSent, type QuoteEmailData } from "@/emails/quote";
 import { DailyDigest, ReviewRequest, VisitScheduled } from "@/emails/schedule";
-import { OnMyWay, OwnerSnowAlert, StormHeadsUp, VisitSkipped } from "@/emails/snow";
+import { BookingReplaced, OnMyWay, OwnerSnowAlert, StormHeadsUp, VisitSkipped } from "@/emails/snow";
 import { carriedInvoice, type DoneProps } from "../ops/visit-invoice";
 import { skipNotice } from "../status/visit";
 import { OwnerPhotosUploaded, PhotoUploadRequest, VisitDone } from "@/emails/visit";
@@ -244,6 +244,15 @@ const visitSkipped: Template<{ visitId: string }> = {
   },
 };
 
+// A storm gave the visit a one-time shovel was waiting for to the address's every-snowfall plan (ops/storms.ts supersede). No price.
+const bookingReplaced: Template<{ jobId: string }> = {
+  subject: () => "Your one-time shovelling is covered by your plan",
+  async render(p) {
+    const j = await db.job.findUniqueOrThrow({ where: { id: p.jobId }, include: { client: true, property: true } });
+    return <BookingReplaced name={clientName(j.client)} address={j.property.formatted.split(",")[0]} site={env.siteUrl} phone={env.phone} />;
+  },
+};
+
 const visitOnMyWay: Template<{ visitId: string }> = {
   subject: () => "The etc. crew is on the way",
   async render(p) {
@@ -435,6 +444,7 @@ export const templates = {
   "owner.payment_received": ownerPaymentReceived,
   "visit.on_my_way": visitOnMyWay,
   "visit.skipped": visitSkipped,
+  "booking.replaced": bookingReplaced,
   "storm.heads_up": stormHeadsUp,
   "owner.snow_alert": ownerSnowAlert,
   "quote.sent": quoteSent,
