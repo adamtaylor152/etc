@@ -6,9 +6,10 @@ import { prettyPhone } from "@/components/phone";
 import { SettingsBody } from "@/components/settings/page";
 import { Badge, btn } from "@/components/ui";
 import { businessId, db } from "@/server/db";
-import { dateOnly, todayLocal, toDbDate } from "@/server/dates";
+import { addDays, dateOnly, prettyDate, todayLocal, toDbDate } from "@/server/dates";
 import { hm } from "@/server/ops/costing";
 import { personName } from "@/server/schedule";
+import { toE164 } from "@/server/sms";
 import { getSettings } from "@/server/settings";
 import { weekMinutes } from "@/server/ops/team";
 
@@ -40,11 +41,11 @@ export default async function People({ searchParams }: PageProps<"/settings/team
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-semibold">{personName(u)}</span>
                     <Badge tone={u.role === "OWNER" ? "blue" : "gray"}>{u.role === "OWNER" ? "Owner" : "Crew"}</Badge>
-                    {!u.active ? <Badge tone="amber">Not active</Badge> : clocked ? <Badge tone="green">On the clock</Badge> : away ? <Badge tone="amber">{away === true ? "Closed today" : `Away until ${dateOnly(away.endDate) === today ? "tomorrow" : "later"}`}</Badge> : null}
+                    {!u.active ? <Badge tone="amber">Not active</Badge> : clocked ? <Badge tone="green">On the clock</Badge> : away ? <Badge tone="amber">{away === true ? "Closed today" : `Back ${prettyDate(addDays(dateOnly(away.endDate)!, 1))}`}</Badge> : null}
                   </span>
                   <span className="mt-0.5 block text-sm text-ink-soft [overflow-wrap:anywhere]">{u.email}{u.phone && <span className="whitespace-nowrap tabular-nums max-sm:block sm:before:content-['_·_']">{prettyPhone(u.phone)}</span>}</span>
                 </span>
-                {u.active && settings.callUserIds.includes(u.id) && <span title="Their phone rings for business calls" className="hidden shrink-0 text-ink-soft sm:block"><Phone className="size-4" aria-hidden /><span className="sr-only">Their phone rings for business calls</span></span>}
+                {u.active && toE164(u.phone) && settings.callUserIds.includes(u.id) && <span title="Their phone rings for business calls" className="hidden shrink-0 text-ink-soft sm:block"><Phone className="size-4" aria-hidden /><span className="sr-only">Their phone rings for business calls</span></span>}
                 <span className="hidden w-20 shrink-0 text-right text-sm tabular-nums sm:block"><span className="block font-semibold">{hm(week.get(u.id) ?? 0)}</span><span className="block text-xs text-ink-soft">this week</span></span>
                 <ChevronRight className="size-4 shrink-0 text-ink-faint" aria-hidden />
               </Link>

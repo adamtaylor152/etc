@@ -27,7 +27,7 @@ const bags = z.coerce.number().min(0).max(999).transform((b) => Math.round(b * 1
 const cars = z.coerce.number().int().min(0).max(MAX_CARS);
 const dollars = z.coerce.number().min(0).max(100_000).transform((d) => Math.round(d * 100));
 
-async function run(f: FormData, fn: () => Promise<unknown>) {
+async function run(f: FormData, fn: () => Promise<unknown>, said?: string) {
   try {
     await fn();
   } catch (e) {
@@ -39,7 +39,7 @@ async function run(f: FormData, fn: () => Promise<unknown>) {
     throw e;
   }
   revalidatePath("/", "layout");
-  redirect(back(f));
+  redirect(said ? `${back(f)}${back(f).includes("?") ? "&" : "?"}done=${said}` : back(f));
 }
 
 // ---------- visits ----------
@@ -171,12 +171,16 @@ export async function stormStart(f: FormData) {
 
 export async function stormDepth(f: FormData) {
   const user = await requireOwner();
-  await run(f, () => setStormDepth(user, str(f, "id"), cm.parse(str(f, "cm"))));
+  await run(f, () => {
+    const d = cm.safeParse(str(f, "cm"));
+    if (!d.success || !str(f, "cm")) throw new TransitionError("The depth is a whole number of centimetres, from 0 to 300");
+    return setStormDepth(user, str(f, "id"), d.data);
+  }, "depth");
 }
 
 export async function stormPush(f: FormData) {
   const user = await requireOwner();
-  await run(f, () => addPush(user, str(f, "id"), { push: Number(str(f, "push")), visits: Number(str(f, "visits")) }));
+  await run(f, () => addPush(user, str(f, "id"), { push: Number(str(f, "push")), visits: Number(str(f, "visits")) }), "push");
 }
 
 export async function stormFinish(f: FormData) {

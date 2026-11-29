@@ -68,7 +68,7 @@ export function TeamBoard({ lanes, dates, cards, today }: { lanes: Lane[]; dates
                 <div role="rowheader" className={`sticky left-0 z-10 bg-white px-3 py-2.5 text-sm ${last ? "" : "border-b border-line"}`}>
                   {/* Whose lane this is stays in view: beside the grid in the week view, under the top bar down a long day. */}
                   <div className={week ? "" : "sticky top-[4.25rem]"}>
-                    <span className="flex items-center gap-2 font-semibold"><span className="size-2.5 shrink-0 rounded-full" style={{ background: l.color }} aria-hidden /><span className="truncate">{l.name}</span></span>
+                    <span className="flex items-center gap-2 font-semibold"><span className="size-2.5 shrink-0 rounded-full" style={{ background: l.color }} aria-hidden />{l.id ? <Link href={`/settings/team/${l.id}`} className="truncate hover:text-blue-deep">{l.name}</Link> : <span className="truncate">{l.name}</span>}</span>
                     <span className="mt-0.5 block pl-[1.125rem] text-xs tabular-nums text-ink-soft">{figure(mine.length)} {mine.length === 1 ? "item" : "items"}</span>
                   </div>
                 </div>

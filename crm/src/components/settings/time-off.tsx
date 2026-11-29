@@ -12,36 +12,20 @@ export function TimeOffTable({ offs, users, back }: { offs: TimeOff[]; users: Pe
   return (
     <>
             {offs.length > 0 ? (
-              <div className="-mx-4 overflow-x-auto sm:-mx-5">
-                <table className="w-full min-w-[30rem] text-sm">
-                  <thead>
-                    <tr className="border-b border-line text-left text-xs font-medium text-ink-soft">
-                      <th scope="col" className="py-2 pl-4 pr-3 font-medium sm:pl-5">Who</th>
-                      <th scope="col" className="px-3 py-2 font-medium">Days off</th>
-                      <th scope="col" className="px-3 py-2 font-medium">Reason</th>
-                      <th scope="col" className="py-2 pl-3 pr-4 sm:pr-5"><span className="sr-only">Remove</span></th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line-soft">
-                    {offs.map((t) => {
-                      const who = t.userId ? personName(users.find((u) => u.id === t.userId) ?? { name: "?", email: "?" }) : "Everyone (closed)";
-                      const from = dateOnly(t.startDate)!, to = dateOnly(t.endDate)!;
-                      return (
-                        <tr key={t.id}>
-                          <td className="py-2 pl-4 pr-3 font-semibold sm:pl-5">{who}</td>
-                          <td className="whitespace-nowrap px-3 py-2 tabular-nums">{prettyDate(from)}{to !== from && ` to ${prettyDate(to)}`}</td>
-                          <td className="px-3 py-2 text-ink-soft">{t.reason || "—"}</td>
-                          <td className="py-1 pl-3 pr-4 text-right sm:pr-5">
-                            <form action={timeOffDelete}><input type="hidden" name="id" value={t.id} /><input type="hidden" name="back" value={back} />
-                              <ConfirmButton message={`Remove this time off for ${who}?`} className="min-h-9 rounded-lg px-2 text-sm font-medium text-red-700 hover:bg-red-50">Remove</ConfirmButton>
-                            </form>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <ul className="-my-1 divide-y divide-line-soft text-sm">
+                {offs.map((t) => {
+                  const who = t.userId ? personName(users.find((u) => u.id === t.userId) ?? { name: "Someone", email: "" }) : "Everyone (closed)";
+                  const from = dateOnly(t.startDate)!, to = dateOnly(t.endDate)!;
+                  return (
+                    <li key={t.id} className="flex items-center justify-between gap-3 py-2.5">
+                      <span className="min-w-0"><span className="block font-semibold">{who}</span><span className="block tabular-nums">{prettyDate(from)}{to !== from && ` to ${prettyDate(to)}`}</span>{t.reason && <span className="block text-ink-soft">{t.reason}</span>}</span>
+                      <form action={timeOffDelete}><input type="hidden" name="id" value={t.id} /><input type="hidden" name="back" value={back} />
+                        <ConfirmButton message={`Remove this time off for ${who}?`} className="min-h-9 rounded-lg px-2 text-sm font-medium text-red-700 hover:bg-red-50 max-sm:min-h-11">Remove</ConfirmButton>
+                      </form>
+                    </li>
+                  );
+                })}
+              </ul>
             ) : <Empty>Nothing coming up. Add it below and it shows on the schedule and in Find a time.</Empty>}
 
     </>

@@ -54,7 +54,10 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
   // One tap opens Google Maps with the next stops in order (phones handle ~3 waypoints reliably).
   const team = await db.user.findMany({ where: { businessId: bid, active: true }, select: { id: true, name: true, email: true, startLat: true, startLng: true }, orderBy: { createdAt: "asc" } });
   const starters = team.filter((u) => u.startLat != null && u.startLng != null);
-  const next = visits.filter((v) => v.state !== "COMPLETED").slice(0, 4).map((v) => v.property.formatted);
+  // One person's: the next stop's, or everyone's when nobody is assigned. Mixed, it would drive one van between two people's stops.
+  const todo = visits.filter((v) => v.state !== "COMPLETED"), lead = todo[0]?.assignees[0]?.userId;
+  const next = todo.filter((v) => v.assignees[0]?.userId === lead).slice(0, 4).map((v) => v.property.formatted);
+  const driver = new Set(todo.map((v) => v.assignees[0]?.userId)).size > 1 ? team.find((u) => u.id === lead) : undefined;
   const multi = next.length > 1
     ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(next.at(-1)!)}&waypoints=${encodeURIComponent(next.slice(0, -1).join("|"))}`
     : null;
@@ -85,7 +88,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
             {stops.length > 0 && (
               <div className="no-print">
                 <RouteMap stops={stops} areas={areas.map((a) => ({ code: a.code, name: a.name, geometry: a.geometry as unknown as GeoJsonObject }))} depot={depotOf(biz)} lines={times.people.map((p) => ({ color: p.color, pts: p.path.map((q) => [q.lat, q.lng] as [number, number]) }))} />
-                {multi && <a href={multi} className={btn("primary", "mt-3 min-h-12! w-full")}><Navigation className="size-4" aria-hidden />Navigate the next {next.length} stops</a>}
+                {multi && <a href={multi} className={btn("primary", "mt-3 min-h-12! w-full")}><Navigation className="size-4" aria-hidden />Navigate {driver ? `${who(driver)}’s` : "the"} next {next.length} stops</a>}
               </div>
             )}
             <Card title="Plan this route" className="no-print">

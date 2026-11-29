@@ -142,7 +142,7 @@ export async function quoteMarkApproved(f: FormData) {
   const id = s(f, "id");
   await guard(f, `/quotes/${id}`, () => markQuoteApproved(user, id, s(f, "option")));
   revalidatePath("/", "layout");
-  redirect(`/quotes/${id}`);
+  redirect(`/quotes/${id}?approved=1`);
 }
 
 export async function quoteConvert(f: FormData) {
@@ -155,7 +155,7 @@ export async function quoteConvert(f: FormData) {
     jobId = job.id;
   });
   revalidatePath("/", "layout");
-  redirect(`/jobs/${jobId}`);
+  redirect(`/jobs/${jobId}?made=1`);
 }
 
 export async function quoteArchive(f: FormData) {

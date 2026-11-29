@@ -39,7 +39,7 @@ const dayOf = (i: CalItem) => (i.allDay ? i.start.slice(0, 10) : ymd(new Date(i.
 const orderKey = (i: CalItem) => `${dayOf(i)}${i.allDay ? "0" : `1${i.start}`}`;
 const stateOf = (i: CalItem) => (i.done ? "done" : i.warnings?.length ? "warn" : i.late ? "late" : i.rescheduleAsked ? "ask" : i.confirmed ? "ok" : "");
 
-export function ScheduleCalendar({ items, unscheduled, team, colors, initialDate, initialPerson = "" }: { items: CalItem[]; unscheduled: CalItem[]; team: Person[]; /** What nobody is assigned to, by type. */ colors: Record<Kind, string>; initialDate: string; initialPerson?: string }) {
+export function ScheduleCalendar({ items, unscheduled, team, colors, initialDate, initialPerson = "", off = [] }: { items: CalItem[]; unscheduled: CalItem[]; team: Person[]; /** What nobody is assigned to, by type. */ colors: Record<Kind, string>; initialDate: string; initialPerson?: string; /** Time off and closed days; `to` is the day after. */ off?: { id: string; userId: string | null; from: string; to: string; title: string }[] }) {
   const router = useRouter();
   const drawer = useRef<HTMLDivElement>(null);
   const [kinds, setKinds] = useState<Kind[]>(["visit", "task", "event", "assessment"]);
@@ -150,7 +150,7 @@ export function ScheduleCalendar({ items, unscheduled, team, colors, initialDate
             columnMoreLinkClass="etc-fc-more" rowMoreLinkClass="etc-fc-more" popoverClass="etc-fc-popover"
             listDayHeaderClass="etc-fc-listday" listDayHeaderInnerClass="etc-fc-listday-inner"
             views={{ list: { listItemEventClass: "etc-fc-item etc-fc-list-item", noEventsClass: "etc-fc-empty" } }}
-            events={drawn.map((i) => {
+            events={[...off.filter((o) => !o.userId || !person || o.userId === person).map((o) => ({ id: `off:${o.id}`, title: o.title, start: o.from, end: o.to, allDay: true, editable: false, color: "#94a3b8", contrastColor: "#14213d", extendedProps: { off: true } })), ...drawn.map((i) => {
               const state = stateOf(i);
               return {
                 id: `${i.kind}:${i.id}`, title: i.title, start: i.start, end: i.end, allDay: i.allDay,
@@ -159,12 +159,12 @@ export function ScheduleCalendar({ items, unscheduled, team, colors, initialDate
                 editable: i.editable, extendedProps: { item: i },
                 className: [i.done && "etc-ev-done", i.late && !i.done && "etc-ev-late", state && `etc-ev-i-${state}`].filter(Boolean).join(" "),
               };
-            })}
+            })]}
             dateClick={(info) => {
               const s = info.dateStr;
               setPop({ type: "slot", date: s.slice(0, 10), time: info.allDay ? undefined : s.slice(11, 16), x: info.jsEvent.clientX, y: info.jsEvent.clientY });
             }}
-            eventClick={(info) => { info.jsEvent.preventDefault(); setPop({ type: "item", item: info.event.extendedProps.item as CalItem, x: info.jsEvent.clientX, y: info.jsEvent.clientY }); }}
+            eventClick={(info) => { info.jsEvent.preventDefault(); if (info.event.extendedProps.off) { router.push("/settings/time-off"); return; } setPop({ type: "item", item: info.event.extendedProps.item as CalItem, x: info.jsEvent.clientX, y: info.jsEvent.clientY }); }}
             eventDrop={(info) => { void move(info.event.id, info.event.startStr, info.event.endStr || null, info.event.allDay, info.revert); }}
             eventResize={(info) => { void move(info.event.id, info.event.startStr, info.event.endStr || null, info.event.allDay, info.revert); }}
             eventReceive={(info) => { const id = info.event.id, s = info.event.startStr, e = info.event.endStr || null, a = info.event.allDay; info.event.remove(); void move(id, s, e, a); }}

@@ -43,7 +43,9 @@ describe("settings", () => {
     expect((await biz()).depotLat).toBeNull();
     await saveBusinessDetails(u, good);
     expect(Number((await biz()).depotLat)).toBe(51.05);
-    await saveBusinessDetails(u, { phone: "403" }); // left out: kept
+    await expect(saveBusinessDetails(u, { phone: "403" })).rejects.toMatchObject(no("phone", "Enter a 10-digit phone number"));
+    await expect(saveBusinessDetails(u, { googleReviewUrl: "not a link" })).rejects.toMatchObject(no("googleReviewUrl", "The review link starts with https://"));
+    await saveBusinessDetails(u, { phone: "403-555-0101" }); // left out: kept
     expect(Number((await biz()).depotLat)).toBe(51.05);
     await saveBusinessDetails(u, { depotLat: "", depotLng: "" }); // blank: cleared
     expect((await biz()).depotLat).toBeNull();

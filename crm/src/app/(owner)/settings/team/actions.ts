@@ -7,6 +7,8 @@ import { db } from "@/server/db";
 import { newCalendarKey } from "@/server/ical";
 import { setPersonRings } from "@/server/ops/call-settings";
 import { saveTeamMember, updateTeamMember } from "@/server/ops/team";
+import { personName } from "@/server/schedule";
+import { OPEN_VISIT, TransitionError } from "@/server/status/visit";
 import { refused, type Refusal } from "@/server/refused";
 
 type Result = Refusal | void;
@@ -33,7 +35,13 @@ export async function personProfile(f: FormData): Promise<Result> {
 
 export async function personAccess(f: FormData): Promise<Result> {
   const user = await requireOwner();
-  return save((id) => page(id, "access"), () => updateTeamMember(user, str(f, "id"), { role: f.get("role"), active: f.get("active") === "on" }));
+  return save((id) => page(id, "access"), async () => {
+    const id = str(f, "id"), active = f.get("active") === "on";
+    const who = active || f.get("confirmed") ? null : await db.user.findFirst({ where: { id, businessId: user.businessId, active: true } });
+    const ahead = who && id !== user.id ? await db.visit.count({ where: { businessId: user.businessId, state: { in: OPEN_VISIT }, assignees: { some: { userId: id } } } }) : 0;
+    if (ahead) throw new TransitionError(`${personName(who!)} still has work booked, so nothing changed`, "active", `${personName(who!)} has ${ahead} visit${ahead === 1 ? "" : "s"} still to do. Anything only theirs will show as unassigned on the Team view until you give it to someone else. Turn off their access?`);
+    return updateTeamMember(user, id, { role: f.get("role"), active });
+  });
 }
 
 export async function personRings(f: FormData): Promise<Result> {
@@ -45,7 +53,9 @@ export async function personRings(f: FormData): Promise<Result> {
 export async function signOutEverywhere(f: FormData) {
   const user = await requireOwner();
   const id = str(f, "id");
-  if (id !== user.id) await db.session.deleteMany({ where: { userId: id, businessId: user.businessId } });
+  if (id !== user.id && await db.user.count({ where: { id, businessId: user.businessId } })) await db.$transaction([
+    db.session.deleteMany({ where: { userId: id } }), db.pushSubscription.deleteMany({ where: { userId: id } }), db.appPushToken.deleteMany({ where: { userId: id } }), // notifications stop on that device too
+  ]);
   redirect(page(id, "access"));
 }
 

@@ -1,5 +1,7 @@
 // Settings building blocks: the switch row every on/off setting uses, and compact controls for numbers inside a sentence.
+import { randomUUID } from "node:crypto";
 import type { ReactNode } from "react";
+import { SavedToast } from "./saved-toast";
 
 /** A number or short select that sits inside a sentence ("Send [3] days after…"). Sized to its content, never stretched. */
 export const inlineCls = "min-h-10 rounded-lg border border-line bg-white px-2.5 text-base tabular-nums hover:border-ink-faint/60 focus:border-blue focus:ring-2 focus:ring-blue/20 disabled:bg-tint disabled:text-ink-soft sm:text-sm";
@@ -46,8 +48,7 @@ export function InlineField({ children }: { children: ReactNode }) {
   return <label className={inlineRow}>{children}</label>;
 }
 
-/** The green "Saved." (or a longer message) at the top of the section that was just saved. */
+/** "Saved." (or a longer message). A new one for every save, so the second on a page shows too. */
 export function Saved({ when, children = "Saved." }: { when: boolean; children?: ReactNode }) {
-  if (!when) return null;
-  return <p role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm font-medium text-emerald-900">{children}</p>;
+  return when ? <SavedToast key={randomUUID()}>{children}</SavedToast> : null;
 }
