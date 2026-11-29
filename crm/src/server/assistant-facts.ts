@@ -37,7 +37,7 @@ export const STARTING_FACTS: Fact[] = [
   { q: "The city plow left a ridge after you came", a: "We can come back and clear it for half the usual visit price." },
   { q: "Do I need an appointment for shovelling?", a: "No. We come after the snowfall. For a one-time visit you can ask for a day." },
   { q: "How soon do you come after it snows?", a: "Every-snowfall customers come first, usually the same day the snow stops. One-time visits are done as soon as we can get there. Big storms and safety can change timing." },
-  { q: "What driveway sizes are there?", a: "Standard is a 1 to 2 car driveway with the front walk and steps. Large is 3 cars, or extra long or wide. Oversized is acreage, back lane, shared or commercial, and gets a quote." },
+  { q: "What driveway sizes are there?", a: "It goes by how many cars fit in the driveway: 1 or 2 cars, with the front walk and steps, or 3 or more. Acreage, back lane, shared or commercial gets a quote." },
   { q: "What if you find my driveway is a different size?", a: "We'll tell you the new price first. Nothing changes until you say yes, and you can cancel at no charge." },
   { q: "Is the ice melt safe for pets and concrete?", a: "Yes. It's eco-friendly and pet-safe, works down to minus 31 Celsius, and won't hurt concrete or lawns." },
   { q: "What if a car is in the way or a gate is locked?", a: "If we can't work around it or get in, we'll let you know. Once it's moved or you tell us how to get in, reply or call and we'll fit you back in as soon as we can. The first time is no charge; if it keeps happening there may be one." },

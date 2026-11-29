@@ -58,7 +58,7 @@ describe("booking slots", () => {
   });
 });
 
-import { estimate, validate } from "@/server/booking/validate";
+import { estimate, sizeFromCars, validate } from "@/server/booking/validate";
 import { currentCharge, snowCharge } from "@/server/ops/drive-size";
 import { sizeNote } from "@/server/runner";
 
@@ -75,6 +75,9 @@ describe("driveway size", () => {
     expect(estimate({ ...b, size: "Large", extraWalk: true })).toBe("$60 / snowfall");
     expect(estimate({ ...b, plan: "One-time visit", icemelt: false, size: "Large" })).toBe("$50");
     expect(estimate({ ...b, size: "Oversized" })).toBe("Quote");
+  });
+  it("cars that fit become a size", () => {
+    expect([1, "2", 3, 5, 0, "", undefined, "lots"].map(sizeFromCars)).toEqual(["Standard", "Standard", "Large", "Large", "", "", "", ""]);
   });
   it("validate: missing size = standard; bad size rejected; walk dropped for oversized", () => {
     const base = { name: "A B", email: "a@b.co", address: "1 Main St", payment: "Cash", plan: "One-time visit", services: ["Snow shovelling"] };
