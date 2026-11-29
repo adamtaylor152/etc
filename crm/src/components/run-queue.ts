@@ -42,6 +42,9 @@ function warn(me: string, w: string) {
   window.dispatchEvent(new Event(WARNED));
 }
 
+/** The route runner is on screen: it sends, and can still take the last one back. */
+export const runner = { open: false };
+
 type Sent = { changed: boolean; refused: boolean; signedOut: boolean };
 let running: Promise<Sent> | null = null, again = false;
 /** Send everything that can go. `changed`: the day looks different at the office now. A call during a send runs once more after it. */
@@ -64,8 +67,9 @@ async function once(me: string): Promise<Sent> {
   const out: Sent = { changed: false, refused: false, signedOut: false };
   if (!navigator.onLine) return out;
   const held = new Set<string>(); // a stop whose last step didn't go through, or can still be undone: the ones after it wait
-  for (const a of myActions(me)) {
-    if (held.has(a.visitId)) continue;
+  for (const { id } of myActions(me)) {
+    const a = queue().find((x) => x.id === id); // as it is now: it may have been taken back while the last one was sending
+    if (!a || held.has(a.visitId)) continue;
     if (holding(a)) { held.add(a.visitId); continue; }
     const r = await fetch("/api/run", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...a, at: undefined, by: undefined, address: undefined, hold: undefined, leave: undefined, agoMs: a.at ? Date.now() - a.at : undefined }) }).catch(() => null);
     if (!r) break; // no signal
@@ -73,12 +77,16 @@ async function once(me: string): Promise<Sent> {
     const refused = r.status >= 400 && r.status < 500 && r.status !== 429; // for good: sending it again can't help
     if (!r.ok && !refused) held.add(a.visitId);
     if (r.ok || refused) setQueue(queue().filter((x) => x.id !== a.id));
-    const said = ((r.ok || refused) && (await r.json().catch(() => ({})))) as { error?: string; noop?: boolean; state?: string; by?: string; on?: string };
+    const said = ((r.ok || refused) && (await r.json().catch(() => ({})))) as { error?: string; noop?: boolean; state?: string; by?: string; on?: string; checked?: DriveSize };
     const at = a.address ?? "A stop";
     if (refused) {
       warn(me, `${at} wasn’t updated: ${r.status === 404 ? "it’s no longer on your route" : said.error ?? "it couldn’t be applied"}. Tell the office.`);
       out.refused = out.changed = true;
-    } else if (r.ok && (a.to === "RETURN" || a.to === "SIZE")) out.changed = true;
+      if (a.to === "COMPLETED") setQueue(queue().filter((x) => !(x.to === "SIZE" && x.visitId === a.visitId))); // it wasn't done: they're asked again at the stop
+    } else if (r.ok && (a.to === "RETURN" || a.to === "SIZE")) {
+      out.changed = true;
+      if (said.checked && said.checked !== a.size) warn(me, `${at}: the office already has it as ${said.checked.toLowerCase()}, so that stands and the client wasn’t asked.`);
+    }
     else if (r.ok && said.noop && (said.by || said.on || said.state !== a.to)) {
       // Taken, but there was nothing to do: someone else has it or finished it, or it's off the route.
       if (said.by) { warn(me, `${at}: ${said.by} had already finished it.`); out.refused = true; }

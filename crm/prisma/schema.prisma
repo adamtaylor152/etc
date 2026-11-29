@@ -865,6 +865,7 @@ model Visit {
   skipReason             SkipReason?
   skipNote               String?
   depthCm                Int?
+  clearCents             Int? // a plan's price for a clearing when this one was done: a price agreed later never reaches back
   iceMeltApplied         Boolean?
   instructions           String?
   lineOverrides          Json? // this visit only: [{ name, description?, quantity, unitPriceCents }] charged instead of the job's lines

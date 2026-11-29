@@ -1,6 +1,7 @@
 // Route order: communities in the business's order (Settings › Route), "do first" properties at the front of each,
 // then the visit's own routeSort (a "today only" reorder) or else the property's standing routeSort (auto-order /
 // "every time" reorders, reused every storm), then address.
+import { ON_ROUTE } from "./progress";
 import { OPEN_VISIT } from "./status/visit";
 import { localDayStart, toDbDate, todayLocal } from "./dates";
 import type { Prisma } from "@/generated/prisma/client";
@@ -26,7 +27,7 @@ export const onDay = (date: string, today = todayLocal()): Prisma.VisitWhereInpu
 
 export async function routeVisits(businessId: string, where: Prisma.VisitWhereInput) {
   const [visits, order] = await Promise.all([
-    db.visit.findMany({ where: { businessId, job: { sizeHoldAt: null }, ...where }, include }), // held for a new-price OK: off the route
+    db.visit.findMany({ where: { businessId, AND: [ON_ROUTE, where] }, include }), // held for a new-price OK: off the route
     db.serviceCommunity.findMany({ where: { businessId }, select: { communityCode: true, sortOrder: true } }),
   ]);
   const rank = new Map(order.map((o) => [o.communityCode, o.sortOrder]));

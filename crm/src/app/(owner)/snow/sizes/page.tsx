@@ -1,15 +1,16 @@
 // Size check: every snow booking whose driveway nobody has looked at yet, with the satellite view, plus jobs held
 // waiting on a client's OK or a quote. Confirm the size and the price follows (see server/ops/drive-size.ts).
+import { ConfirmButton } from "@/components/confirm-button";
 import { requireOwner } from "@/server/auth";
 import Link from "next/link";
-import { Badge, Button, ButtonLink, Card, Empty, Notice, figure } from "@/components/ui";
+import { btn, Badge, Button, ButtonLink, Card, Empty, Notice, figure } from "@/components/ui";
 import { DetailHeader } from "@/components/detail-header";
 import { ExternalLink, MapPinOff } from "lucide-react";
 import { businessId, db } from "@/server/db";
 import { currentCharge, SIZES, snowCharge, snowPrices, type Pending } from "@/server/ops/drive-size";
 import { cad } from "@/server/money";
 import { clientName } from "@/server/queries";
-import { sizeConfirm } from "./actions";
+import { sizeAgreed, sizeConfirm } from "./actions";
 
 export const metadata = { title: "Size check" };
 
@@ -67,6 +68,12 @@ export default async function SizeCheck({ searchParams }: PageProps<"/snow/sizes
                         {pend.quote ? <>Oversized: off the route until you <Link href={`/quotes/new?client=${p.clientId}`} className="font-semibold underline underline-offset-2">send a quote</Link>.</>
                           : <>Waiting on the client to OK <span className="tabular-nums">{cad(pend.base + pend.walk)}</span>{held.kind === "SNOW_PLAN" ? " per snowfall" : ""}. Off the route until they do.</>}
                       </p>
+                    )}
+                    {held && pend && !pend.quote && (
+                      <form action={sizeAgreed} className="mt-2">
+                        <input type="hidden" name="jobId" value={held.id} />
+                        <ConfirmButton message={`Did ${clientName(p.client)} say yes to ${cad(pend.base + pend.walk)}${held.kind === "SNOW_PLAN" ? " per snowfall" : ""}? It’s recorded as their OK.`} className={btn("secondary")}>They said yes by phone</ConfirmButton>
+                      </form>
                     )}
                     <form action={sizeConfirm} className="mt-4 border-t border-line-soft pt-4">
                       <input type="hidden" name="propertyId" value={p.id} />
