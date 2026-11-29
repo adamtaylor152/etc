@@ -222,7 +222,7 @@ describe("snow_forecast", () => {
     expect(r.theirs?.sort()).toEqual([
       "Every-snowfall plan at 12 Fir Pl SW is paused, so it won't come until it's turned back on. Offer request_callback.",
       "Every-snowfall plan at 128 Elm St SW comes at 2 centimetres, so yes, if it comes in as forecast on Monday. It's automatic: they don't need to book.",
-      "Every-snowfall plan at 255 Oak Dr SW comes at 5 centimetres; the forecast doesn't reach that this week, so not unless more falls. It's automatic: they don't need to book.",
+      "Every-snowfall plan at 255 Oak Dr SW comes at 5 centimetres; the forecast doesn't reach that, so not unless more falls. It's automatic: they don't need to book.",
       "One-time shovel at 9 Ash Ct SW is booked for the next snowfall we go out for.",
     ]);
     // Nobody we know: the general rule, and nothing of anyone's.
