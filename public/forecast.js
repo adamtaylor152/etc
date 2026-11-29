@@ -8,7 +8,8 @@
   const FLAKE = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">' +
     '<path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7"/><path d="M9 4l3 2 3-2M9 20l3-2 3 2M4.2 10.2l3.4-.6-1.2-3.2M19.8 13.8l-3.4.6 1.2 3.2M4.2 13.8l3.4.6-1.2 3.2M19.8 10.2l-3.4-.6 1.2-3.2"/></svg>';
 
-  // ponytail: 1 mm of melted water ≈ 1 cm of snow (10:1 rule). Real snow ranges ~5:1 to 20:1.
+  // cm of snow per mm of water: 15:1, Calgary snow is dry and forecasts under-call it. Same as crm/src/server/forecast.ts SNOW_RATIO.
+  const SNOW_RATIO = 1.5;
   function level(cm) {
     if (cm >= 10) return { n: 3, name: "Heavy snow" };
     if (cm >= 2) return { n: 2, name: "Moderate snow" };
@@ -24,7 +25,7 @@
       for (const p of await res.json()) {
         const key = new Date(p.t).toLocaleDateString("en-CA", { timeZone: TZ });
         const d = days.get(key) || { cm: 0, lo: Infinity, hi: -Infinity };
-        if (p.s.includes("snow")) d.cm += p.p || 0;
+        if (p.s.includes("snow")) d.cm += (p.p || 0) * SNOW_RATIO;
         if (typeof p.a === "number") { d.lo = Math.min(d.lo, p.a); d.hi = Math.max(d.hi, p.a); }
         days.set(key, d);
       }
