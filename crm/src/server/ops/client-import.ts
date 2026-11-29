@@ -86,7 +86,7 @@ export async function possibleDuplicates(businessId: string, clientId: string) {
 /** Every table that points at a client and moves with a merge. tests/unit/client-merge.test.ts fails if the schema gains one that isn't listed here or below. */
 export const CLIENT_REFS = [
   "property", "request", "quote", "job", "invoice", "payment", "attachment", "note", "activityEvent", "emailMessage",
-  "textMessage", "clientContact", "callLog", "task", "reviewRequest", "clientCredit", "campaignRecipient", "autoPayAttempt",
+  "textMessage", "clientContact", "callLog", "liveCall", "task", "reviewRequest", "clientCredit", "campaignRecipient", "autoPayAttempt",
 ] as const;
 /**
  * Points at a client but is NOT moved: a link we emailed to the duplicate must never open the kept client's account.
