@@ -244,7 +244,8 @@ describe("snow work booked while a storm is going", () => {
 
   it("behind the crew: the storm's visit is tomorrow's, off today's route, and the client is told so on the page and by email", async () => {
     const s = await storm();
-    await s.stop(s.sam, "5 Oak St", 51.05, 20, "IN_PROGRESS"); // Sam has gone on past 51.02
+    await s.stop(s.sam, "5 Oak St", 51.05, 20, "IN_PROGRESS"); // Sam has gone on past 51.02...
+    await db.visit.updateMany({ where: { snowEventId: s.ev.id }, data: { state: "COMPLETED", completedAt: new Date(), completedById: s.sam } }); // ...with nothing left to do before it (review 29, M4)
     for (const [street, lat, plan] of [["14 Elm St", 51.02, "Every snowfall"], ["16 Elm St", 51.03, "One-time visit"]] as const) {
       const b = booking(street, lat, plan), res = await createBooking(b, { businessId: s.bid, source: "BOOKING_FORM" });
       const [v, ...more] = await s.onStorm(res.jobId!);

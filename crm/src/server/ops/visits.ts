@@ -18,7 +18,7 @@ import { getSettings } from "../settings";
 import { assertTransition, OPEN_VISIT, skipNotice, TransitionError } from "../status/visit";
 import { alertAssigned, withAssignAlert, type Assigned } from "./assign-alerts";
 import { returnVisitPrice } from "../snow/tiers";
-import { planTakesOver, stormLock } from "./storms";
+import { doneCovers, inTheWay, planTakesOver, STOP, stormLock } from "./storms";
 
 /** Of these visits, the ones a person skipped (and nobody has put back since), not a storm's depth. */
 export async function skippedByPerson(tx: Pick<typeof db, "activityEvent">, ids: string[]) {
@@ -35,6 +35,7 @@ export type TransitionExtra = {
   lat?: number | null; lng?: number | null; iceMeltBags?: number | null; carsCleared?: number | null;
   agoMs?: number | null; // how long before it reached us it was tapped (a phone with no signal)
   passed?: boolean | null; // "on my way" from a phone that has a later step for this stop waiting to send: they're there, or gone
+  closedSince?: boolean; // a Done tapped before its job was closed and sent after (api/run): the owner's one notice says so
 };
 /** An "on my way" that reaches us this long after it was tapped is recorded, and the client isn't told. */
 export const LATE_ON_MY_WAY_MS = 10 * 60_000;
@@ -47,7 +48,7 @@ export async function transitionVisit(user: Actor, visitId: string, to: VisitSta
 
 function transitionTx(user: Actor, visitId: string, to: VisitState, extra: TransitionExtra) {
   return db.$transaction(async (tx) => {
-    if (to === "CANCELLED") await stormLock(tx, user.businessId); // before the visit's row (planTakesOver, below)
+    if (to === "CANCELLED" || to === "SCHEDULED") await stormLock(tx, user.businessId); // before the visit's row (planTakesOver and inTheWay, below)
     await tx.$queryRaw`SELECT id FROM "Visit" WHERE id = ${visitId} FOR NO KEY UPDATE`; // two people at once (Done and Skip): the second sees the first
     const v = await tx.visit.findFirstOrThrow({
       where: { id: visitId, businessId: user.businessId },
@@ -59,6 +60,10 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     const now = new Date(Math.max(Date.now() - Math.min(DAY, Math.max(0, extra.agoMs ?? 0)), Math.min(before, Date.now())));
 
     if (to === "SCHEDULED" && v.charges.some((c) => c.invoiceLineItemId)) throw new TransitionError("Already invoiced: void the invoice line first");
+    // A storm stop taken off the route goes back only where it wouldn't be a second one (storms.ts, ONE CLEARING).
+    if (to === "SCHEDULED" && (v.state === "CANCELLED" || v.state === "SKIPPED") && await inTheWay(tx, await tx.visit.findUniqueOrThrow({ where: { id: visitId }, select: STOP }))) {
+      throw new TransitionError("Another stop already covers this address for this storm (or this job has one to do on another storm). Cancel that one first, or add a return visit");
+    }
     // Any un-invoiced charges are rebuilt from scratch, so completing twice never double-bills (and a cancelled visit bills nothing).
     if (v.state === "CANCELLED" && v.job.closedAt && !v.redoReopenedJob) throw new TransitionError("This job is closed: reopen the job first");
     if (to === "SCHEDULED" || to === "COMPLETED" || to === "CANCELLED") await tx.visitCharge.deleteMany({ where: { visitId, invoiceLineItemId: null } });
@@ -69,6 +74,9 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     if (to === "COMPLETED") await assertChecklistDone(tx, user.businessId, visitId);
     if (to === "COMPLETED") await assertSigned(user.businessId, visitId, v.job.requireSignature);
     const priced = to === "COMPLETED" ? await priceForDone(tx, v, now) : null;
+    // One clearing an address a round (storms.ts): another job's stop there nobody has reached comes off, and where one
+    // was already done and charged, this one is saved as done with no charge.
+    const cover = to === "COMPLETED" ? await doneCovers(tx, v) : null;
     // Nobody said: the plan's answer, as the plan stood when this was tapped (changing the plan re-stamps its open visits).
     const melt = extra.iceMeltApplied ?? (priced && priced.iceMelt !== v.job.iceMelt && !v.isReturn && !v.isRedo ? priced.iceMelt || null : v.iceMeltApplied);
     if (priced) Object.assign(data, {
@@ -77,7 +85,7 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
       // How much went down, when someone said. Never without ice melt; the charge is flat either way.
       iceMeltBags: melt === false ? null : extra.iceMeltBags ?? v.iceMeltBags,
       carsCleared: extra.carsCleared ?? v.carsCleared,
-      pricedAs: asJson({ ...priced, depthCm: depthForDone(v, extra.depthCm) }),
+      pricedAs: asJson({ ...priced, depthCm: depthForDone(v, extra.depthCm), ...(cover?.charged ? { coveredBy: cover.charged.id } : {}) }),
       ...(v.scheduledDate ? {} : { scheduledDate: toDbDate(todayLocal(now)) }),
     });
     if (to === "SKIPPED") Object.assign(data, { skippedAt: now, skipReason: extra.skipReason ?? "OTHER", skipNote: extra.skipNote || null });
@@ -92,6 +100,21 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     if ((to === "SCHEDULED" || to === "CANCELLED") && v.snowEventId && v.charges.some((c) => !c.invoiceLineItemId && c.name.startsWith(STORM_CHARGE))) await rebuildStormCharges(tx, v.snowEventId, v.jobId);
 
     if (to === "COMPLETED") {
+      // The owner hears of it once, in one notice, whatever happened: done after its job was closed, not charged, a stop taken off.
+      const { off, charged } = cover!, words = (kind: string) => (kind === "SNOW_PLAN" ? "their every-snowfall plan’s" : "a one-time shovel’s");
+      if (extra.closedSince || charged || off.length) {
+        const street = (await tx.property.findUniqueOrThrow({ where: { id: v.propertyId }, select: { formatted: true } })).formatted.split(",")[0];
+        const taken = off.length ? words(off.some((o) => o.job.kind === "SNOW_PLAN") ? "SNOW_PLAN" : "ONE_OFF") : "";
+        const body = [
+          extra.closedSince && `The crew’s phone had no signal, so its Done reached us after the job was closed. The work was done, so the visit is saved as done${charged ? "" : " and billed as usual"}. The job stays closed.`,
+          charged && `Nothing was billed for this visit: the address was already cleared this round, and the charge is on ${words(charged.job.kind)} visit (job #${charged.job.number}). One clearing, one charge.`,
+          taken && `${taken[0].toUpperCase()}${taken.slice(1)} stop there for the same round was taken off the route, so the address isn’t cleared and billed a second time. If it does need a second visit, add a return visit to this one.`,
+        ].filter(Boolean).join(" ");
+        for (const to of env.ownerEmails) await enqueue(tx, {
+          businessId: user.businessId, template: "owner.notice", to, priority: 2, dedupeKey: `visit:${visitId}:done-notice:${to}`,
+          props: { title: `${street} ${extra.closedSince ? "was done before its job was closed" : charged ? "was done twice this round" : "was on the route twice"}`, body, path: `/visits/${visitId}` },
+        });
+      }
       const lines = (await rebuildCharges(tx, visitId)) ?? [];
       const settings = await getSettings(tx, user.businessId);
       // Invoiced now, so the "all done" email can carry it: a job billed per visit, or a one-off fixed price whose last

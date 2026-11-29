@@ -98,7 +98,7 @@ export async function POST(req: Request) {
   // Done at a stop taken off since: never thrown away without a word. One skipped only because a depth was lowered was
   // cleared all the same, so it is done. So is one taken off because its plan was paused or its job closed after the tap:
   // the work was done before that, so it is saved and billed (the plan stays paused, the job closed, and the owner is told
-  // of a closed one). One whose storm, or the visit itself, was cancelled after the tap stays refused, and the owner is told.
+  // of a closed one, in the one notice transitionVisit sends for a Done: it also says what came off the route or wasn't charged). One whose storm, or the visit itself, was cancelled after the tap stays refused, and the owner is told.
   let closedSince = false;
   const notice = async (key: string, title: string, body: string) => {
     const at = await db.property.findUniqueOrThrow({ where: { id: v.propertyId }, select: { formatted: true } });
@@ -141,7 +141,7 @@ export async function POST(req: Request) {
   try {
     await transitionVisit(user, v.id, to, {
       depthCm: a.data.depthCm ?? undefined, iceMeltApplied: a.data.iceMeltApplied ?? undefined, iceMeltBags: a.data.iceMeltBags ?? undefined, carsCleared: a.data.carsCleared ?? undefined,
-      skipReason: (a.data.skipReason ?? undefined) as SkipReason | undefined, skipNote: a.data.skipNote ?? undefined, lat: a.data.lat ?? null, lng: a.data.lng ?? null, agoMs: a.data.agoMs, passed: a.data.passed,
+      skipReason: (a.data.skipReason ?? undefined) as SkipReason | undefined, skipNote: a.data.skipNote ?? undefined, lat: a.data.lat ?? null, lng: a.data.lng ?? null, agoMs: a.data.agoMs, passed: a.data.passed, closedSince,
     });
   } catch (e) {
     if (undo) await db.visit.updateMany({ where: { id: v.id, state: "SCHEDULED" }, data: undo }); // not done after all: as it was
@@ -152,6 +152,5 @@ export async function POST(req: Request) {
     }
     throw e;
   }
-  if (closedSince) await notice("done-before-close", "was done before its job was closed", "The crew’s phone had no signal, so its Done reached us after the job was closed. The work was done, so the visit is saved as done and billed as usual. The job stays closed.");
   return Response.json({ ok: true, state: to });
 }

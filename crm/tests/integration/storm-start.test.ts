@@ -26,15 +26,15 @@ async function setup(plans = 2) {
 }
 
 describe("a second storm", () => {
-  it("is refused while one is going, and leaves nothing behind; said yes to, it starts", async () => {
+  it("is refused while one is going, and leaves nothing behind; said yes to, it starts, with no second stop for a plan the first still has to do", async () => {
     const s = await setup();
     const { ev } = await startNewStorm(s.user, { forecastCm: 8 }, 8);
     expect(await s.visits()).toBe(2);
     await expect(startNewStorm(s.user, { forecastCm: 8 }, 8)).rejects.toThrow(`${ev.name} is still going`);
     await expect(itsSnowing(s.user, 8)).rejects.toThrow("is still going"); // the phone app
     expect([await s.storms(), await s.visits()]).toEqual([1, 2]);
-    expect((await itsSnowing(s.user, 8, undefined, true)).created).toBe(2);
-    expect([await s.storms(), await s.visits()]).toEqual([2, 4]);
+    expect((await itsSnowing(s.user, 8, undefined, true)).created).toBe(0);
+    expect([await s.storms(), await s.visits()]).toEqual([2, 2]);
   });
   it("a forecast storm can't be started on top of one either, and can once that one is finished", async () => {
     const s = await setup();

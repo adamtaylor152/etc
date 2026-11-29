@@ -6,7 +6,8 @@
 //
 // Only where it is AHEAD of the crew. An address is BEHIND a person when, in that person's stops for today in route order
 // (done and still to do), the cheapest place for it among the stops of its own community comes before the stop the person
-// is at, or last finished. When it is behind everyone working its community today (or, if nobody is, behind everyone who
+// is at, or last finished, AND that person has no stop of that community still to do before that place (they worked out
+// of order, or the communities were re-ordered mid-day: they are coming back that way anyway). When it is behind everyone working its community today (or, if nobody is, behind everyone who
 // is out), nobody is sent back for a booking the client made (`defer`: the public form, the client hub, the phone
 // assistant): the visit is booked for tomorrow instead and stays off today's route. Work the office dated for today stays
 // today: it goes at the end of its community's stops on the nearest person's route, and the activity says it is behind.
@@ -16,7 +17,7 @@
 // (Visit.routeSort, a "this day only" order): communities stay together and the standing route isn't rewritten.
 // Every path that books such work calls autoInsert() after its own transaction; it never fails the booking.
 import { addDays, toDbDate, todayLocal } from "../dates";
-import { db } from "../db";
+import { db, type Tx } from "../db";
 import { enqueue, kickOutbox } from "../email/outbox";
 import { env } from "../env";
 import { pushNotice } from "../push";
@@ -31,9 +32,12 @@ import { joinStorm } from "./storms";
 const street = (v: RouteVisit) => v.property.formatted.split(",")[0];
 const key = (v: RouteVisit) => v.routeSort ?? v.property.routeSort ?? Infinity; // as routing.ts: none = last
 
+/** In the transaction that moves a client's booking to tomorrow: whatever must say that day, or the move doesn't happen. */
+type Defer = (tx: Tx, day: string) => Promise<unknown>;
 /** A job's new work (or just `visitId`, an extra visit on a job that had some). Returns the day a visit was moved to because
- *  its address is behind the crew (tomorrow), else null: whoever tells the client when must say that day. */
-export async function autoInsert(businessId: string, jobId: string, visitId?: string, defer = false): Promise<string | null> {
+ *  its address is behind the crew (tomorrow), else null: whoever tells the client when must say that day. `defer`: the
+ *  client booked it (not the office), so behind the crew is tomorrow. */
+export async function autoInsert(businessId: string, jobId: string, visitId?: string, defer?: Defer): Promise<string | null> {
   let moved: string | null = null;
   try {
     if (!(await getSettings(db, businessId)).autoInsert) return null;
@@ -46,7 +50,7 @@ export async function autoInsert(businessId: string, jobId: string, visitId?: st
   return moved;
 }
 
-async function insert(businessId: string, visitId: string, today: string, defer: boolean): Promise<string | null> {
+async function insert(businessId: string, visitId: string, today: string, defer?: Defer): Promise<string | null> {
   const [{ visits: day }, order, biz, users] = await Promise.all([
     routeVisits(businessId, { AND: [onDay(today)], state: { in: [...OPEN_VISIT, "COMPLETED"] } }), // done today too: where each person has got to
     db.serviceCommunity.findMany({ where: { businessId }, select: { communityCode: true, sortOrder: true } }),
@@ -97,7 +101,7 @@ async function insert(businessId: string, visitId: string, today: string, defer:
         const cost = added(g ? i(all[g - 1], 0) : start, i(all[g], end));
         if (cost <= near + 0.01) { near = cost; place = g; }
       }
-      p.behind = !!pos && place <= all.indexOf(pos);
+      p.behind = !!pos && place <= all.indexOf(pos) && !all.slice(0, place).some((x) => OPEN_VISIT.includes(x.state) && block(x, v) === 0); // one of its block still to do before it: they are coming back
     } else p.cost = p.load; // no map pin: the least-loaded route, after its last stop (an address with no pin has no community, and those come last)
     places.push(p);
   }
@@ -105,7 +109,7 @@ async function insert(businessId: string, visitId: string, today: string, defer:
   // Behind the crew working its community (nobody is: behind everyone out): tomorrow, and not on today's route.
   const there = places.filter((p) => p.sameCommunity);
   const late = (there.length ? there : places).every((p) => p.behind);
-  if (late && defer) return tomorrow(businessId, v, today);
+  if (late && defer) return tomorrow(businessId, v, today, defer);
   // The office's own date stands: after the last of its community's stops, on the route that is nearest to there.
   if (late) for (const p of places) { p.gap = p.end; p.cost = p.endCost; }
   let best: Place | null = null;
@@ -148,7 +152,7 @@ async function insert(businessId: string, visitId: string, today: string, defer:
 }
 
 /** Behind the crew: the visit is booked for tomorrow and left off today's route, for the owner to see. A storm's visit stays the storm's. */
-async function tomorrow(businessId: string, v: RouteVisit, today: string) {
+async function tomorrow(businessId: string, v: RouteVisit, today: string, say: Defer) {
   const day = addDays(today, 1);
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Visit" WHERE id = ${v.id} FOR UPDATE`;
@@ -158,6 +162,7 @@ async function tomorrow(businessId: string, v: RouteVisit, today: string) {
       businessId, type: "visit.behind_crew", entityType: "Visit", entityId: v.id, clientId: v.job.client.id, jobId: v.jobId, snowEventId: v.snowEventId ?? undefined,
       data: { date: day },
     });
+    await say(tx, day);
     return day;
   });
 }

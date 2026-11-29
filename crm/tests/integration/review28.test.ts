@@ -142,8 +142,8 @@ describe("M2: the one-time shovel's stop is cancelled mid-storm", () => {
     const plan = await s.plan();
     const once = await db.job.create({ data: { businessId: s.bid, number: 1000 + n++, clientId: plan.clientId, propertyId: plan.propertyId, kind: "ONE_OFF", title: "Snow shovelling", billingType: "PER_VISIT", invoiceSchedule: "AFTER_EACH_VISIT" } });
     await db.visit.create({ data: { businessId: s.bid, jobId: once.id, propertyId: plan.propertyId, snowEventId: ev.id, scheduledDate: toDbDate(today), source: "BOOKING", state: "COMPLETED", completedAt: new Date(now.getTime() - 25 * H) } });
-    await addStormDays(now, []);
-    await addStormDays(now, []); // the next hour's run adds nothing more
+    await addStormDays(now, [], s.bid);
+    await addStormDays(now, [], s.bid); // the next hour's run adds nothing more
     expect(await db.visit.findMany({ where: { jobId: plan.id }, select: { state: true, depthCm: true, pushNumber: true } })).toEqual([{ state: "SCHEDULED", depthCm: 4, pushNumber: 2 }]);
   });
 });
@@ -234,13 +234,10 @@ describe("L5: the same booking sent again", () => {
     expect(again.jobId).not.toBe(first.jobId);
     expect(await db.visit.count({ where: { jobId: again.jobId!, state: "SCHEDULED" } })).toBe(1);
   });
-  it("is a new request when the payment method or the phone number was corrected", async () => {
+  // A corrected payment method or phone number: review 29 (M1) made it a correction of the first booking, not a second one (review29.test.ts).
+  it("is the first booking when nothing was changed", async () => {
     const s = await setup(), raw = (phone: string) => ({ ...s.meta, raw: { phone } });
     const first = await createBooking({ ...booking(s.email, "One-time visit"), phone: "403-555-0100" }, raw("403-555-0100"));
     expect((await createBooking({ ...booking(s.email, "One-time visit"), phone: "403-555-0100" }, raw("403-555-0100"))).requestId).toBe(first.requestId);
-    const paid = await createBooking({ ...booking(s.email, "One-time visit"), phone: "403-555-0100", payment: "e-Transfer" }, raw("403-555-0100"));
-    expect(paid.requestId).not.toBe(first.requestId);
-    const phoned = await createBooking({ ...booking(s.email, "One-time visit"), phone: "403-555-0199" }, raw("403-555-0199"));
-    expect([first.requestId, paid.requestId]).not.toContain(phoned.requestId);
   });
 });

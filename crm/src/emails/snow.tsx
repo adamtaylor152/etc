@@ -33,6 +33,22 @@ export function VisitSkipped({ name, address, what, next, site, phone }: { name:
   );
 }
 
+export function BookingReplaced({ name, address, site, phone }: { name: string; address: string; site: string; phone: string }) {
+  return (
+    <EtcEmail title="Covered by your plan" preheader={`Your one-time shovelling at ${address} is covered by your every-snowfall plan`} vars={{ first_name: firstName(name), address }}>
+      <Header right="Booking update" />
+      <tr>
+        <td className="px" style={{ padding: "32px 40px 26px" }}>
+          <Eyebrow>Heads up</Eyebrow>
+          <H1>Hi {firstName(name)}, your plan has this one</H1>
+          <Intro><P>Your one-time snow shovelling booking for {address} is now covered by your every-snowfall plan. We&rsquo;ll clear it as part of the plan, and you won&rsquo;t be charged for the one-time booking.</P></Intro>
+        </td>
+      </tr>
+      <Footer site={site} phone={phone} reason="You're getting this because you booked a job with etc." />
+    </EtcEmail>
+  );
+}
+
 export function StormHeadsUp({ name, address, cm, site, phone }: { name: string; address: string; cm: number | null; site: string; phone: string }) {
   return (
     <EtcEmail title="You're on our snow route" preheader={`We'll clear ${address} today`} vars={{ first_name: firstName(name), address }}>

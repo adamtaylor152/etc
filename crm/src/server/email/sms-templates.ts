@@ -57,6 +57,11 @@ export const smsTemplates = {
     if (p.followUp) return `Hi ${first(c.firstName)}, got 30 seconds to tell us how we did? ${env.appUrl}/r/${raw} We won't ask again. - etc.`;
     return worded("sms.review_request", { first_name: first(c.firstName), link: `${env.appUrl}/r/${raw}` });
   },
+  // A storm gave the visit a one-time shovel was waiting for to the address's every-snowfall plan (ops/storms.ts supersede).
+  "sms.booking_replaced": async (p: { jobId: string }) => {
+    const j = await db.job.findUniqueOrThrow({ where: { id: p.jobId }, include: { client: true, property: true } });
+    return worded("sms.booking_replaced", { first_name: first(j.client.firstName), address: j.property.formatted.split(",")[0] });
+  },
   "sms.visit_skipped": async (p: { visitId: string }) => {
     const v = await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, include: { job: { include: { client: true } }, property: true } });
     const n = skipNotice(v.skipReason)!;
@@ -76,9 +81,9 @@ export const smsTemplates = {
     return `Hi ${first(r.client.firstName)}, send us photos for your quote here: ${env.appUrl}/u/${await mintToken(db, ctx.businessId, "PHOTO_UPLOAD", { requestId: r.id, clientId: r.clientId })} - etc.`;
   },
   // Booked on a call with the assistant: the booking in writing, since most phone bookings have no email. Goes only to a number on the account.
-  "sms.booking_confirmed": async (p: { requestId: string; tomorrow?: boolean }, ctx: Ctx) => {
+  "sms.booking_confirmed": async (p: { requestId: string; tomorrow?: boolean; waits?: boolean }, ctx: Ctx) => {
     const r = await db.request.findUniqueOrThrow({ where: { id: p.requestId }, include: { client: true, property: true } });
-    return `Hi ${first(r.client.firstName)}, you're booked with etc.: ${r.title}${r.property ? ` at ${r.property.formatted.split(",")[0]}` : ""}${r.estimateText ? `, estimate ${r.estimateText}` : ""}.${p.tomorrow ? " First visit tomorrow: the crew has already been through your area today." : ""} Terms: ${env.siteUrl}/terms.html. Your page: ${env.appUrl}/hub/${await mintToken(db, ctx.businessId, "CLIENT_HUB", { clientId: r.clientId })} - etc.`;
+    return `Hi ${first(r.client.firstName)}, you're booked with etc.: ${r.title}${r.property ? ` at ${r.property.formatted.split(",")[0]}` : ""}${r.estimateText ? `, estimate ${r.estimateText}` : ""}.${p.tomorrow ? " First visit tomorrow: the crew has already been through your area today." : p.waits ? ` It waits for the next snowfall: we've already cleared your driveway for this one. To have us back sooner, call ${env.phone}.` : ""} Terms: ${env.siteUrl}/terms.html. Your page: ${env.appUrl}/hub/${await mintToken(db, ctx.businessId, "CLIENT_HUB", { clientId: r.clientId })} - etc.`;
   },
   // A booking with the phone assistant that was cut off. clientId only when the number is on that client's account.
   "sms.finish_booking": async (p: { clientId?: string }, ctx: Ctx) =>

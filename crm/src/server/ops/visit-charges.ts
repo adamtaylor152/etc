@@ -14,6 +14,7 @@ export type PricedAs = {
   pricePerPushCents: number | null; iceMelt: boolean; addonsIncluded: boolean; depthTiers: unknown;
   lineItems: { name: string; quantity: number; unitPriceCents: number; perVisit: boolean }[]; iceMeltCents: number;
   depthCm?: number | null; // the snow its depth tier goes by, as it stood when the visit was done (depthForDone)
+  coveredBy?: string; // done where another job's stop had already cleared, and been charged for, the address that round (storms.ts doneCovers): no charge
 };
 type Priced = { businessId: string; pricePerPushCents: number | null; iceMelt: boolean; addonsIncluded: boolean; depthTiers: unknown; lineItems: { name: string; quantity: unknown; unitPriceCents: number; perVisit: boolean }[] };
 export async function pricedNow(tx: Tx, job: Priced): Promise<PricedAs> {
@@ -70,7 +71,8 @@ export async function rebuildCharges(tx: Tx, visitId: string) {
   });
   if (v.state !== "COMPLETED" || v.charges.some((c) => c.invoiceLineItemId)) return null;
   await tx.visitCharge.deleteMany({ where: { visitId, invoiceLineItemId: null } });
-  const { iceMeltCents, depthCm: doneAt, ...as } = (v.pricedAs as PricedAs | null) ?? (await pricedNow(tx, v.job));
+  const { iceMeltCents, depthCm: doneAt, coveredBy, ...as } = (v.pricedAs as PricedAs | null) ?? (await pricedNow(tx, v.job));
+  if (coveredBy) return []; // one clearing an address a round, one charge: the other stop carries it
   const job = { kind: v.job.kind, billingType: v.job.billingType, snowBillingMode: v.job.snowBillingMode, ...as };
   // Two pushes of one storm done at once: the second sees the first's storm charge.
   if (v.job.snowBillingMode === "PER_EVENT") await tx.$queryRaw`SELECT id FROM "Job" WHERE id = ${v.jobId} FOR NO KEY UPDATE`;
