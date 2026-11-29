@@ -141,7 +141,7 @@ export async function bookAssessment(businessId: string, requestId: string, slot
     const r = await tx.request.update({ where: { id: requestId }, data: { assessmentAt: at, status: "ASSESSMENT_SCHEDULED" } });
     await tx.task.create({
       data: {
-        businessId, title: `Assessment: request #${r.number}`, clientId: r.clientId, propertyId: r.propertyId, date: toDbDate(slot.date),
+        businessId, title: `Assessment: request #${r.number}`, requestId: r.id, clientId: r.clientId, propertyId: r.propertyId, date: toDbDate(slot.date),
         allDay: false, startAt: at, endAt: new Date(at.getTime() + ASSESS_MIN * 60_000),
         instructions: `Booked online${slot.window ? ` for the ${slot.window.label} window (${slot.window.hint}); told the client that window` : ""}. Request #${r.number}: ${r.title}`, assignees: { create: [{ userId: slot.userId }] },
       },

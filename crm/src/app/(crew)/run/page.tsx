@@ -38,7 +38,7 @@ export default async function Run({ searchParams }: PageProps<"/run">) {
           )}
         </div>
       </div>
-      {stops.length ? <RouteRunner date={`${date}-${who}`} initial={stops} /> : (
+      {stops.length ? <RouteRunner date={`${date}-${who}`} initial={stops} me={user.id} /> : (
         <div className="mx-auto max-w-lg rounded-2xl border border-white/10 bg-navy p-6 text-center">
           <p className="font-display text-xl font-semibold">Nothing on your route</p>
           <p className="mt-1 text-sm text-white/75">{owner ? "No stops for this day. Pick another day above, or add visits from the schedule." : "No stops for this day. Pick another day above, or check back when the office adds some."}</p>

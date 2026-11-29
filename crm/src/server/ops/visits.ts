@@ -19,9 +19,11 @@ import { alertAssigned, withAssignAlert, type Assigned } from "./assign-alerts";
 import { returnVisitPrice } from "../snow/tiers";
 
 type Actor = { id: string; businessId: string };
+const DAY = 86_400_000;
 export type TransitionExtra = {
   skipReason?: SkipReason; skipNote?: string; depthCm?: number | null; iceMeltApplied?: boolean | null;
   lat?: number | null; lng?: number | null; iceMeltBags?: number | null; carsCleared?: number | null;
+  agoMs?: number | null; // how long before it reached us it was tapped (a phone with no signal)
 };
 
 export async function transitionVisit(user: Actor, visitId: string, to: VisitState, extra: TransitionExtra = {}) {
@@ -37,7 +39,9 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
       include: { job: { include: { lineItems: true } }, charges: true, snowEvent: { select: { measuredCm: true } } },
     });
     assertTransition(v.state, to);
-    const now = new Date();
+    // When it happened. A phone out of signal sends it later: up to a day back, and never before the step it follows.
+    const before = Math.max(v.enRouteAt?.getTime() ?? 0, v.arrivedAt?.getTime() ?? 0);
+    const now = new Date(Math.max(Date.now() - Math.min(DAY, Math.max(0, extra.agoMs ?? 0)), Math.min(before, Date.now())));
 
     if (to === "SCHEDULED" && v.charges.some((c) => c.invoiceLineItemId)) throw new TransitionError("Already invoiced: void the invoice line first");
     // Any un-invoiced charges are rebuilt from scratch, so completing twice never double-bills (and a cancelled visit bills nothing).
@@ -304,13 +308,17 @@ export async function setVisitLines(user: Actor, visitId: string, lines: Overrid
 }
 
 export async function deleteVisit(user: Actor, visitId: string) {
-  const v = await db.visit.findFirstOrThrow({ where: { id: visitId, businessId: user.businessId }, include: { charges: true, job: { select: { kind: true } } } });
+  const v = await db.visit.findFirstOrThrow({ where: { id: visitId, businessId: user.businessId }, include: { charges: true, job: { select: { kind: true, clientId: true } } } });
   if (v.state === "COMPLETED" || v.charges.length) throw new TransitionError("Completed visits can't be deleted; reopen it first");
   // A plan's storm visit stays as cancelled: gone altogether, the storm would add it again (its next day, or a new depth).
-  if (v.snowEventId && v.job.kind === "SNOW_PLAN" && !v.isReturn && !v.isRedo) { await db.$transaction(async (tx) => {
-    await tx.visit.update({ where: { id: visitId }, data: { state: "CANCELLED" } });
-    await logActivity(tx, { businessId: user.businessId, type: "visit.cancelled", entityType: "Visit", entityId: visitId, actorType: "USER", actorUserId: user.id ?? undefined, jobId: v.jobId, snowEventId: v.snowEventId ?? undefined });
-  }); return; }
+  if (v.snowEventId && v.job.kind === "SNOW_PLAN" && !v.isReturn && !v.isRedo) {
+    await db.$transaction(async (tx) => {
+      // Only as it was when read: a Done from the crew at this moment stands.
+      if (!(await tx.visit.updateMany({ where: { id: visitId, state: v.state }, data: { state: "CANCELLED" } })).count) throw new TransitionError("This visit just changed. Look at it again first");
+      await logActivity(tx, { businessId: user.businessId, type: "visit.cancelled", entityType: "Visit", entityId: visitId, actorType: "USER", actorUserId: user.id ?? undefined, clientId: v.job.clientId, jobId: v.jobId, snowEventId: v.snowEventId ?? undefined });
+    });
+    return;
+  }
   await db.$transaction(async (tx) => {
     await tx.visit.delete({ where: { id: visitId } });
     // A redo that reopened a closed job: without it, and with nothing else planned, the job is closed again.

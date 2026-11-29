@@ -15,7 +15,7 @@ export async function iceMeltPrice(tx: Tx, businessId: string) {
 export async function rebuildCharges(tx: Tx, visitId: string) {
   const v = await tx.visit.findUniqueOrThrow({
     where: { id: visitId },
-    include: { job: { include: { lineItems: true } }, charges: true, snowEvent: { select: { measuredCm: true } } },
+    include: { job: { include: { lineItems: true } }, charges: true, snowEvent: { select: { measuredCm: true, autoPushes: true } } },
   });
   if (v.state !== "COMPLETED" || v.charges.some((c) => c.invoiceLineItemId)) return null;
   await tx.visitCharge.deleteMany({ where: { visitId, invoiceLineItemId: null } });
@@ -25,9 +25,11 @@ export async function rebuildCharges(tx: Tx, visitId: string) {
     && (await tx.visitCharge.count({ where: { name: { startsWith: STORM_CHARGE }, visit: { jobId: v.jobId, snowEventId: v.snowEventId, id: { not: visitId } } } })) > 0;
   // Read inside the caller's transaction, after it locked the visit row: an extra the client is adding right now is either in or refused.
   const extras = await tx.visitExtra.findMany({ where: { visitId }, orderBy: { createdAt: "asc" } });
+  // A storm's one charge goes by the whole storm, even when it lands on an extra day's visit (which carries that day's snow).
+  const own = v.job.snowBillingMode === "PER_EVENT" && v.snowEvent?.measuredCm != null && v.snowEvent.autoPushes.includes(v.pushNumber ?? 0) ? null : v.depthCm;
   const lines = chargesForVisit(job, {
     iceMeltApplied: v.iceMeltApplied, carsCleared: v.carsCleared, stormCharged, overrides: parseOverrides(v.lineOverrides),
-    depthCm: v.depthCm ?? v.snowEvent?.measuredCm ?? null, // depth for the tier: what the crew measured here, else the storm's
+    depthCm: own ?? v.snowEvent?.measuredCm ?? null, // depth for the tier: what the crew measured here, else the storm's
     isRedo: v.isRedo, isReturn: v.isReturn, returnPriceCents: v.returnPriceCents,
   }, await iceMeltPrice(tx, v.businessId), extras);
   if (lines.length) await tx.visitCharge.createMany({ data: lines.map((l) => ({ ...l, businessId: v.businessId, visitId })) });

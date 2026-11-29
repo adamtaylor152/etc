@@ -25,7 +25,7 @@ export async function createRequest(user: Actor, input: { clientId: string; prop
       const date = input.assessmentAt.toLocaleDateString("en-CA", { timeZone: "America/Edmonton" });
       await tx.task.create({
         data: {
-          businessId: user.businessId, title: `Assessment: request #${r.number}`, clientId: client.id, propertyId: input.propertyId || null, date: new Date(`${date}T00:00:00Z`),
+          businessId: user.businessId, title: `Assessment: request #${r.number}`, requestId: r.id, clientId: client.id, propertyId: input.propertyId || null, date: new Date(`${date}T00:00:00Z`),
           allDay: false, startAt: input.assessmentAt, endAt: new Date(input.assessmentAt.getTime() + 3_600_000), createdById: user.id,
           instructions: `Request #${r.number}: ${r.title}`, assignees: { create: input.assigneeIds.map((userId) => ({ userId })) },
         },

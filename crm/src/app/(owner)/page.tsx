@@ -83,13 +83,13 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const stale = localDayStart(addDays(today, -3));
   const isPastDue = (i: (typeof invoices)[number]) => i.status === "AWAITING_PAYMENT" && !!i.dueOn && dateOnly(i.dueOn)! < today;
   const owing = invoices.filter((i) => i.status === "AWAITING_PAYMENT");
-  const owingBy = new Map<string, { name: string; id: string; cents: number; late: boolean }>();
+  const owingBy = new Map<string, { name: string; id: string; cents: number; late: number }>();
   for (const i of owing) {
-    const cur = owingBy.get(i.clientId) ?? { name: clientName(i.client), id: i.clientId, cents: 0, late: false };
-    cur.cents += i.totalCents - i.amountPaidCents; cur.late ||= isPastDue(i);
+    const cur = owingBy.get(i.clientId) ?? { name: clientName(i.client), id: i.clientId, cents: 0, late: 0 };
+    cur.cents += i.totalCents - i.amountPaidCents; if (isPastDue(i)) cur.late += i.totalCents - i.amountPaidCents;
     owingBy.set(i.clientId, cur);
   }
-  const topOwing = [...owingBy.values()].sort((a, b) => Number(b.late) - Number(a.late) || b.cents - a.cents).slice(0, 3);
+  const topOwing = [...owingBy.values()].sort((a, b) => Number(b.late > 0) - Number(a.late > 0) || b.cents - a.cents).slice(0, 3);
   const jcount = (s: string) => jobs.filter((j) => j.status === s).length;
 
   const taskIds = tasksToday.flatMap((t) => (t.clientId && isAssessment(t.title) ? [t.clientId] : []));
@@ -280,7 +280,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                     {topOwing.map((o) => (
                       <li key={o.id}>
                         <Link href={`/clients/${o.id}`} className="-mx-2 flex min-h-9 items-center justify-between gap-3 rounded-lg px-2 hover:bg-tint max-sm:min-h-11">
-                          <span className="flex min-w-0 items-baseline gap-1.5"><span className="truncate">{o.name}</span>{o.late && <span className="shrink-0 text-xs font-medium text-red-700">past due</span>}</span>
+                          <span className="flex min-w-0 items-baseline gap-1.5"><span className="truncate">{o.name}</span>{o.late > 0 && <span className="shrink-0 text-xs font-medium text-red-700 tabular-nums">{o.late < o.cents && `${cad(o.late)} `}past due</span>}</span>
                           <span className="shrink-0 font-semibold tabular-nums">{cad(o.cents)}</span>
                         </Link>
                       </li>

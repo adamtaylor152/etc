@@ -1,6 +1,6 @@
 // Who sees what: signed-out visitors sign in first; crew get their route and their time, never prices, billing or clients.
 import { expect, test } from "@playwright/test";
-import { newClient, newJob, STATE, unique } from "./helpers";
+import { newClient, newJob, sql, STATE, unique } from "./helpers";
 
 test("signed-out visitors are sent to sign in", async ({ page }) => {
   for (const path of ["/", "/invoices", "/run"]) {
@@ -52,6 +52,7 @@ test("the stop someone is at stays current when another is above it; one picked 
     await page.getByRole("button", { name: new RegExp(`^Go to this stop.*${name}`) }).click();
     await expect(stop).toContainText(name);
   };
+  if ((await stop.innerText()).includes(names[1])) names.reverse(); // two stops at one address: either can come first
   await pick(names[1]);
   const sent = page.waitForResponse((r) => r.request().method() === "POST" && r.ok());
   await stop.getByRole("button", { name: "Arrived" }).click();
@@ -64,6 +65,33 @@ test("the stop someone is at stays current when another is above it; one picked 
     await expect(stop).toContainText(name);
     await stop.getByRole("button", { name: "Done" }).click();
   }
+  await crew.close();
+});
+
+test("with no signal a Done is kept over a reload; one for a stop given to someone else says so", async ({ browser }) => {
+  const owner = await browser.newContext({ storageState: STATE.owner });
+  const op = await owner.newPage();
+  const client = await newClient(op, "Signal");
+  await newJob(op, client.id, { title: unique("Signal"), start: "04:00", end: "04:30", crew: true });
+  const visit = (await op.locator("a[href^='/visits/']").first().getAttribute("href"))!.split("/").pop()!.split("?")[0];
+  await owner.close();
+  const crew = await browser.newContext({ storageState: STATE.crew });
+  const page = await crew.newPage();
+  await page.goto("/run");
+  const stop = page.getByRole("region", { name: "Current stop" });
+  const pick = page.getByRole("button", { name: new RegExp(`^Go to this stop.*${client.first}`) });
+  if (await pick.isVisible()) await pick.click();
+  await expect(stop).toContainText(client.first);
+  await page.route("**/api/run", (r) => r.abort());
+  await stop.getByRole("button", { name: "Done" }).click();
+  await expect(stop.getByText(client.first)).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "My route" })).toBeVisible();
+  await expect(stop.getByText(client.first)).toHaveCount(0);
+  await sql(`UPDATE "VisitAssignee" SET "userId" = (SELECT id FROM "User" WHERE role = 'OWNER' AND active LIMIT 1) WHERE "visitId" = $1`, [visit]);
+  await page.unroute("**/api/run");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByText("it’s no longer on your route")).toBeVisible();
   await crew.close();
 });
 
