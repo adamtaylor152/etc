@@ -12,6 +12,7 @@ import { Badge, Card, inputCls, Notice } from "@/components/ui";
 import { CARS_KEY, carsOn, extrasOffered, isCars, MAX_CARS } from "@/server/billing/charges";
 import { carsWords } from "@/server/booking/validate";
 import { invoiceView } from "@/server/billing/invoice";
+import { visitStatus } from "@/server/status/job";
 import { dateOnly, prettyDate, todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
@@ -127,14 +128,15 @@ export default async function Hub({ params, searchParams }: PageProps<"/hub/[tok
           {upcoming.length ? (
             <ul className="-my-3 divide-y divide-line-soft">{upcoming.map((v) => {
               // Extras only while the visit hasn't started, and only ones this job doesn't already charge.
+              const late = v.state === "SCHEDULED" && visitStatus({ state: v.state, scheduledDate: dateOnly(v.scheduledDate) }, todayLocal()) === "LATE"; // its day has passed
               const open = v.state === "SCHEDULED" && !v.isRedo && !v.job.closedAt && !v.job.sizeHoldAt;
-              const offer = open ? extrasOffered(addOns, v.job, v.extras) : [];
+              const offer = open && !late ? extrasOffered(addOns, v.job, v.extras) : [];
               return (
                 <li key={v.id} className="py-3">
                   <div className="flex items-start gap-3">
                     <CalendarDays className="mt-0.5 size-[18px] shrink-0 text-ink-soft" strokeWidth={1.75} aria-hidden />
                     <div className="min-w-0 flex-1">
-                      <p className="font-semibold tabular-nums">{v.scheduledDate ? prettyDate(dateOnly(v.scheduledDate)) : "Date to be confirmed"}{v.scheduledDate && arrivalWords(v, settings.arrivalWindows)}</p>
+                      <p className="font-semibold tabular-nums">{late ? "Running late: new day to come" : v.scheduledDate ? prettyDate(dateOnly(v.scheduledDate)) : "Date to be confirmed"}{!late && v.scheduledDate && arrivalWords(v, settings.arrivalWindows)}</p>
                       <p className="text-ink-soft">{v.isRedo ? "Free redo: " : ""}{v.job.kind === "SNOW_PLAN" ? "Snow clearing" : v.job.title} · {v.property.formatted}</p>
                     </div>
                   </div>
