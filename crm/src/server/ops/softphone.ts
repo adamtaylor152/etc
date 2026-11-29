@@ -30,7 +30,7 @@ export const softphoneEnabled = () => !!(process.env.TELNYX_API_KEY && process.e
 
 const SEEN_MS = 45_000; // a ready browser says so every few seconds; quiet for this long = closed
 /** How long a room needs after it says it's started. Sent right away, 2 in 14 first holds were accepted by Telnyx and did nothing. */
-export const timing = { settleMs: 1500, retryMs: 1500 };
+export const timing = { settleMs: 1500, retryMs: 1500, newLoginMs: 4000 };
 const LIVE_MS = 4 * 3_600_000; // no real call is still going after this
 const RING_MS = 2 * 60_000;
 const DAY = 86_400_000;
@@ -159,7 +159,7 @@ export async function softphoneToken(user: Pick<User, "id" | "businessId">, devi
       if (p.credentialId !== made.id) await telnyx(`/telephony_credentials/${made.id}`, "DELETE").catch(() => {}); // two tabs at once: the other one's login is used
       else fresh = true;
     }
-    if (fresh) await new Promise((r) => setTimeout(r, 4000)); // Telnyx: a new login takes a few seconds to work
+    if (fresh) await new Promise((r) => setTimeout(r, timing.newLoginMs)); // Telnyx: a new login takes a few seconds to work
     const ask = () => telnyx(`/telephony_credentials/${p.credentialId}/token`);
     const t = await ask().catch(() => new Promise((r) => setTimeout(r, timing.retryMs)).then(ask)); // Telnyx answers 503 now and then
     return { token: String(t.text ?? t), phone: p.id };

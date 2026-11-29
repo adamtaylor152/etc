@@ -21,7 +21,7 @@ let owner: { id: string; businessId: string; role: "OWNER" | "CREW" }, crew: typ
 const number = `+1403${String(Date.now()).slice(-7).replace(/^[01]/, "5")}`;
 
 beforeAll(async () => {
-  timing.settleMs = timing.retryMs = 0;
+  timing.settleMs = timing.retryMs = timing.newLoginMs = 0;
   bid = ref.bid = (await db.business.create({ data: { name: tag, slug: tag } })).id;
   owner = await db.user.create({ data: { businessId: bid, email: `${tag}-o@example.com`, name: "Olive", role: "OWNER" } }) as typeof owner;
   crew = await db.user.create({ data: { businessId: bid, email: `${tag}-c@example.com`, name: "Casey", role: "CREW" } }) as typeof crew;
@@ -510,7 +510,7 @@ describe("browser phone", () => {
     it("Telnyx won't move the caller: they keep ringing, and someone else can answer", async () => {
       const c = await ringing();
       fail = `/Calls/${c.sid}`;
-      expect(await ev(c.id, "accept", { CallSid: "v3:cell", Digits: "1" }, "office")).toContain("didn't work");
+      expect(await ev(c.id, "accept", { CallSid: "v3:cell", Digits: "1" }, "office")).toContain("didn&apos;t work");
       expect(await get(c.id)).toMatchObject({ state: "RINGING", answeredAt: null, moving: false, agentSid: null });
       fail = "";
       expect(await ev(c.id, "accept", { CallSid: "v3:cell", Digits: "1" }, "office")).toContain("Someone else has this call"); // Telnyx sending the same press again doesn't count: their side was hung up
@@ -705,12 +705,7 @@ describe("browser phone", () => {
   });
 
   it("makes one login per browser, and drops a person's when they leave", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout"] });
-    const first = softphoneToken(crew, "dev-crew-02");
-    await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0)); // the wait for a new login
-    await vi.runAllTimersAsync();
-    expect(await first).toMatchObject({ token: "header.payload.sig" });
-    vi.useRealTimers();
+    expect(await softphoneToken(crew, "dev-crew-02")).toMatchObject({ token: "header.payload.sig" });
     expect(await softphoneToken(crew, "dev-crew-02")).toMatchObject({ token: "header.payload.sig" });
     expect(posts(/^\/telephony_credentials$/)).toHaveLength(1);
     await expect(softphoneToken(crew, "../x")).rejects.toThrow(TransitionError);
