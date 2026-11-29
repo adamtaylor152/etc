@@ -231,6 +231,8 @@ test("with no signal the checklist and the client's signature are taken on the p
   const [b] = await sql<{ id: string }>('SELECT id FROM "Business" LIMIT 1'), tpl = unique("tpl").replace(" ", "");
   await sql('INSERT INTO "ChecklistTemplate" (id,"businessId",name,items) VALUES ($1,$2,\'Walk\',$3)', [tpl, b.id, JSON.stringify([{ id: "a", label: "Gate shut", type: "CHECKBOX", required: true }, { id: "b", label: "Ice melt put down", type: "YESNO", required: true }, { id: "c", label: "Anything to flag", type: "TEXT", required: false }])]);
   await sql('UPDATE "Job" SET "checklistTemplateId" = $2, "requireSignature" = true WHERE id = (SELECT "jobId" FROM "Visit" WHERE id = $1)', [visit, tpl]);
+  // The visit was made before its job had a checklist, so it gets its copy here (a visit is given one when it is made).
+  await sql('INSERT INTO "VisitChecklist" (id,"businessId","visitId","templateName",items,answers,"updatedAt") SELECT $1 || \'v\', "businessId", $2, name, items, \'{}\'::jsonb, now() FROM "ChecklistTemplate" WHERE id = $1', [tpl, visit]);
   const saved = async () => (await sql<{ state: string; answers: unknown; signed: string }>('SELECT v.state, (SELECT answers FROM "VisitChecklist" WHERE "visitId" = v.id) AS answers, (SELECT count(*) FROM "Signature" WHERE "visitId" = v.id) AS signed FROM "Visit" v WHERE v.id = $1', [visit]))[0];
 
   const crew = await browser.newContext({ storageState: STATE.crew, viewport: { width: 390, height: 844 } });
@@ -263,7 +265,7 @@ test("with no signal the checklist and the client's signature are taken on the p
   await sheet.getByRole("button", { name: "Back to the stop to mark it done" }).click();
   await stop.getByRole("button", { name: "Done", exact: true }).click();
   await expect(stop.getByText(client.first)).toHaveCount(0);
-  expect(await saved()).toMatchObject({ state: "SCHEDULED", answers: null, signed: "0" }); // all of it is still on the phone
+  expect(await saved()).toMatchObject({ state: "SCHEDULED", answers: {}, signed: "0" }); // all of it is still on the phone
 
   await crew.setOffline(false);
   await expect.poll(() => page.evaluate(() => localStorage.getItem("etc-run-queue")), { timeout: 20_000 }).toBe("[]");
