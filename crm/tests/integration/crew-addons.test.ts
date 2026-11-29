@@ -4,6 +4,7 @@ import { transitionVisit } from "@/server/ops/visits";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
+import { answerPrice } from "@/server/ops/drive-size";
 import { updatePlan } from "@/server/ops/jobs";
 import { dayProgress, runStops, visitScope } from "@/server/runner";
 
@@ -75,6 +76,51 @@ describe("crew add-ons", () => {
     const r = await (await POST(new Request("http://x/api/run", { method: "POST", body: JSON.stringify({ visitId: v.id, to: "EN_ROUTE" }) }))).json();
     expect(r).toMatchObject({ ok: true, noop: true, state: "COMPLETED", by: expect.any(String) });
     expect((await dayProgress(bid, todayLocal())).find((p) => p.id === owner.id)).toBeTruthy();
+  });
+  it("the crew confirm the driveway's size at the stop", async () => {
+    me.current = crew;
+    const { POST } = await import("@/app/api/run/route");
+    const send = (visitId: string, size: string) => POST(new Request("http://x/api/run", { method: "POST", body: JSON.stringify({ visitId, to: "SIZE", size }) })).then((r) => r.json());
+    const season = await db.season.findFirstOrThrow({ where: { businessId: bid } });
+    const driveway = async (kind: "SNOW_PLAN" | "ONE_OFF", price: number, x: object = {}) => {
+      const cl = await db.client.create({ data: { businessId: bid, firstName: "Size", lastName: "Check", email: `${uid()}@example.com`, source: "PHONE" } });
+      const pr = await db.property.create({ data: { businessId: bid, clientId: cl.id, formatted: "7 Elm St SW", normalized: uid(), driveSize: "STANDARD" } });
+      const ev = await db.snowEvent.create({ data: { businessId: bid, seasonId: season.id, number: 100 + Math.floor(Math.random() * 1e6), name: "S", status: "ACTIVE", measuredCm: 5 } });
+      const j = await db.job.create({ data: { businessId: bid, number: 100 + Math.floor(Math.random() * 1e8), clientId: cl.id, propertyId: pr.id, seasonId: season.id, kind, title: "Snow shovelling", billingType: "PER_VISIT", invoiceSchedule: "PER_SNOW_EVENT", pricePerPushCents: price, ...(kind === "SNOW_PLAN" ? { snowBillingMode: "PER_PUSH" as const } : {}),
+        lineItems: { create: [{ name: kind === "SNOW_PLAN" ? "Snow shovelling, every snowfall (per push)" : "Snow shovelling (one-time)", quantity: 1, unitPriceCents: price, totalCents: price, perVisit: true }] }, ...x } });
+      const v = await db.visit.create({ data: { businessId: bid, jobId: j.id, propertyId: pr.id, snowEventId: ev.id, scheduledDate: toDbDate(todayLocal()), assignees: { create: { userId: crew.id } } } });
+      return { v, j, pr, cl };
+    };
+    const stop = async (id: string) => (await runStops(bid, todayLocal(), crew.id)).find((s) => s.visitId === id);
+    const job = (id: string) => db.job.findUniqueOrThrow({ where: { id } });
+
+    // As booked: saved, nobody asked, the stop stays.
+    const same = await driveway("SNOW_PLAN", 3000);
+    expect((await stop(same.v.id))!.size).toEqual({ booked: "STANDARD", asks: true });
+    expect(await send(same.v.id, "STANDARD")).toEqual({ ok: true, held: false });
+    expect((await stop(same.v.id))!.size).toBeNull();
+
+    // Bigger: the client is asked, the stop waits off the route, and comes back when they say yes. Sent again: nothing more.
+    const big = await driveway("SNOW_PLAN", 3000);
+    await transitionVisit(crew, big.v.id, "IN_PROGRESS");
+    expect(await send(big.v.id, "LARGE")).toEqual({ ok: true, held: true });
+    expect(await stop(big.v.id)).toBeUndefined();
+    expect(await db.emailMessage.count({ where: { template: "price.change", entityId: big.j.id } })).toBe(1);
+    expect(await send(big.v.id, "STANDARD")).toEqual({ ok: true, held: false }); // checked: that stands
+    expect((await db.property.findUniqueOrThrow({ where: { id: big.pr.id } })).driveSize).toBe("LARGE");
+    await answerPrice(big.j.id, true);
+    expect(await stop(big.v.id)).toMatchObject({ state: "SCHEDULED", size: null });
+
+    // Cleared at the booked size first: charged as booked, then asked for next time (a plan), or just saved (one-time).
+    const now = await driveway("SNOW_PLAN", 3000), once = await driveway("ONE_OFF", 3500);
+    for (const d of [now, once]) {
+      await transitionVisit(crew, d.v.id, "COMPLETED");
+      await send(d.v.id, "LARGE");
+    }
+    expect((await db.visitCharge.findMany({ where: { visitId: now.v.id } })).map((x) => x.totalCents)).toEqual([3000]);
+    expect((await job(now.j.id)).sizeHoldAt).not.toBeNull();
+    expect((await job(once.j.id)).sizeHoldAt).toBeNull();
+    expect(await db.emailMessage.count({ where: { template: "price.change", entityId: once.j.id } })).toBe(0);
   });
   it("a stop given only to someone who has left is open to the crew and the owner", async () => {
     const v = await visit({ assignees: { create: { userId: left.id } } });

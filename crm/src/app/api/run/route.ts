@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { SkipReason, VisitState } from "@/generated/prisma/client";
 import { currentUser } from "@/server/auth";
 import { MAX_CARS_DONE } from "@/server/billing/charges";
+import { crewSize } from "@/server/ops/drive-size";
 import { todayLocal } from "@/server/dates";
 import { db } from "@/server/db";
 import { skippedByPerson, addReturnVisit, transitionVisit } from "@/server/ops/visits";
@@ -21,10 +22,11 @@ export async function GET(req: Request) {
 
 const Action = z.object({
   // RETURN isn't a state: it adds a return visit after this (completed) storm stop. Crew choose billable or not, never a price.
-  visitId: z.string().min(1), to: z.enum(["EN_ROUTE", "IN_PROGRESS", "COMPLETED", "SKIPPED", "RETURN"]), billable: z.boolean().nullish(),
+  visitId: z.string().min(1), to: z.enum(["EN_ROUTE", "IN_PROGRESS", "COMPLETED", "SKIPPED", "RETURN", "SIZE"]), billable: z.boolean().nullish(),
   depthCm: z.number().int().min(0).max(200).nullish(), iceMeltApplied: z.boolean().nullish(), iceMeltBags: z.number().min(0).max(999).nullish(), carsCleared: z.number().int().min(0).max(MAX_CARS_DONE).nullish(),
   skipReason: z.enum(["ALREADY_CLEARED", "BLOCKED_BY_CAR", "NO_ACCESS", "BELOW_TRIGGER", "CLIENT_CANCELLED", "WEATHER", "OTHER"]).nullish(),
   skipNote: z.string().max(500).nullish(), lat: z.number().nullish(), lng: z.number().nullish(),
+  size: z.enum(["STANDARD", "LARGE", "OVERSIZED"]).nullish(), // with SIZE: the driveway's, as the crew see it
   agoMs: z.number().nullish(), // tapped this long before it was sent
 });
 const ORDER: VisitState[] = ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS", "COMPLETED"];
@@ -36,6 +38,13 @@ export async function POST(req: Request) {
   if (!a.success) return Response.json({ error: "Bad action" }, { status: 400 });
   const v = await db.visit.findFirst({ where: { id: a.data.visitId, businessId: user.businessId, ...visitScope(user) } });
   if (!v) return Response.json({ error: "Visit not found" }, { status: 404 });
+  if (a.data.to === "SIZE") {
+    if (!a.data.size) return Response.json({ error: "Pick a size" }, { status: 400 });
+    const res = await crewSize(user, v.id, a.data.size);
+    // Waiting on the client: off the route until they answer, and to be started from the beginning when it's back.
+    if ((res.includes("asked") || res.includes("quote")) && (v.state === "EN_ROUTE" || v.state === "IN_PROGRESS")) await transitionVisit(user, v.id, "SCHEDULED");
+    return Response.json({ ok: true, held: res.includes("asked") || res.includes("quote") });
+  }
   if (a.data.to === "RETURN") {
     try {
       await addReturnVisit(user, v.id, !!a.data.billable, visitScope(user)); // a replay finds the open return visit and adds nothing

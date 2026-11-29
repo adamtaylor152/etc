@@ -1,6 +1,6 @@
 // Who sees what: signed-out visitors sign in first; crew get their route and their time, never prices, billing or clients.
 import { expect, test } from "@playwright/test";
-import { newClient, newJob, sql, STATE, unique } from "./helpers";
+import { expectPhoneFriendly, newClient, newJob, sql, STATE, unique } from "./helpers";
 
 test("signed-out visitors are sent to sign in", async ({ page }) => {
   for (const path of ["/", "/invoices", "/run"]) {
@@ -144,6 +144,42 @@ test("a Done can be taken back for a few seconds: nothing was sent", async ({ br
   await stop.getByRole("button", { name: "Done" }).click();
   await expect.poll(state, { timeout: 12_000 }).toBe("COMPLETED");
   await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await crew.close();
+});
+
+test("the crew say how big a driveway is where they stand; a bigger one waits for the client", async ({ browser }) => {
+  const owner = await browser.newContext({ storageState: STATE.owner });
+  const op = await owner.newPage();
+  const client = await newClient(op, "Size");
+  const [b] = await sql<{ id: string }>('SELECT id FROM "Business" LIMIT 1'), [season] = await sql<{ id: string }>('SELECT id FROM "Season" LIMIT 1'), storm = unique("size").replace(" ", "");
+  await sql('INSERT INTO "SnowEvent" (id,"businessId","seasonId",number,name,status,"measuredCm") VALUES ($1,$2,$3,$4,$1,\'COMPLETED\',8)', [storm, b.id, season.id, Math.floor(Math.random() * 1e8)]);
+  const visits: string[] = [];
+  for (const start of ["01:00", "01:30"]) {
+    await newJob(op, client.id, { title: unique("Snow shovelling"), start, end: "02:00", crew: true, price: "35" });
+    visits.push((await op.locator("a[href^='/visits/']").first().getAttribute("href"))!.split("/").pop()!.split("?")[0]);
+  }
+  await sql('UPDATE "Visit" SET "snowEventId" = $2 WHERE id = $1', [visits[0], storm]);
+  await owner.close();
+  const crew = await browser.newContext({ storageState: STATE.crew, viewport: { width: 390, height: 844 } });
+  const page = await crew.newPage();
+  await page.goto("/run");
+  const stop = page.getByRole("region", { name: "Current stop" }), size = stop.getByRole("group", { name: "Driveway size" });
+  if (!(await size.isVisible())) {
+    await page.getByRole("button", { name: /^All stops/ }).click();
+    for (const pick of await page.getByRole("button", { name: new RegExp(`^Go to this stop.*${client.first}`) }).all()) {
+      await pick.click();
+      if (await size.isVisible()) break;
+      await page.getByRole("button", { name: /^All stops/ }).click();
+    }
+  }
+  await expect(size).toContainText("Booked as standard");
+  await size.getByRole("button", { name: /^Large/ }).click();
+  await size.getByRole("button", { name: "Back" }).click();
+  await size.getByRole("button", { name: /^Large/ }).click();
+  await expectPhoneFriendly(page);
+  await size.getByRole("button", { name: "Ask the client and move on" }).click();
+  await expect(page.getByText("the client is being asked")).toBeVisible();
+  await expect.poll(async () => (await sql<{ h: Date | null }>('SELECT j."sizeHoldAt" AS h FROM "Job" j JOIN "Visit" v ON v."jobId" = j.id WHERE v.id = $1', [visits[0]]))[0].h).not.toBeNull();
   await crew.close();
 });
 

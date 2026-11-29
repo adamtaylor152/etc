@@ -4,10 +4,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Camera, Check, ChevronDown, ClipboardCheck, MapPin, Navigation, Phone, RotateCcw, SkipForward, TriangleAlert, Truck, WifiOff } from "lucide-react";
 import type { RunStop } from "@/server/runner";
-import type { VisitState } from "@/generated/prisma/client";
+import type { DriveSize, VisitState } from "@/generated/prisma/client";
 import { OPEN_VISIT, SKIP_LABEL } from "@/server/status/visit";
 
-type Action = { id: string; visitId: string; to: "EN_ROUTE" | "IN_PROGRESS" | "COMPLETED" | "SKIPPED" | "RETURN"; depthCm?: number | null; iceMeltApplied?: boolean | null; iceMeltBags?: number | null; carsCleared?: number | null; billable?: boolean; skipReason?: string; skipNote?: string; lat?: number | null; lng?: number | null; at?: number; by?: string; address?: string; hold?: number };
+type Action = { id: string; visitId: string; to: "EN_ROUTE" | "IN_PROGRESS" | "COMPLETED" | "SKIPPED" | "RETURN" | "SIZE"; size?: DriveSize; leave?: boolean; depthCm?: number | null; iceMeltApplied?: boolean | null; iceMeltBags?: number | null; carsCleared?: number | null; billable?: boolean; skipReason?: string; skipNote?: string; lat?: number | null; lng?: number | null; at?: number; by?: string; address?: string; hold?: number };
+const SIZE_WORD = { STANDARD: "Standard", LARGE: "Large", OVERSIZED: "Oversized" } as const, SIZE_HINT = { STANDARD: "1–2 cars", LARGE: "3 or more cars", OVERSIZED: "Acreage, lane" } as const;
+const SIZE_ORDER: DriveSize[] = ["STANDARD", "LARGE", "OVERSIZED"];
 const UNDO_MS = 6000; // a Done or Skip waits this long before it's sent, so a mis-tap can be taken back
 const QKEY = "etc-run-queue", PKEY = "etc-run-autotext";
 
@@ -35,7 +37,7 @@ async function shrink(file: File): Promise<Blob> {
   } catch { return file; }
 }
 /** The stops as this phone left them: taps still waiting to send are on top of what the office has. */
-export const withQueued = (stops: RunStop[], q: Action[], me: string) => q.reduce((l, a) => (a.to === "RETURN" ? l : l.map((s) => (s.visitId === a.visitId && !["COMPLETED", "SKIPPED"].includes(s.state) ? { ...s, state: a.to, startedBy: me } : s))), stops);
+export const withQueued = (stops: RunStop[], q: Action[], me: string) => q.reduce((l, a) => (a.to === "RETURN" ? l : a.to === "SIZE" ? (a.leave ? l.filter((s) => s.visitId !== a.visitId) : l.map((s) => (s.visitId === a.visitId ? { ...s, size: null } : s))) : l.map((s) => (s.visitId === a.visitId && !["COMPLETED", "SKIPPED"].includes(s.state) ? { ...s, state: a.to, startedBy: me } : s))), stops);
 /** The stop to show: one picked, else where I am, else where I'm heading (not where someone else is), else the first. */
 export const currentStop = (stops: RunStop[], me: string, picked: string) => {
   const open = stops.filter((s) => !["COMPLETED", "SKIPPED"].includes(s.state)), at = (state: string) => open.find((s) => s.state === state && s.startedBy === me);
@@ -70,6 +72,7 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
   }, [WKEY]);
   const [note, setNote] = useState({ stop: "", text: "" }); // a note belongs to the stop it was typed for
   const [last, setLast] = useState<{ to: "COMPLETED" | "SKIPPED"; address: string } | null>(null); // the stop just finished, shown as feedback
+  const [bigger, setBigger] = useState<{ stop: string; size: DriveSize; clear: boolean } | null>(null); // found bigger than booked; `clear`: clearing the booked size this time
   const [undo, setUndo] = useState<{ ids: string[]; visitId: string; back: RunStop[] } | null>(null); // the last Done or Skip, while it can be taken back
   const cam = useRef<HTMLInputElement>(null);
   const camKind = useRef<"BEFORE" | "AFTER">("AFTER");
@@ -91,7 +94,7 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
       if (held.has(a.visitId)) continue;
       const wait = (a.hold ?? 0) - Date.now();
       if (wait > 0 && wait <= UNDO_MS) { held.add(a.visitId); continue; } // can still be undone
-      const r = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...a, at: undefined, by: undefined, address: undefined, hold: undefined, agoMs: a.at ? Date.now() - a.at : undefined }) }).catch(() => null);
+      const r = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...a, at: undefined, by: undefined, address: undefined, hold: undefined, leave: undefined, agoMs: a.at ? Date.now() - a.at : undefined }) }).catch(() => null);
       if (!r) break; // still offline
       if (r.status === 401) { setMsg("Signed out. Open the app and sign in again to send your saved updates."); break; }
       const refused = r.status >= 400 && r.status < 500 && r.status !== 429; // for good: sending it again can't help
@@ -104,9 +107,9 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
         setLast(null); // not "Done" above "wasn't updated"
         stale = true;
       }
-      added ||= r.ok && a.to === "RETURN";
+      added ||= r.ok && (a.to === "RETURN" || a.to === "SIZE");
       // Taken, but there was nothing to do: someone else had finished it, or it's off the route.
-      const was = r.ok && a.to !== "RETURN" ? ((await r.json().catch(() => ({}))) as { noop?: boolean; state?: string; by?: string }) : {};
+      const was = r.ok && a.to !== "RETURN" && a.to !== "SIZE" ? ((await r.json().catch(() => ({}))) as { noop?: boolean; state?: string; by?: string }) : {};
       if (was.noop && (was.by || was.state !== a.to)) {
         if (was.by) warn(`${a.address ?? "A stop"}: ${was.by} had already finished it.`);
         else if (was.state === "SKIPPED" || was.state === "CANCELLED") warn(`${a.address ?? "A stop"} is off your route: it was ${was.state === "SKIPPED" ? "skipped" : "cancelled"}.`);
@@ -211,7 +214,7 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
     await countPending();
     void flush();
   }
-  async function act(s: RunStop, to: Exclude<Action["to"], "RETURN">, extra: Partial<Action> = {}) {
+  async function act(s: RunStop, to: Exclude<Action["to"], "RETURN" | "SIZE">, extra: Partial<Action> = {}) {
     const over = to === "COMPLETED" || to === "SKIPPED";
     const a: Action = { id: crypto.randomUUID(), visitId: s.visitId, to, at: Date.now(), by: me, address: s.address, ...(over ? { hold: Date.now() + UNDO_MS } : {}), ...extra };
     const ids = [a.id], back = [s];
@@ -225,6 +228,7 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
       const up = currentStop(next, me, picked);
       if (up && up.state === "SCHEDULED") { const go = crypto.randomUUID(); ids.push(go); back.push(up); add({ id: go, visitId: up.visitId, to: "EN_ROUTE", at: Date.now(), by: me, address: up.address, hold: a.hold }); next = next.map((x) => (x.visitId === up.visitId ? { ...x, state: "EN_ROUTE", startedBy: me } : x)); }
     }
+    if (to === "COMPLETED" && bigger?.stop === s.visitId && bigger.clear) { const z = crypto.randomUUID(); ids.push(z); add({ id: z, visitId: s.visitId, to: "SIZE", size: bigger.size, at: Date.now(), by: me, address: s.address, hold: a.hold }); } // after it: asked for next time
     setStops(next);
     setUndo(over ? { ids, visitId: s.visitId, back } : null);
     localStorage.setItem(cacheKey, JSON.stringify(next));
@@ -232,6 +236,18 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
     await countPending();
     const pos = to === "COMPLETED" || to === "IN_PROGRESS" ? await where() : null;
     if (pos) localStorage.setItem(QKEY, JSON.stringify(queue().map((x) => (x.id === a.id ? { ...x, ...pos } : x))));
+    void flush();
+  }
+  /** What the driveway is. Bigger than booked asks first what they're doing about it; anything else is just saved. */
+  async function confirmSize(s: RunStop, size: DriveSize, leave = false) {
+    localStorage.setItem(QKEY, JSON.stringify([...queue(), { id: crypto.randomUUID(), visitId: s.visitId, to: "SIZE" as const, size, leave, by: me, address: s.address }]));
+    setBigger(null);
+    const next = leave ? stops.filter((x) => x.visitId !== s.visitId) : stops.map((x) => (x.visitId === s.visitId ? { ...x, size: null } : x));
+    setStops(next);
+    localStorage.setItem(cacheKey, JSON.stringify(next));
+    setLast(null);
+    setMsg(leave ? `${s.address}: the client is being asked. It comes back to your route if they say yes.` : `${SIZE_WORD[size]} driveway saved for ${s.address}.`);
+    await countPending();
     void flush();
   }
   async function addPhoto(files: FileList | null) {
@@ -290,13 +306,40 @@ export function RouteRunner({ date, initial, me }: { date: string; initial: RunS
           <h2 className="mt-1 font-display text-[1.9rem] font-semibold leading-[1.15] text-white [overflow-wrap:anywhere]">{cur.address}</h2>
           <p className="mt-1.5 text-base text-white/80">{cur.client} · {cur.job}{cur.usualMin != null && <span className="text-white/60"> · usually {cur.usualMin} min</span>}</p>
 
-          {(cur.sizeNote || cur.gate || cur.access || cur.pets || cur.hazards) && (
+          {(cur.gate || cur.access || cur.pets || cur.hazards) && (
             <div className="mt-3 flex gap-2.5 rounded-xl bg-amber-300 p-3 text-base text-amber-950">
               <TriangleAlert className="mt-0.5 size-5 shrink-0" aria-hidden />
               <ul className="min-w-0 space-y-1.5 font-medium">
-                {cur.sizeNote && <li className="font-semibold">{cur.sizeNote}</li>}
                 {cur.gate && <li><span className="font-semibold">Gate:</span> {cur.gate}</li>}{cur.access && <li>{cur.access}</li>}{cur.pets && <li><span className="font-semibold">Pets:</span> {cur.pets}</li>}{cur.hazards && <li><span className="font-semibold">Careful:</span> {cur.hazards}</li>}
               </ul>
+            </div>
+          )}
+          {cur.size && (
+            <div className="mt-3 rounded-xl border border-sky/40 bg-sky/10 p-3" role="group" aria-label="Driveway size">
+              {bigger?.stop !== cur.visitId ? <>
+                <p className="text-base font-semibold">How big is this driveway?</p>
+                <p className="text-sm text-white/75">Booked as {SIZE_WORD[cur.size.booked].toLowerCase()}. Count the cars that fit when it’s cleared.</p>
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  {SIZE_ORDER.map((z) => (
+                    <button key={z} type="button" onClick={() => (cur.size!.asks && SIZE_ORDER.indexOf(z) > SIZE_ORDER.indexOf(cur.size!.booked) ? setBigger({ stop: cur.visitId, size: z, clear: false }) : void confirmSize(cur, z))}
+                      className={`flex min-h-14 flex-col items-center justify-center rounded-xl border px-1 py-2 text-center leading-tight hover:bg-white/10 focus-visible:outline-sky ${z === cur.size!.booked ? "border-sky text-sky" : "border-white/20 text-white"}`}>
+                      <span className="text-base font-semibold">{SIZE_WORD[z]}</span><span className="text-xs text-white/75">{SIZE_HINT[z]}</span>
+                    </button>
+                  ))}
+                </div>
+              </> : bigger.clear ? <>
+                <p className="text-base font-semibold">Clear only the booked {SIZE_WORD[cur.size.booked].toLowerCase()} size, plus the front walk and steps.</p>
+                <p className="text-sm text-white/75">It’s charged as booked. The client is asked about the bigger size for next time.</p>
+                <button type="button" onClick={() => setBigger(null)} className="mt-1 min-h-11 rounded-lg text-sm font-semibold text-sky underline underline-offset-2 focus-visible:outline-sky">Change</button>
+              </> : <>
+                <p className="text-base font-semibold">{SIZE_WORD[bigger.size]}, but booked as {SIZE_WORD[cur.size.booked].toLowerCase()}. The client has to OK the price first.</p>
+                <p className="text-sm text-white/75">{bigger.size === "OVERSIZED" ? "The office sends them a quote." : "They get it by text or email now."}{cur.phone && " You can call them too: the stop comes back here as soon as they accept."}</p>
+                <div className="mt-2 grid gap-2">
+                  <button type="button" onClick={() => void confirmSize(cur, bigger.size, true)} className={tile}>Ask the client and move on</button>
+                  <button type="button" onClick={() => setBigger({ ...bigger, clear: true })} className={tile}>Clear the booked size now</button>
+                  <button type="button" onClick={() => setBigger(null)} className="min-h-11 rounded-lg text-sm font-semibold text-white/75 hover:text-white focus-visible:outline-sky">Back</button>
+                </div>
+              </>}
             </div>
           )}
           {cur.isRedo && <p className="mt-3 rounded-xl border border-sky/40 bg-sky/10 p-3 text-sm font-medium">Redo: the client wasn’t happy last time.{cur.redoReason ? ` ${cur.redoReason}` : ""}</p>}

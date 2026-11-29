@@ -100,7 +100,7 @@ describe("driveway size", () => {
     expect(addOns({ ...job, kind: "ONE_OFF", iceMelt: false, lineItems: [line("Snow shovelling (one-time)", 3500)] }, 500)).toEqual({ cents: 0, words: "" });
   });
   it("warns the crew only on unchecked snow stops", () => {
-    expect(sizeNote(true, { sizeCheckedAt: null, driveSize: "LARGE" })).toMatch(/booked as large/);
+    expect(sizeNote(true, { sizeCheckedAt: null, driveSize: "LARGE" })).toMatch(/booked as large.*Clear the booked size/);
     expect(sizeNote(true, { sizeCheckedAt: new Date(), driveSize: "LARGE" })).toBeNull();
     expect(sizeNote(false, { sizeCheckedAt: null, driveSize: null })).toBeNull();
   });

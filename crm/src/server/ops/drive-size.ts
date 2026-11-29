@@ -1,5 +1,5 @@
 // Driveway size pricing for snow shovelling. Clients pick a size when booking; an owner checks it on the satellite view
-// before the first visit. Smaller or same: price applied. Bigger: the job is held and the client gets a link to OK the
+// before the first visit, or the crew do when they get there. Smaller or same: price applied. Bigger: the job is held and the client gets a link to OK the
 // new price (or cancel). Oversized: held until someone sends a quote.
 import { CARS_KEY, CARS_NAME, carsOn, chargesForVisit, isCars, WALK_PREFIX } from "../billing/charges";
 import { Prisma, type DriveSize } from "@/generated/prisma/client";
@@ -8,6 +8,7 @@ import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
 import { env } from "../env";
 import { clientName } from "../queries";
 import { logActivity } from "../records";
+import { OPEN_VISIT } from "../status/visit";
 import { iceMeltPrice } from "./visit-charges";
 
 type Actor = { id: string; businessId: string };
@@ -89,7 +90,7 @@ export const openSnowJobs = (businessId: string, propertyId: string) => ({
 
 export type Pending = { size: DriveSize; extraWalk: boolean; base: number; walk: number; quote?: boolean };
 
-/** Owner confirmed the size from the satellite view. Returns what happened to each open snow job. */
+/** Someone confirmed the size: an owner from the satellite view, or the crew at the driveway. Returns what happened to each open snow job. */
 export async function confirmSize(user: Actor, propertyId: string, size: DriveSize, extraWalk: boolean) {
   const prices = await snowPrices(db, user.businessId);
   const out: ("applied" | "asked" | "quote")[] = [];
@@ -97,6 +98,8 @@ export async function confirmSize(user: Actor, propertyId: string, size: DriveSi
     const prop = await tx.property.update({ where: { id: propertyId, businessId: user.businessId }, data: { driveSize: size, extraWalk, sizeCheckedAt: new Date() }, include: { client: true } });
     const jobs = await tx.job.findMany({ where: openSnowJobs(user.businessId, propertyId), include: { lineItems: true } });
     for (const job of jobs) {
+      // A one-time shovel already done: its price stands (nobody is asked about work that's over).
+      if (job.kind === "ONE_OFF" && !(await tx.visit.count({ where: { jobId: job.id, state: { in: OPEN_VISIT } } }))) { out.push("applied"); continue; }
       if (job.snowBillingMode === "SEASONAL") { out.push("applied"); continue; } // flat season price: the size doesn't reprice it
       const next = snowCharge(prices, job.kind === "SNOW_PLAN", size, extraWalk);
       if (!next) {
@@ -140,4 +143,26 @@ export async function answerPrice(jobId: string, yes: boolean) {
     }
   });
   kickOutbox();
+}
+
+/**
+ * The crew are standing at it. Checked by someone already: that stands (and sending this again does nothing). Bigger than
+ * booked: same as an owner's check, the client is asked and the job waits, except the stop the crew are at when they
+ * cleared the size that was booked (it's done at its price). The owners are told of anything but "as booked".
+ */
+export async function crewSize(user: Actor, visitId: string, size: DriveSize) {
+  const v = await db.visit.findFirstOrThrow({ where: { id: visitId, businessId: user.businessId }, include: { property: { include: { client: true } }, job: { select: { kind: true } } } });
+  const p = v.property;
+  if (p.sizeCheckedAt || !(v.job.kind === "SNOW_PLAN" || v.snowEventId)) return [];
+  const res = await confirmSize(user, p.id, size, p.extraWalk);
+  const booked = p.driveSize ?? "STANDARD";
+  if (size !== booked) {
+    const reach = [p.client.email && !p.client.emailBouncedAt && "email", p.client.smsOptIn && p.client.phone && "text"].filter(Boolean).join(" and ");
+    const body = `Booked as ${SIZES[booked].short}. ` + (res.includes("quote") ? "It’s held until you send a quote."
+      : res.includes("asked") ? (reach ? `The new price went to the client by ${reach} to OK; the job waits for their answer.` : "The client has no email or texts to ask by: call them, then set the size again.")
+      : "No higher price to ask about: the size is saved.");
+    for (const to of env.ownerEmails) await enqueue(db, { businessId: user.businessId, template: "owner.notice", to, priority: 2, dedupeKey: `crew-size:${p.id}:${size}:${to}`, props: { title: `${clientName(p.client)}: the crew found a ${SIZES[size].short.toLowerCase()} driveway`, body, path: "/snow/sizes" } });
+    kickOutbox();
+  }
+  return res;
 }
