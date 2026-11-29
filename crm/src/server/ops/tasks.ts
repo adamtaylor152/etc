@@ -3,6 +3,7 @@ import { addDays, dateOnly } from "../dates";
 import { db } from "../db";
 import { TransitionError } from "../status/visit";
 import { toDbDate } from "../dates";
+import { checkTimes } from "../refused";
 import { alertAssigned, withAssignAlert, type Assigned } from "./assign-alerts";
 
 type Actor = { id: string; businessId: string };
@@ -35,7 +36,9 @@ export type TaskInput = {
   date?: string | null; startAt?: Date | null; endAt?: Date | null; allDay: boolean; repeat?: Repeat | null; until?: string | null; assigneeIds: string[];
 };
 
-async function checkLinks(user: Actor, t: TaskInput) {
+async function check(user: Actor, t: TaskInput) {
+  if (!t.title.trim()) throw new TransitionError("Give the task a title", "title");
+  if (!t.allDay) checkTimes(t.startAt, t.endAt);
   if (t.clientId && !(await db.client.findFirst({ where: { id: t.clientId, businessId: user.businessId } }))) throw new TransitionError("That client is gone");
   if (t.jobId) {
     const j = await db.job.findFirst({ where: { id: t.jobId, businessId: user.businessId } });
@@ -56,8 +59,7 @@ const taskSnap = (user: Actor, id: string) => async (): Promise<Assigned | null>
 const shift = (d: Date | null | undefined, days: number) => (d ? new Date(d.getTime() + days * 86_400_000) : null);
 
 export async function createTask(user: Actor, t: TaskInput) {
-  if (!t.title.trim()) throw new TransitionError("Give the task a title");
-  await checkLinks(user, t);
+  await check(user, t);
   const dates = t.date ? seriesDates(t.date, t.repeat ?? null, t.until) : [null];
   const seriesId = dates.length > 1 ? crypto.randomUUID() : null;
   const first = t.date;
@@ -80,7 +82,7 @@ export async function createTask(user: Actor, t: TaskInput) {
 export async function updateTask(user: Actor, id: string, t: TaskInput, scope: "one" | "future" = "one") {
   const cur = await db.task.findFirst({ where: { id, businessId: user.businessId } });
   if (!cur) throw new TransitionError("That task is gone");
-  await checkLinks(user, t);
+  await check(user, t);
   const ids = scope === "future" && cur.seriesId
     ? (await db.task.findMany({ where: { seriesId: cur.seriesId, OR: [{ date: { gte: cur.date ?? undefined } }, { id }] }, select: { id: true } })).map((x) => x.id) : [id];
   await withAssignAlert(user, taskSnap(user, id), () => db.$transaction([

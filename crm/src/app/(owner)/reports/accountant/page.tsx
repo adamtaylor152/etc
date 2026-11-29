@@ -54,7 +54,7 @@ export default async function AccountantExport({ searchParams }: PageProps<"/rep
       <div className="mb-2 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label={`${tax} collected`} value={cad(s.collectedCents)} sub={`on ${s.invoices} invoice${s.invoices === 1 ? "" : "s"} issued`} />
         <Stat label={`${tax} paid on expenses`} value={cad(s.paidCents)} sub={`on ${s.expenses} expense${s.expenses === 1 ? "" : "s"}`} />
-        <Stat label={`Net ${tax}`} value={cad(s.netCents)} sub={s.netCents >= 0 ? "collected less paid: owing" : "collected less paid: a refund due"} />
+        <Stat label={`Net ${tax}`} value={cad(s.netCents)} sub={!s.registered ? "collected less paid" : s.netCents >= 0 ? "collected less paid: owing" : "collected less paid: a refund due"} />
         <Stat label={`Sales before ${tax}`} value={cad(s.salesCents)} sub="invoices issued in the month" />
       </div>
       <p className="mb-5 max-w-[70ch] text-xs text-ink-soft">

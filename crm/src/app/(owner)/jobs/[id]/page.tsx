@@ -95,6 +95,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   const KIND = job.kind === "SNOW_PLAN" ? "Every-snowfall plan" : job.kind === "RECURRING" ? "Recurring job" : "One-off job";
   const unbilledCents = unbilled.reduce((a, c) => a + c.totalCents, 0);
   const billPrice = job.billingType === "FIXED_PRICE" && !fixedMonthly && !job.invoices.some((i) => i.status !== "VOID");
+  const billed = job.invoices.filter((i) => i.status !== "VOID" && i.kind !== "DEPOSIT");
   const canInvoice = unbilled.length > 0 || billPrice;
   // One primary action per view: invoice what is owed; otherwise open the next visit; otherwise book one.
   const nextVisit = job.visits.filter((v) => v.scheduledDate && ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"].includes(v.state)).sort((a, b) => +a.scheduledDate! - +b.scheduledDate!)[0];
@@ -221,7 +222,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                 ? <>Billed a flat <span className="font-semibold tabular-nums text-navy">{cad(job.seasonalPriceCents ?? 0)}</span> for the season{job.addonsIncluded ? ", ice melt included" : "; ice melt is charged per visit"}.</>
                 : mode === "PER_EVENT" ? "Billed once per storm, however many pushes; invoiced when the storm is finished." : "Billed per push, with one invoice per storm."}
                 {mode !== "SEASONAL" && tiers.length > 0 && <> By depth: <span className="font-semibold text-navy">{describeTiers(tiers, job.pricePerPushCents ?? 3000, cad)}</span>.</>}</p>
-              <form action={planUpdate} className="space-y-4">
+              <KeepForm action={planUpdate} className="space-y-4">
                 <input type="hidden" name="id" value={job.id} /><input type="hidden" name="back" value={here} />
                 <div className="grid items-start gap-3 sm:grid-cols-3">
                   <Field label="Trigger (cm)"><Input name="triggerCm" type="number" min={0} max={100} defaultValue={job.triggerCm ?? ""} placeholder={`${job.season?.defaultTriggerCm ?? 2} (season)`} /></Field>
@@ -239,7 +240,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                   ? <p className="flex gap-2 rounded-lg bg-tint px-3 py-2.5 text-sm text-ink-soft"><Lock className="mt-0.5 size-4 shrink-0" aria-hidden /><span>Billing: <span className="font-semibold text-navy">{PLAN_MODE[mode]}</span>. The billing mode can’t change now that this plan has charges or instalment invoices: end it and start a new plan instead.</span></p>
                   : <PlanBillingFields mode={mode} seasonPriceCents={job.seasonalPriceCents} instalments={job.seasonalInstalments} firstDueOn={dateOnly(job.seasonalFirstDueOn) ?? today} addonsIncluded={mode === "SEASONAL" ? job.addonsIncluded : undefined} />}
                 <Button variant="secondary">Save plan</Button>
-              </form>
+              </KeepForm>
               {mode === "SEASONAL" && (
                 <div className="mt-5 border-t border-line-soft pt-4 text-sm">
                   <h3 className="font-semibold">Instalments</h3>
@@ -274,11 +275,11 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                 : job.billingType === "FIXED_PRICE" ? `Fixed price ${cad(job.totalCents ?? 0)}, invoiced when the job is done.`
                 : job.invoiceSchedule === "MONTHLY" ? `Billed for the visits done, drafted monthly on day ${job.invoiceDay ?? 1}.` : "Billed per visit."} Prices include tax.</p>
               {job.kind === "RECURRING" && !closed && (
-                <form action={recurringInvoicing} className="mt-4 space-y-3 border-t border-line-soft pt-4">
+                <KeepForm action={recurringInvoicing} className="mt-4 space-y-3 border-t border-line-soft pt-4">
                   <input type="hidden" name="id" value={job.id} /><input type="hidden" name="back" value={here} />
                   <RecurringBillingFields lockMethod method={job.billingType} when={job.invoiceSchedule} invoiceDay={job.invoiceDay} />
                   <Button variant="secondary">Save invoice schedule</Button>
-                </form>
+                </KeepForm>
               )}
             </Card>
           )}
@@ -307,7 +308,9 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                   </table>
                 </div>
               </>
-            ) : <Empty>{fixedMonthly ? "A draft invoice for the monthly price is made on the invoice day. Visits add no charges." : "Charges are added when a visit is marked done."}</Empty>}
+            ) : <Empty>{fixedMonthly ? "A draft invoice for the monthly price is made on the invoice day. Visits add no charges."
+              : job.billingType === "FIXED_PRICE" ? (billed.length ? `Billed on invoice${billed.length === 1 ? "" : "s"} ${billed.map((i) => `#${i.number}`).join(", ")}. Visits add no charges.` : "Fixed price: visits add no charges.")
+              : "Charges are added when a visit is marked done."}</Empty>}
           </Card>
 
           <Card title="Photos">
@@ -327,7 +330,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
           {job.kind === "RECURRING" && (
             <Card title="Repeats">
               <p className="mb-3 text-sm"><span className="font-semibold">{describeRule(job.rrule)}</span>{job.pausedFrom && job.pausedUntil && dateOnly(job.pausedUntil)! >= today && <span className="ml-2 align-middle"><Badge tone="amber">Paused {prettyDate(dateOnly(job.pausedFrom))} to {prettyDate(dateOnly(job.pausedUntil))}</Badge></span>}</p>
-              <form action={recurringUpdate} className="space-y-3 [&_input[type=date]]:min-w-36">
+              <KeepForm action={recurringUpdate} className="space-y-3 [&_input[type=date]]:min-w-36">
                 <input type="hidden" name="id" value={job.id} /><input type="hidden" name="back" value={here} />
                 <RepeatFields {...(rule ?? {})} freq={job.asNeeded ? "AS_NEEDED" : rule?.freq} startsOn={rule?.startsOn || (dateOnly(job.recurrenceStartsOn) ?? today)} />
                 <div className="grid grid-cols-2 gap-3">
@@ -338,9 +341,9 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                 {people.length > 0 && <PeopleChips people={people} checked={job.defaultAssigneeIds} legend="Assign" />}
                 <Button variant="secondary">Update schedule</Button>
                 <p className="text-xs text-ink-soft">Future visits nobody has touched are rebuilt with this time and these people. Done, moved or re-priced visits stay as they are.</p>
-              </form>
+              </KeepForm>
               {!closed && !job.asNeeded && (
-                <form action={recurringPause} className="mt-4 border-t border-line-soft pt-4">
+                <KeepForm action={recurringPause} className="mt-4 border-t border-line-soft pt-4">
                   <input type="hidden" name="id" value={job.id} /><input type="hidden" name="back" value={here} />
                   <h3 className="mb-2 text-sm font-semibold">Pause for a while</h3>
                   <div className="grid grid-cols-2 gap-3">
@@ -352,7 +355,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                     {job.pausedFrom && <Button variant="secondary" name="resume" value="1" formNoValidate>Resume</Button>}
                   </div>
                   <p className="mt-2 text-xs text-ink-soft">No visits are created between these days (both included). Visits already done, moved or re-priced stay.{fixedMonthly && " A month that is paused from its first day to its last is not invoiced."}</p>
-                </form>
+                </KeepForm>
               )}
             </Card>
           )}
@@ -388,4 +391,5 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
       </div>
     </>
   );
-}
+}import { KeepForm } from "@/components/keep-form";
+

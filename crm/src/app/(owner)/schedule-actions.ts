@@ -8,9 +8,9 @@ import { addDays, fromLocalInput } from "@/server/dates";
 import { db } from "@/server/db";
 import { createTask, deleteTask, moveTask, REPEATS, setTaskDone, updateTask, type Repeat, type TaskInput } from "@/server/ops/tasks";
 import { moveVisit, rescheduleVisitTimed, setVisitAssignees } from "@/server/ops/visits";
-import { TransitionError } from "@/server/status/visit";
 import { conflicts } from "@/server/availability";
 import { loadAvailability } from "@/server/schedule-data";
+import { parsedField, refused, type Refusal } from "@/server/refused";
 import { safePath } from "@/server/safe-path";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
@@ -64,8 +64,7 @@ export async function assignPeople(f: FormData) {
 
 function taskInput(f: FormData): TaskInput {
   const allDay = f.get("allDay") === "on" || !str(f, "startTime");
-  const date = str(f, "date") || null;
-  if (date) day.parse(date);
+  const date = str(f, "date") ? parsedField(f, "date", z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Check the date")) : null;
   const at = (t: string) => (date && t ? fromLocalInput(`${date}T${t}`) : null);
   const repeat = (Object.keys(REPEATS) as Repeat[]).find((r) => r === str(f, "repeat")) ?? null;
   return {
@@ -76,20 +75,15 @@ function taskInput(f: FormData): TaskInput {
   };
 }
 
-const fail = (path: string, e: unknown) => {
-  if (e instanceof TransitionError || e instanceof z.ZodError) redirect(`${path}${path.includes("?") ? "&" : "?"}error=${encodeURIComponent(e instanceof z.ZodError ? "Check the date and times" : e.message)}`);
-  throw e;
-};
 const safe = (p: string, d: string) => safePath(p, d);
 
-export async function taskSave(f: FormData) {
+/** The task form (KeepForm). */
+export async function taskSave(f: FormData): Promise<Refusal | void> {
   const user = await requireOwner();
   const id = str(f, "id");
   const back = safe(str(f, "back"), "/tasks");
-  try {
-    if (id) await updateTask(user, id, taskInput(f), str(f, "scope") === "future" ? "future" : "one");
-    else await createTask(user, taskInput(f));
-  } catch (e) { fail(id ? `/tasks/${id}` : "/tasks/new", e); }
+  const no = await refused(async () => (id ? updateTask(user, id, taskInput(f), str(f, "scope") === "future" ? "future" : "one") : createTask(user, taskInput(f))));
+  if (no) return no;
   revalidatePath("/", "layout");
   redirect(back);
 }

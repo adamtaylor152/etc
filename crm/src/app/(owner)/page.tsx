@@ -10,7 +10,9 @@ import { addDays, dateOnly, localDayStart, prettyDate, todayLocal, toDbDate } fr
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
 import { autoPayInTrouble } from "@/server/billing/autopay";
+import { fixedToInvoice } from "@/server/ops/invoices";
 import { visitProgress } from "@/server/progress";
+import { JOB_STATUS_LABEL } from "@/server/status/job";
 import { clientName, jobsWithStatus } from "@/server/queries";
 import { dayProgress } from "@/server/runner";
 import { personName, team } from "@/server/schedule";
@@ -59,12 +61,13 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const monthStart = localDayStart(`${today.slice(0, 7)}-01`);
   const weekEnd = addDays(today, 7);
   const progress = await dayProgress(bid, today);
-  const [requests, quotes, jobs, invoices, unbilled, visitsToday, tasksToday, tasksOpen, toMatch, unread, paidThisMonth, weekVisits, people] = await Promise.all([
+  const [requests, quotes, jobs, invoices, unbilled, fixedDone, visitsToday, tasksToday, tasksOpen, toMatch, unread, paidThisMonth, weekVisits, people] = await Promise.all([
     db.request.findMany({ where: { businessId: bid, status: { in: ["NEW", "ASSESSMENT_SCHEDULED"] }, ...UNQUOTED }, select: { status: true, createdAt: true, assessmentAt: true } }),
     db.quote.findMany({ where: { businessId: bid, status: { in: ["DRAFT", "AWAITING_RESPONSE", "CHANGES_REQUESTED", "APPROVED"] } }, select: { status: true, totalCents: true } }),
     jobsWithStatus({ businessId: bid, closedAt: null }, today),
     db.invoice.findMany({ where: { businessId: bid, status: { in: ["DRAFT", "AWAITING_PAYMENT"] } }, include: { client: true } }),
     db.visitCharge.aggregate({ where: { businessId: bid, invoiceLineItemId: null }, _sum: { totalCents: true } }),
+    db.job.aggregate({ where: fixedToInvoice(bid), _sum: { totalCents: true } }),
     db.visit.findMany({ where: { businessId: bid, scheduledDate: toDbDate(today), state: { not: "CANCELLED" } }, include: { job: { include: { client: true } }, property: true, assignees: { include: { user: true } } }, orderBy: [{ startAt: "asc" }, { property: { routeSort: "asc" } }] }),
     db.task.findMany({ where: { businessId: bid, date: toDbDate(today) }, include: { assignees: { include: { user: true } } }, orderBy: { startAt: "asc" } }),
     db.task.count({ where: { businessId: bid, kind: "TASK", completedAt: null, date: { lte: toDbDate(today) } } }),
@@ -116,7 +119,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     { n: cnt(quotes, (q) => q.status === "CHANGES_REQUESTED"), label: ["quote with changes requested", "quotes with changes requested"], href: "/quotes?status=CHANGES_REQUESTED", icon: FileText },
     { n: jcount("LATE"), label: ["late visit", "late visits"], href: "/jobs?status=LATE", icon: Hammer, tone: "red" },
     { n: jcount("UNSCHEDULED"), label: ["unscheduled job", "unscheduled jobs"], href: "/jobs?status=UNSCHEDULED", icon: Hammer },
-    { n: jcount("ACTION_REQUIRED"), label: ["job with action required", "jobs with action required"], href: "/jobs?status=ACTION_REQUIRED", icon: Hammer },
+    { n: jcount("ACTION_REQUIRED"), label: ["job to book or close", "jobs to book or close"], href: "/jobs?status=ACTION_REQUIRED", icon: Hammer },
     { n: jcount("REQUIRES_INVOICING"), label: ["job to invoice", "jobs to invoice"], href: "/billing", icon: Receipt },
     { n: cnt(invoices, isPastDue), label: ["past-due invoice", "past-due invoices"], href: "/invoices?tab=PAST_DUE", icon: Receipt, tone: "red" },
     { n: cnt(invoices, autoPayInTrouble), label: ["failed auto-payment", "failed auto-payments"], href: "/billing", icon: Receipt, tone: "red" },
@@ -220,12 +223,12 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             { label: "Drafts", value: cnt(quotes, (q) => q.status === "DRAFT"), href: "/quotes?status=DRAFT" },
           ]} />
         <WorkCard title="Jobs" href="/jobs" color="bg-emerald-100 text-emerald-800" icon={<Hammer className="size-4" strokeWidth={1.75} />}
-          lead={{ label: "Requires invoicing", count: jcount("REQUIRES_INVOICING"), value: cad(unbilled._sum.totalCents ?? 0), href: "/billing" }}
+          lead={{ label: "Requires invoicing", count: jcount("REQUIRES_INVOICING"), value: cad((unbilled._sum.totalCents ?? 0) + (fixedDone._sum.totalCents ?? 0)), href: "/billing" }}
           rows={[
             { label: "Active", value: jobs.filter((j) => j.status !== "ARCHIVED").length, href: "/jobs" },
             { label: "Late", value: jcount("LATE"), href: "/jobs?status=LATE" },
             { label: "Unscheduled", value: jcount("UNSCHEDULED"), href: "/jobs?status=UNSCHEDULED" },
-            { label: "Action required", value: jcount("ACTION_REQUIRED"), href: "/jobs?status=ACTION_REQUIRED" },
+            { label: JOB_STATUS_LABEL.ACTION_REQUIRED, value: jcount("ACTION_REQUIRED"), href: "/jobs?status=ACTION_REQUIRED" },
           ]} />
         <WorkCard title="Invoices" href="/invoices" color="bg-blue/10 text-blue-deep" icon={<Receipt className="size-4" strokeWidth={1.75} />}
           lead={{ label: "Awaiting payment", count: owing.length, value: cad(owingCents), href: "/invoices" }}

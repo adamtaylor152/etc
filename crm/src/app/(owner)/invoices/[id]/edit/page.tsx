@@ -3,7 +3,6 @@ import { requireOwner } from "@/server/auth";
 import { notFound, redirect } from "next/navigation";
 import { Amount } from "@/components/billing/money";
 import { DetailHeader } from "@/components/detail-header";
-import { Flash } from "@/components/flash";
 import { LineItems } from "@/components/line-items";
 import { Badge, Button, Card, Field, Input, Textarea, inputCls, FormActions } from "@/components/ui";
 import { TERMS_LABEL, isCreditLine } from "@/server/billing/invoice";
@@ -15,10 +14,9 @@ import { invoiceUpdate } from "../../../billing-actions";
 
 export const metadata = { title: "Edit invoice" };
 
-export default async function EditInvoice({ params, searchParams }: PageProps<"/invoices/[id]/edit">) {
+export default async function EditInvoice({ params }: PageProps<"/invoices/[id]/edit">) {
   await requireOwner();
   const { id } = await params;
-  const sp = await searchParams;
   const bid = await businessId();
   const inv = await db.invoice.findFirst({ where: { id, businessId: bid }, include: { client: true, lineItems: { orderBy: { sortOrder: "asc" }, include: { charge: true } } } });
   if (!inv) notFound();
@@ -29,10 +27,9 @@ export default async function EditInvoice({ params, searchParams }: PageProps<"/
   return (
     <>
       <DetailHeader back={{ href: here, label: `Invoice #${inv.number}` }} kind="Invoice" status={<Badge>Draft</Badge>} title={`Edit invoice #${inv.number}`} sub={<>For {clientName(inv.client)}{inv.subject && <> · {inv.subject}</>}</>} />
-      <Flash error={sp.error} />
       <Card className="max-w-3xl">
-        <form action={invoiceUpdate} className="space-y-5">
-          <input type="hidden" name="id" value={inv.id} /><input type="hidden" name="back" value={`${here}/edit`} />
+        <KeepForm action={invoiceUpdate} className="space-y-5">
+          <input type="hidden" name="id" value={inv.id} />
           <div>
             <LineItems dated services={services.map((sv) => ({ id: sv.id, name: sv.name, unitPriceCents: sv.unitPriceCents }))} initial={inv.lineItems.filter((l) => !isCreditLine(l)).map((l) => ({
               id: l.id, name: l.name, desc: l.description ?? "", qty: String(Number(l.quantity)), price: (l.unitPriceCents / 100).toFixed(2), date: dateOnly(l.serviceDate) ?? "",
@@ -55,8 +52,9 @@ export default async function EditInvoice({ params, searchParams }: PageProps<"/
           </div>
           <Field label="Message to the client (optional)" hint="Shown on the invoice email and the invoice page."><Textarea name="message" rows={3} maxLength={2000} defaultValue={inv.message ?? ""} /></Field>
           <FormActions cancel={here} note="Nothing is sent until you send the invoice."><Button>Save draft</Button></FormActions>
-        </form>
+        </KeepForm>
       </Card>
     </>
   );
-}
+}import { KeepForm } from "@/components/keep-form";
+

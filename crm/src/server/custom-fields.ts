@@ -33,20 +33,20 @@ export function parseFieldValue(def: FieldDef, raw: unknown): FieldValue | undef
   if (s === "" || s == null) return undefined;
   switch (def.type) {
     case "TEXT":
-      if (typeof s !== "string") throw new TransitionError(`${def.name}: enter text`);
-      if (s.length > 500) throw new TransitionError(`${def.name}: keep it under 500 characters`);
+      if (typeof s !== "string") throw new TransitionError(`${def.name}: enter text`, `cf_${def.id}`);
+      if (s.length > 500) throw new TransitionError(`${def.name}: keep it under 500 characters`, `cf_${def.id}`);
       return s;
     case "NUMBER": {
       const n = typeof s === "number" ? s : typeof s === "string" && /^-?\d+(\.\d+)?$/.test(s.replaceAll(",", "")) ? Number(s.replaceAll(",", "")) : NaN;
-      if (!Number.isFinite(n) || Math.abs(n) > 1e9) throw new TransitionError(`${def.name}: enter a number`);
+      if (!Number.isFinite(n) || Math.abs(n) > 1e9) throw new TransitionError(`${def.name}: enter a number`, `cf_${def.id}`);
       return n;
     }
     case "YESNO":
       if (s === true || s === "yes") return true;
       if (s === false || s === "no") return false;
-      throw new TransitionError(`${def.name}: choose yes or no`);
+      throw new TransitionError(`${def.name}: choose yes or no`, `cf_${def.id}`);
     case "CHOICE":
-      if (typeof s !== "string" || !def.options.includes(s)) throw new TransitionError(`${def.name}: choose one of the listed choices`);
+      if (typeof s !== "string" || !def.options.includes(s)) throw new TransitionError(`${def.name}: choose one of the listed choices`, `cf_${def.id}`);
       return s;
   }
 }

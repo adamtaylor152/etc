@@ -1,11 +1,13 @@
 "use client";
 // New/Edit client, laid out like Jobber's: primary contact, phones (label + receives texts), emails, lead source,
 // tags, the owner's custom fields, communication preferences, additional contacts, and (new clients) a property address.
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { AddressField } from "./address-field";
 import { CustomFieldInputs, type FieldInput } from "./custom-field-inputs";
-import { Button, Card, Field, Notice, inputCls, FormActions } from "./ui";
+import { FieldError, KeepForm } from "./keep-form";
+import { Button, Card, Field, inputCls, FormActions } from "./ui";
+import type { Refusal } from "@/server/refused";
 
 type Phone = { number: string; label: string; sms: boolean };
 type Email = { address: string; label: string };
@@ -34,42 +36,39 @@ const Toggle = ({ checked, onChange, label, hint }: { checked: boolean; onChange
 const Hint = ({ children }: { children: React.ReactNode }) => <p className="-mt-2 mb-3 text-xs text-ink-soft">{children}</p>;
 const blankContact: Contact = { role: "", firstName: "", lastName: "", phone: "", email: "", isBilling: false, receivesTexts: false };
 
-export function ClientForm({ action, id, initial = emptyClient, isNew, mapsKey, communities, leadSources, phoneLabels, titles, error, fields = [] }: {
-  action: (f: FormData) => Promise<void>; id?: string; initial?: ClientFormValues; isNew: boolean; mapsKey?: string; fields?: FieldInput[];
-  communities: { code: string; name: string }[]; leadSources: string[]; phoneLabels: string[]; titles: string[]; error?: string;
+export function ClientForm({ action, id, initial = emptyClient, isNew, mapsKey, communities, leadSources, phoneLabels, titles, fields = [] }: {
+  action: (f: FormData) => Promise<Refusal | void>; id?: string; initial?: ClientFormValues; isNew: boolean; mapsKey?: string; fields?: FieldInput[];
+  communities: { code: string; name: string }[]; leadSources: string[]; phoneLabels: string[]; titles: string[];
 }) {
   const [v, setV] = useState(initial);
   const [showContacts, setShowContacts] = useState(initial.contacts.length > 0);
-  const payload = useRef<HTMLInputElement>(null);
   const set = <K extends keyof ClientFormValues>(k: K, val: ClientFormValues[K]) => setV((s) => ({ ...s, [k]: val }));
   const upd = <T,>(list: T[], i: number, patch: Partial<T>) => list.map((x, j) => (j === i ? { ...x, ...patch } : x));
 
-  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
-    const f = new FormData(e.currentTarget);
+  function save(f: FormData) {
     const num = (k: string) => (f.get(k) ? Number(f.get(k)) : null);
     const property = isNew && String(f.get("p_formatted") ?? "").trim() ? {
       formatted: String(f.get("p_formatted")), lat: num("p_lat"), lng: num("p_lng"), placeId: f.get("p_placeId") || null, postalCode: f.get("p_postalCode") || null,
       communityCode: f.get("p_communityCode") || null, accessNotes: f.get("p_accessNotes") || null, gateCode: f.get("p_gateCode") || null,
     } : undefined;
     const customFields = Object.fromEntries([...f.entries()].filter(([k]) => k.startsWith("cf_")).map(([k, x]) => [k.slice(3), String(x)]));
-    payload.current!.value = JSON.stringify({
+    f.set("payload", JSON.stringify({
       ...v, customFields, tags: v.tags.split(",").map((t) => t.trim()).filter(Boolean),
       contacts: v.contacts.map((c) => ({ ...c, role: c.role || undefined, phone: c.phone || undefined, email: c.email || undefined })),
       title: v.title || undefined, companyName: v.companyName || undefined, leadSource: v.leadSource || undefined, notes: v.notes || undefined, property,
-    });
+    }));
+    return action(f);
   }
 
   return (
-    <form action={action} onSubmit={onSubmit}>
+    <KeepForm action={save}>
       {id && <input type="hidden" name="id" value={id} />}
-      <input ref={payload} type="hidden" name="payload" />
-      {error && <Notice tone="bad">{error}</Notice>}
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <div className="space-y-5">
           <Card title="Primary contact">
             <div className="grid grid-cols-[5.75rem_minmax(0,1fr)] gap-3 sm:grid-cols-[5.75rem_minmax(0,1fr)_minmax(0,1fr)]">
               <Field label="Title"><select value={v.title} onChange={(e) => set("title", e.target.value)} className={sel}>{titles.map((t) => <option key={t} value={t}>{t || "None"}</option>)}</select></Field>
-              <Field label="First name"><input required value={v.firstName} onChange={(e) => set("firstName", e.target.value)} className={inputCls} /></Field>
+              <Field label="First name"><input name="firstName" required value={v.firstName} onChange={(e) => set("firstName", e.target.value)} className={inputCls} /></Field>
               <div className="max-sm:col-span-2"><Field label="Last name"><input value={v.lastName} onChange={(e) => set("lastName", e.target.value)} className={inputCls} /></Field></div>
             </div>
             <div className="mt-3"><Field label="Company name (optional)"><input value={v.companyName} onChange={(e) => set("companyName", e.target.value)} className={inputCls} /></Field></div>
@@ -80,9 +79,10 @@ export function ClientForm({ action, id, initial = emptyClient, isNew, mapsKey, 
               {v.phones.map((p, i) => (
                 <div key={i} className={`${rowCls} ${v.phones.length > 1 ? "grid-cols-[5rem_minmax(0,1fr)_auto_2rem] sm:grid-cols-[5.75rem_minmax(0,1fr)_auto_2.25rem]" : "grid-cols-[5.25rem_minmax(0,1fr)_auto] sm:grid-cols-[5.75rem_minmax(0,1fr)_auto]"}`}>
                   <select aria-label="Phone type" value={p.label} onChange={(e) => set("phones", upd(v.phones, i, { label: e.target.value }))} className={sel}>{phoneLabels.map((l) => <option key={l}>{l}</option>)}</select>
-                  <input aria-label="Phone number" type="tel" inputMode="tel" placeholder="(403) 555-0101" value={p.number} onChange={(e) => set("phones", upd(v.phones, i, { number: e.target.value }))} className={inputCls} />
+                  <input name="phone" aria-label="Phone number" type="tel" inputMode="tel" placeholder="(403) 555-0101" value={p.number} onChange={(e) => set("phones", upd(v.phones, i, { number: e.target.value }))} className={inputCls} />
                   <label className="flex min-h-10 items-center gap-1.5 text-[13px] font-medium sm:pl-1" title="This number can get text messages"><input type="checkbox" checked={p.sms} onChange={(e) => set("phones", upd(v.phones, i, { sms: e.target.checked }))} className="size-4" />Texts</label>
                   {v.phones.length > 1 && <button type="button" onClick={() => set("phones", v.phones.filter((_, j) => j !== i))} aria-label="Remove phone" className={del}><Trash2 className="size-4" aria-hidden /></button>}
+                  <div className="col-span-full empty:hidden"><FieldError name={`phone:${i}`} /></div>
                 </div>
               ))}
               <button type="button" onClick={() => set("phones", [...v.phones, { number: "", label: "Home", sms: false }])} className={add}><Plus className="size-4" aria-hidden />Add phone</button>
@@ -92,8 +92,9 @@ export function ClientForm({ action, id, initial = emptyClient, isNew, mapsKey, 
               {v.emails.map((m, i) => (
                 <div key={i} className={`${rowCls} ${v.emails.length > 1 ? "grid-cols-[5.25rem_minmax(0,1fr)_2.25rem] sm:grid-cols-[5.75rem_minmax(0,1fr)_2.25rem]" : "grid-cols-[5.25rem_minmax(0,1fr)] sm:grid-cols-[5.75rem_minmax(0,1fr)]"}`}>
                   <select aria-label="Email type" value={m.label} onChange={(e) => set("emails", upd(v.emails, i, { label: e.target.value }))} className={sel}>{["Main", "Work", "Billing", "Other"].map((l) => <option key={l}>{l}</option>)}</select>
-                  <input aria-label="Email" type="email" placeholder="name@example.com" value={m.address} onChange={(e) => set("emails", upd(v.emails, i, { address: e.target.value }))} className={inputCls} />
+                  <input name="email" aria-label="Email" type="email" placeholder="name@example.com" value={m.address} onChange={(e) => set("emails", upd(v.emails, i, { address: e.target.value }))} className={inputCls} />
                   {v.emails.length > 1 && <button type="button" onClick={() => set("emails", v.emails.filter((_, j) => j !== i))} aria-label="Remove email" className={del}><Trash2 className="size-4" aria-hidden /></button>}
+                  <div className="col-span-full empty:hidden"><FieldError name={`email:${i}`} /></div>
                 </div>
               ))}
               <button type="button" onClick={() => set("emails", [...v.emails, { address: "", label: "Work" }])} className={add}><Plus className="size-4" aria-hidden />Add email</button>
@@ -147,8 +148,9 @@ export function ClientForm({ action, id, initial = emptyClient, isNew, mapsKey, 
                       </div>
                       <input aria-label="Contact first name" placeholder="First name" value={c.firstName} onChange={(e) => set("contacts", upd(v.contacts, i, { firstName: e.target.value }))} className={inputCls} />
                       <input aria-label="Contact last name" placeholder="Last name" value={c.lastName} onChange={(e) => set("contacts", upd(v.contacts, i, { lastName: e.target.value }))} className={inputCls} />
-                      <input aria-label="Contact phone" type="tel" placeholder="Phone" value={c.phone} onChange={(e) => set("contacts", upd(v.contacts, i, { phone: e.target.value }))} className={inputCls} />
+                      <input name="contactPhone" aria-label="Contact phone" type="tel" placeholder="Phone" value={c.phone} onChange={(e) => set("contacts", upd(v.contacts, i, { phone: e.target.value }))} className={inputCls} />
                       <input aria-label="Contact email" type="email" placeholder="Email" value={c.email} onChange={(e) => set("contacts", upd(v.contacts, i, { email: e.target.value }))} className={inputCls} />
+                      <div className="col-span-full empty:hidden"><FieldError name={`contactPhone:${i}`} /></div>
                     </div>
                     <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[13px] font-medium">
                       <label className="flex min-h-8 items-center gap-1.5"><input type="checkbox" checked={c.isBilling} onChange={(e) => set("contacts", upd(v.contacts, i, { isBilling: e.target.checked }))} className="size-4" />Billing contact</label>
@@ -168,6 +170,6 @@ export function ClientForm({ action, id, initial = emptyClient, isNew, mapsKey, 
         <Button name="next" value="view" className="max-sm:px-3">Save client</Button>
         {isNew && <Button variant="secondary" name="next" value="another" className="max-sm:flex-1 max-sm:px-2.5">Save and create another</Button>}
       </FormActions>
-    </form>
+    </KeepForm>
   );
 }

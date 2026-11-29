@@ -7,6 +7,7 @@ import { db } from "./db";
 import { normalizeAddress } from "./booking/create";
 import { communityFor } from "./communities";
 import { logActivity } from "./records";
+import { parsed } from "./refused";
 import { toE164 } from "./sms";
 import { adoptTexts } from "./ops/texts";
 import { TransitionError } from "./status/visit";
@@ -18,7 +19,7 @@ const Contact = z.object({
   phone: z.string().trim().max(40).optional(), email: z.string().trim().toLowerCase().max(200).optional(), isBilling: z.boolean().default(false), receivesTexts: z.boolean().default(false),
 });
 export const PropertyInput = z.object({
-  formatted: z.string().trim().min(3).max(300), label: z.string().trim().max(60).optional(),
+  formatted: z.string().trim().min(3, "Enter the address").max(300, "Keep the address to 300 characters"), label: z.string().trim().max(60).optional(),
   lat: z.number().nullish(), lng: z.number().nullish(), placeId: z.string().max(300).nullish(), postalCode: z.string().max(12).nullish(),
   communityCode: z.string().max(10).nullish(), accessNotes: z.string().max(1000).nullish(), gateCode: z.string().max(60).nullish(),
   petNotes: z.string().max(300).nullish(), hazards: z.string().max(500).nullish(),
@@ -44,7 +45,7 @@ export function cleanContactPoints(input: Pick<ClientInput, "phones" | "emails">
   const phones = input.phones.filter((p) => p.number).map((p) => ({ ...p, number: toE164(p.number) ?? p.number }))
     .filter((p) => !seenP.has(p.number) && seenP.add(p.number));
   const emails = input.emails.filter((e) => e.address);
-  for (const e of emails) if (!z.email().safeParse(e.address).success) throw new TransitionError(`“${e.address}” isn't an email address`);
+  for (const e of emails) if (!z.email().safeParse(e.address).success) throw new TransitionError(`“${e.address}” isn't an email address`, `email:${input.emails.indexOf(e)}`);
   return { phones, emails: emails.filter((e) => !seenE.has(e.address) && seenE.add(e.address)) };
 }
 
@@ -61,8 +62,21 @@ export async function propertyData(businessId: string, clientId: string, p: z.in
 
 type Actor = { id: string; businessId: string };
 
-export async function saveClient(user: Actor, raw: unknown, clientId?: string) {
-  const input = ClientInput.parse(raw);
+/** A number someone typed that can't be a phone number is refused on its box. One already saved (`known`) stays as it is. */
+function checkPhones(list: { number?: string }[], known: (string | null | undefined)[], field: string) {
+  const bad = list.findIndex((p) => p.number && !toE164(p.number) && !known.includes(p.number));
+  if (bad >= 0) throw new TransitionError("Enter a 10-digit phone number", `${field}:${bad}`);
+}
+
+/** `anyPhone`: an import keeps a number it can't read (an extension, another country) rather than losing the client. */
+export async function saveClient(user: Actor, raw: unknown, clientId?: string, { anyPhone = false } = {}) {
+  const input = parsed(ClientInput, raw, { property: "p_formatted" });
+  if (!anyPhone) {
+    const was = clientId ? await db.client.findFirst({ where: { id: clientId, businessId: user.businessId }, include: { contacts: true } }) : null;
+    const known = was ? [was.phone, ...(Array.isArray(was.phones) ? (was.phones as { number?: string }[]).map((p) => p.number) : []), ...was.contacts.map((c) => c.phone)] : [];
+    checkPhones(input.phones, known, "phone");
+    checkPhones(input.contacts.map((c) => ({ number: c.phone })), known, "contactPhone");
+  }
   const { phones, emails } = cleanContactPoints(input);
   const data = {
     title: input.title || null, firstName: input.firstName, lastName: input.lastName, companyName: input.companyName || null,

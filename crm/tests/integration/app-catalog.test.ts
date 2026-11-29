@@ -53,10 +53,8 @@ describe("app catalog: price book", () => {
   });
 
   it("refuses a bad form with the web's message, and a checklist from elsewhere", async () => {
-    await expect(saveService(owner, null, fields({ name: " " }))).rejects.toThrow(ZodError);
-    const e = await saveService(owner, null, fields({ pricingMode: "FIXED", price: "" })).catch((x) => x);
-    expect(e).toBeInstanceOf(ZodError);
-    expect((e as ZodError).issues[0].message).toBe("A fixed-price service needs a price (or choose Quote)");
+    await expect(saveService(owner, null, fields({ name: " " }))).rejects.toMatchObject({ message: "Give the service a name", field: "name" });
+    await expect(saveService(owner, null, fields({ pricingMode: "FIXED", price: "" }))).rejects.toMatchObject({ message: "A fixed-price service needs a price (or choose Quote)", field: "price" });
     expect(await checklistOk(bid, "nope")).toBe(false);
     await expect(saveService(owner, null, fields({ checklistTemplateId: "nope" }))).rejects.toThrow();
     expect(await serviceDetail(bid, "nope")).toBeNull();

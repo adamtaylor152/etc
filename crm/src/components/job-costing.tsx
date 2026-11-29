@@ -27,7 +27,7 @@ export async function JobCosting({ businessId, jobId, people, back }: { business
         <div><dt className="font-medium text-ink-soft">{legend("bg-emerald-600", "Profit")}</dt><dd className="mt-0.5 text-sm font-semibold tabular-nums">{cad(p.profitCents)}</dd></div>
       </dl>
       {p.uncosted.length > 0 && <p className="-mt-2 mb-4 text-sm text-ink-soft">No hourly cost is set for {p.uncosted.map((u, i) => <span key={u.id}>{i > 0 && " or "}<Link href={`/settings/team/${u.id}?tab=profile`} className="font-semibold text-blue hover:text-blue-deep">{u.name}</Link></span>)}, so their time counts as $0.</p>}
-      <div className="grid gap-x-8 gap-y-6 border-t border-line-soft pt-4 md:grid-cols-2">
+      <div className="grid gap-x-8 gap-y-6 border-t border-line-soft pt-4 md:grid-cols-2 [&>*]:min-w-0">
         <div>
           <h3 className="mb-1 text-sm font-semibold">Time</h3>
           <ul className="mb-3 divide-y divide-line-soft text-sm">
@@ -42,7 +42,7 @@ export async function JobCosting({ businessId, jobId, people, back }: { business
           </ul>
           <form action={timeAdd} className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="jobId" value={jobId} /><input type="hidden" name="back" value={back} />
-            <select name="userId" aria-label="Person" className={`${inp} min-w-0 flex-1`}>{people.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+            <select name="userId" aria-label="Person" className={`${inp} min-w-0 max-w-full flex-1`}>{people.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
             <input name="date" type="date" defaultValue={todayLocal()} aria-label="Date" className={inp} />
             <input name="hours" required placeholder="1.5 or 1:30" aria-label="Hours (1.5 or 1:30)" className={`${inp} w-28!`} />
             <button className={btn("secondary")}>Add time</button>

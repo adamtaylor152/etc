@@ -2,7 +2,7 @@
 import { requireOwner } from "@/server/auth";
 import { notFound } from "next/navigation";
 import { DetailHeader } from "@/components/detail-header";
-import { Flash } from "@/components/flash";
+import { KeepForm } from "@/components/keep-form";
 import { Button, ButtonLink, Card, Empty, Field, Input, inputCls, FormActions } from "@/components/ui";
 import { dateOnly, prettyDate, todayLocal } from "@/server/dates";
 import { businessId, db } from "@/server/db";
@@ -29,8 +29,7 @@ export default async function Collect({ params, searchParams }: PageProps<"/clie
   return (
     <>
       <DetailHeader back={{ href: `/clients/${id}`, label: clientName(c) }} title="Collect payment" sub={<>From {clientName(c)}{owing > 0 && <> · <span className="tabular-nums">{cad(owing)}</span> owing on {sent.length} invoice{sent.length === 1 ? "" : "s"}</>}{drafts > 0 && <>{owing > 0 ? ", plus " : " · "}<span className="tabular-nums">{cad(drafts)}</span> in drafts</>}</>} />
-      <Flash error={sp.error} />
-      <form action={collectPayments} className="max-w-3xl">
+      <KeepForm action={collectPayments} className="max-w-3xl">
         <input type="hidden" name="clientId" value={id} />
         <Card className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-3">
@@ -66,7 +65,7 @@ export default async function Collect({ params, searchParams }: PageProps<"/clie
             <Button disabled={!open.length} title={open.length ? undefined : "There are no open invoices to pay"}>Save payment</Button>
           </FormActions>
         </Card>
-      </form>
+      </KeepForm>
     </>
   );
 }

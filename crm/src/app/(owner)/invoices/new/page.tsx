@@ -7,6 +7,7 @@ import { ClientPick } from "@/components/client-pick";
 import { DetailHeader } from "@/components/detail-header";
 import { Flash } from "@/components/flash";
 import { LineItems } from "@/components/line-items";
+import { KeepForm } from "@/components/keep-form";
 import { Button, Card, Field, Input, figure, inputCls, FormActions } from "@/components/ui";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
@@ -61,7 +62,7 @@ export default async function NewInvoice({ searchParams }: PageProps<"/invoices/
             ) : <p className="text-sm text-ink-soft">Nothing unbilled. Completed visits add charges here automatically.</p>}
           </Card>
           <Card title="Custom invoice">
-            <form action={invoiceCustom} className="space-y-4">
+            <KeepForm action={invoiceCustom} className="space-y-4">
               <input type="hidden" name="clientId" value={client.id} />
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Subject"><Input name="subject" placeholder="e.g. Fall cleanup" /></Field>
@@ -72,7 +73,7 @@ export default async function NewInvoice({ searchParams }: PageProps<"/invoices/
               {client.properties.length > 1 && <Field label="Property"><select name="propertyId" className={inputCls}>{client.properties.map((p) => <option key={p.id} value={p.id}>{p.formatted}</option>)}</select></Field>}
               <LineItems services={services.map((sv) => ({ id: sv.id, name: sv.name, description: sv.description, unitPriceCents: sv.unitPriceCents }))} />
               <FormActions cancel={`/clients/${client.id}`} note="Saves as a draft. Send it, text it, or collect payment from the invoice page."><Button variant={ready ? "secondary" : "primary"}>Save draft invoice</Button></FormActions>
-            </form>
+            </KeepForm>
           </Card>
         </div>
       </div>

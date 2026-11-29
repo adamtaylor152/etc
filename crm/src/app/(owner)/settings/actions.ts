@@ -22,7 +22,12 @@ async function save(page: string, fn: () => Promise<unknown>): Promise<Result> {
   revalidatePath("/", "layout");
   redirect(`${page}?saved=1`);
 }
-const num = (f: FormData, k: string, or: string, name: string) => { const n = Number(s(f, k) || or); if (!Number.isFinite(n)) throw new TransitionError(`Check ${name} and try again`); return n; };
+/** A number the form shows. A blank or wrong one is refused on its box: it never goes back quietly to what it was. */
+const num = (f: FormData, k: string, what: string, min: number, max: number) => {
+  const v = s(f, k), n = Number(v);
+  if (!v || !(n >= min && n <= max)) throw new TransitionError(`${what}: enter a number from ${min} to ${max}`, k);
+  return n;
+};
 
 export async function saveBusiness(f: FormData): Promise<Result> {
   const user = await requireOwner();
@@ -35,7 +40,7 @@ export async function saveBusiness(f: FormData): Promise<Result> {
 export async function saveTax(f: FormData): Promise<Result> {
   const user = await requireOwner();
   return save("/settings/payments", async () => settingsOps.saveTax(user, {
-    taxRegistered: f.get("taxRegistered") === "on", taxNumber: opt(s(f, "taxNumber")), taxRatePct: num(f, "taxRate", "5", "the GST rate"),
+    taxRegistered: f.get("taxRegistered") === "on", taxNumber: opt(s(f, "taxNumber")), taxRatePct: num(f, "taxRate", "The GST rate", 0, 30),
     pricesIncludeTax: f.get("pricesIncludeTax") === "on", terms: z.enum(settingsOps.TERMS).parse(s(f, "terms")),
   }));
 }
@@ -44,32 +49,26 @@ export async function saveTax(f: FormData): Promise<Result> {
 export async function saveAutomations(f: FormData): Promise<Result> {
   const user = await requireOwner();
   const toggles = Object.fromEntries(f.getAll("keys").map(String).filter((k) => k in SETTING_LABELS).map((k) => [k, f.get(k) === "on"]));
-  const days = Object.fromEntries(Object.values(SETTING_DAYS).filter((k) => s(f, k)).map((k) => [k, s(f, k)]));
   const grace = s(f, "autoPayGraceDays"), fee = s(f, "lateFeeDollars"), pct = s(f, "lateFeePercent");
   const lateFee = { ...(fee ? { lateFeeCents: Math.round(Number(fee) * 100) } : {}), ...(pct ? { lateFeeBps: Math.round(Number(pct) * 100) } : {}) }; // blank = keep it
-  return save(safePath(s(f, "back"), "/settings"), () => {
+  return save(safePath(s(f, "back"), "/settings"), async () => {
+    const days = Object.fromEntries(Object.values(SETTING_DAYS).filter((k) => f.has(k)).map((k) => [k, String(num(f, k, "Days", 1, 60))]));
     if (f.has("lateFeeDollars") && (!fee || !pct)) throw new TransitionError("Enter the late fee in dollars and percent (0 for none)", fee ? "lateFeePercent" : "lateFeeDollars");
     if (f.has("autoPayGraceDays") && !/^([0-9]|1[0-4])$/.test(grace)) throw new TransitionError("The auto-pay wait is a whole number of days from 0 to 14", "autoPayGraceDays");
     return settingsOps.saveAutomations(user, { toggles, days, lateFee, autoPayGraceDays: grace ? Number(grace) : undefined });
   });
 }
 
-const n = (f: FormData, k: string) => s(f, k) || undefined; // blank number = keep the default
-
 /** Review requests and referral rewards. */
 export async function saveReviews(f: FormData): Promise<Result> {
   const user = await requireOwner();
   const on = (k: string) => f.get(k) === "on";
-  const range = (k: string, what: string, min: number, max: number) => { const v = s(f, k); if (v && !(Number(v) >= min && Number(v) <= max)) throw new TransitionError(`${what} is from ${min} to ${max}`, k); };
-  return save("/settings/reviews", async () => {
-    range("reviewDelayHours", "Hours after a visit", 1, 240); range("reviewCapMonths", "Months between asks", 1, 36); range("reviewRatedMonths", "Months since a rating", 1, 60); range("reviewFollowUpDays", "Days before the reminder", 1, 30);
-    return settingsOps.patchSettings(user, {
-    reviewRequests: on("reviewRequests"), reviewDelayHours: Number(f.get("reviewDelayHours") || 24),
-    referralRewardCents: Math.round(Number(f.get("referralReward") || 0) * 100), referralDiscountCents: Math.round(Number(f.get("referralDiscount") || 0) * 100),
-    reviewTrigger: f.get("reviewTrigger") === "every" ? "every" : "first", reviewCapMonths: n(f, "reviewCapMonths"), reviewRatedMonths: n(f, "reviewRatedMonths"),
-    reviewFollowUp: on("reviewFollowUp"), reviewFollowUpDays: n(f, "reviewFollowUpDays"),
-    });
-  });
+  return save("/settings/reviews", async () => settingsOps.patchSettings(user, {
+    reviewRequests: on("reviewRequests"), reviewDelayHours: num(f, "reviewDelayHours", "Hours after a visit", 1, 240),
+    referralRewardCents: Math.round(num(f, "referralReward", "The referrer’s credit", 0, 500) * 100), referralDiscountCents: Math.round(num(f, "referralDiscount", "The new client’s credit", 0, 500) * 100),
+    reviewTrigger: f.get("reviewTrigger") === "every" ? "every" : "first", reviewCapMonths: num(f, "reviewCapMonths", "Months between asks", 1, 36), reviewRatedMonths: num(f, "reviewRatedMonths", "Months since a rating", 1, 60),
+    reviewFollowUp: on("reviewFollowUp"), reviewFollowUpDays: num(f, "reviewFollowUpDays", "Days before the reminder", 1, 30),
+  }));
 }
 
 export async function saveSkipNotice(f: FormData): Promise<Result> {
@@ -80,30 +79,24 @@ export async function saveSkipNotice(f: FormData): Promise<Result> {
 /** The text to a caller nobody answered, and the hours it may go out. */
 export async function saveMissedCalls(f: FormData): Promise<Result> {
   const user = await requireOwner();
-  return save("/settings/calls", () => {
-    if (Number(n(f, "missedCallFromHour") ?? 8) >= Number(n(f, "missedCallToHour") ?? 20)) throw new TransitionError("Missed-call texts: the start hour has to be before the end hour");
-    return settingsOps.patchSettings(user, { missedCallText: f.get("missedCallText") === "on", missedCallFromHour: n(f, "missedCallFromHour"), missedCallToHour: n(f, "missedCallToHour") });
+  return save("/settings/calls", async () => {
+    const from = num(f, "missedCallFromHour", "The start hour", 0, 23), to = num(f, "missedCallToHour", "The end hour", 1, 24);
+    if (from >= to) throw new TransitionError("Missed-call texts: the start hour has to be before the end hour", "missedCallToHour");
+    return settingsOps.patchSettings(user, { missedCallText: f.get("missedCallText") === "on", missedCallFromHour: from, missedCallToHour: to });
   });
 }
 
 /** Route settings that aren't on/off switches (Settings › Route). */
-export async function saveRouteSettings(f: FormData) {
+export async function saveRouteSettings(f: FormData): Promise<Result> {
   const user = await requireOwner();
-  let error = "";
-  try { await settingsOps.patchSettings(user, { serviceMinutes: s(f, "serviceMinutes") || undefined }); } catch (e) { if (!(e instanceof TransitionError)) throw e; error = e.message; }
-  if (error) redirect(`/settings/route?error=${encodeURIComponent(error)}`);
-  revalidatePath("/", "layout");
-  redirect("/settings/route?saved=1");
+  return save("/settings/route", async () => settingsOps.patchSettings(user, { serviceMinutes: num(f, "serviceMinutes", "Minutes at a stop", 1, 240) }));
 }
 
 /** Snow pricing (the Snow page): the depth tiers a new plan starts from, and what a billable return visit costs. */
-export async function saveSnowPricing(f: FormData) {
+export async function saveSnowPricing(f: FormData): Promise<Result> {
   const user = await requireOwner();
-  let error = "";
-  try {
-    await settingsOps.saveSnowPricing(user, { cms: f.getAll("tierCm").map(String), adds: f.getAll("tierAdd").map(String), returnVisitPct: s(f, "returnVisitPct") });
-  } catch (e) { if (!(e instanceof TransitionError)) throw e; error = e.message; }
-  if (error) redirect(`/snow?error=${encodeURIComponent(error)}`);
+  const no = await refused(async () => settingsOps.saveSnowPricing(user, { cms: f.getAll("tierCm").map(String), adds: f.getAll("tierAdd").map(String), returnVisitPct: num(f, "returnVisitPct", "The return visit share", 0, 200) }));
+  if (no) return no;
   revalidatePath("/", "layout");
   redirect("/snow?saved=pricing");
 }
@@ -120,12 +113,12 @@ export async function saveCommunityOrder(f: FormData) {
 export async function saveSchedule(f: FormData): Promise<Result> {
   const user = await requireOwner();
   const labels = f.getAll("winLabel").map(String), froms = f.getAll("winFrom").map(String), tos = f.getAll("winTo").map(String), keys = f.getAll("winKey").map(String);
-  return save("/settings/schedule", () => settingsOps.saveSchedule(user, { reminderDaysBefore: s(f, "reminderDaysBefore"), reminderHour: s(f, "reminderHour"), windows: labels.map((label, i) => ({ key: keys[i], label, from: froms[i], to: tos[i] })) }));
+  return save("/settings/schedule", async () => settingsOps.saveSchedule(user, { reminderDaysBefore: num(f, "reminderDaysBefore", "Days before the visit", 1, 7), reminderHour: num(f, "reminderHour", "The hour", 6, 21), windows: labels.map((label, i) => ({ key: keys[i], label, from: froms[i], to: tos[i] })) }));
 }
 
 export async function saveSeason(f: FormData): Promise<Result> {
   const user = await requireOwner();
-  return save("/settings/snow", async () => settingsOps.saveSeason(user, { id: opt(s(f, "id")), name: s(f, "name"), startsOn: s(f, "startsOn"), endsOn: s(f, "endsOn"), defaultTriggerCm: num(f, "defaultTriggerCm", "2", "the trigger") }));
+  return save("/settings/snow", async () => settingsOps.saveSeason(user, { id: opt(s(f, "id")), name: s(f, "name"), startsOn: s(f, "startsOn"), endsOn: s(f, "endsOn"), defaultTriggerCm: num(f, "defaultTriggerCm", "The trigger", 0, 50) }));
 }
 
 export async function quoteTemplateRename(f: FormData) {

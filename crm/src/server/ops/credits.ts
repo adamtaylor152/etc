@@ -50,8 +50,8 @@ export async function recordPaymentKeepingExtra(user: Owner, input: { invoiceId:
     // Over by exactly the tip they picked on the invoice page: it's the tip.
     const tip = split.creditCents > 0 && split.creditCents === inv.tipChosenCents ? split.creditCents : 0;
     const appliedCents = split.appliedCents, creditCents = split.creditCents - tip;
-    if (appliedCents <= 0) throw new TransitionError("This invoice has nothing owing. Add the money as account credit on the client instead.");
-    if (creditCents > 0 && !input.keepExtra) throw new TransitionError(`That's ${cad(creditCents)} more than this invoice owes. Tick “keep the extra as account credit” to record it anyway.`);
+    if (appliedCents <= 0) throw new TransitionError("This invoice has nothing owing. Add the money as account credit on the client instead.", "amount");
+    if (creditCents > 0 && !input.keepExtra) throw new TransitionError(`That's ${cad(creditCents)} more than this invoice owes. Tick “keep the extra as account credit” to record it anyway.`, "amount");
     const p = await recordPayment(user, { invoiceId: inv.id, method: input.method, amountCents: appliedCents, reference: input.reference, note: input.note, tipCents: tip }, tx);
     if (p && creditCents > 0) {
       const reason = `Credit from overpayment on invoice #${inv.number}`;

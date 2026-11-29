@@ -17,6 +17,7 @@ import { env } from "@/server/env";
 import { addPush, cancelStorm, finishStorm, setSnowEnded, setStormDepth, startNewStorm, startStorm } from "@/server/ops/storms";
 import { TransitionError } from "@/server/status/visit";
 import { tiersFromRows } from "@/server/snow/tiers";
+import { parsedField, refused, type Refusal } from "@/server/refused";
 import { safePath } from "@/server/safe-path";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -25,7 +26,6 @@ const date = z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).t
 const cm = z.coerce.number().int().min(0).max(300);
 const bags = z.coerce.number().min(0).max(999).transform((b) => Math.round(b * 100) / 100);
 const cars = z.coerce.number().int().min(0).max(MAX_CARS);
-const dollars = z.coerce.number().min(0).max(100_000).transform((d) => Math.round(d * 100));
 
 async function run(f: FormData, fn: () => Promise<unknown>, said?: string) {
   try {
@@ -98,44 +98,47 @@ export async function visitDelete(f: FormData) {
 
 // ---------- jobs & plans ----------
 
+// The plan forms are KeepForms: what can't be saved comes back as a message on its field.
+const money = z.string().min(1, "Enter a price (0 for none)").pipe(z.coerce.number<string>("The price is from $0 to $100,000").min(0, "The price is from $0 to $100,000").max(100_000, "The price is from $0 to $100,000")).transform((d) => Math.round(d * 100));
+const CM = "The trigger is a whole number of cm, from 0 to 300";
+const planTerms = (f: FormData) => ({
+  triggerCm: str(f, "triggerCm") ? parsedField(f, "triggerCm", z.coerce.number(CM).int(CM).min(0, CM).max(300, CM)) : null,
+  pricePerPushCents: parsedField(f, "price", money), iceMelt: f.get("iceMelt") === "on", clearCars: f.has("clearCars") ? Number(str(f, "clearCars") || "0") : undefined, billing: planBilling(f), depthTiers: planTiers(f),
+});
+
 /** Billing fields of the plan forms. No "mode" field (the plan's billing is locked) = leave it alone. */
 function planBilling(f: FormData): PlanBilling | undefined {
   if (!f.has("mode")) return undefined;
-  const mode = z.enum(["PER_PUSH", "PER_EVENT", "SEASONAL"]).parse(str(f, "mode"));
+  const mode = parsedField(f, "mode", z.enum(["PER_PUSH", "PER_EVENT", "SEASONAL"], "Pick how it is billed"));
   if (mode !== "SEASONAL") return { mode };
   return {
-    mode, seasonalPriceCents: str(f, "seasonPrice") ? dollars.parse(str(f, "seasonPrice")) : null,
-    instalments: z.coerce.number().int().min(1).max(12).parse(str(f, "instalments") || "1"),
-    firstDueOn: date.parse(str(f, "firstDueOn")), addonsIncluded: f.get("addonsIncluded") === "on",
+    mode, seasonalPriceCents: str(f, "seasonPrice") ? parsedField(f, "seasonPrice", money) : null,
+    instalments: str(f, "instalments") ? parsedField(f, "instalments", z.coerce.number().int().min(1).max(12)) : 1,
+    firstDueOn: parsedField(f, "firstDueOn", date), addonsIncluded: f.get("addonsIncluded") === "on",
   };
 }
 
 /** Depth-tier rows of the plan forms; a form without them leaves the plan's tiers alone. */
 const planTiers = (f: FormData) => (f.has("tiersShown") ? tiersFromRows(f.getAll("tierCm").map(String), f.getAll("tierAdd").map(String)) : undefined);
 
-export async function planCreate(f: FormData) {
+export async function planCreate(f: FormData): Promise<Refusal | void> {
   const user = await requireOwner();
-  let job;
-  try {
-    job = await createSnowPlan(user, {
-      clientId: str(f, "clientId"), propertyId: str(f, "propertyId"),
-      triggerCm: str(f, "triggerCm") ? cm.parse(str(f, "triggerCm")) : null,
-      pricePerPushCents: dollars.parse(str(f, "price") || "30"), iceMelt: f.get("iceMelt") === "on", clearCars: cars.parse(str(f, "clearCars") || "0"), billing: planBilling(f), depthTiers: planTiers(f),
-    });
-  } catch (e) {
-    if (!(e instanceof TransitionError || e instanceof z.ZodError)) throw e;
-    redirect(`/jobs/new?client=${encodeURIComponent(str(f, "clientId"))}&kind=plan&error=${encodeURIComponent(e instanceof z.ZodError ? "Check the form and try again" : e.message)}`);
-  }
+  let id = "";
+  const no = await refused(async () => {
+    if (!str(f, "propertyId")) throw new TransitionError("Add a property for this client first");
+    id = (await createSnowPlan(user, { clientId: str(f, "clientId"), propertyId: str(f, "propertyId"), ...planTerms(f) })).id;
+  });
+  if (no) return no;
   revalidatePath("/", "layout");
-  redirect(`/jobs/${job.id}`);
+  redirect(`/jobs/${id}`);
 }
 
-export async function planUpdate(f: FormData) {
+export async function planUpdate(f: FormData): Promise<Refusal | void> {
   const user = await requireOwner();
-  await run(f, () => updatePlan(user, str(f, "id"), {
-    triggerCm: str(f, "triggerCm") ? cm.parse(str(f, "triggerCm")) : null,
-    pricePerPushCents: dollars.parse(str(f, "price")), iceMelt: f.get("iceMelt") === "on", extraWalk: f.get("extraWalk") === "on", oneVisitPerStorm: f.get("oneVisitPerStorm") === "on", clearCars: f.has("clearCars") ? cars.parse(str(f, "clearCars") || "0") : undefined, billing: planBilling(f), depthTiers: planTiers(f),
-  }));
+  const no = await refused(async () => updatePlan(user, str(f, "id"), { ...planTerms(f), extraWalk: f.get("extraWalk") === "on", oneVisitPerStorm: f.get("oneVisitPerStorm") === "on" }));
+  if (no) return no;
+  revalidatePath("/", "layout");
+  redirect(back(f));
 }
 
 export async function planPause(f: FormData) {

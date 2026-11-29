@@ -20,7 +20,7 @@ export default async function NewTask({ searchParams }: PageProps<"/tasks/new">)
   return (
     <>
       <DetailHeader back={{ href: back, label: "Back" }} title={s("kind") === "EVENT" ? "New calendar event" : "New task"} />
-      <TaskForm windows={(await getSettings(db, bid)).arrivalWindows} back={back} error={s("error") || undefined} team={people} client={client && { id: client.id, name: clientName(client) }}
+      <TaskForm windows={(await getSettings(db, bid)).arrivalWindows} back={back} team={people} client={client && { id: client.id, name: clientName(client) }}
         d={{ kind: s("kind") === "EVENT" ? "EVENT" : "TASK", title: "", instructions: "", clientId: client?.id ?? "", jobId: s("job"), date: s("date"), startTime: time, endTime: plusHour, allDay: !time, repeat: "", assigneeIds: [], series: false }} />
     </>
   );

@@ -2,6 +2,7 @@ import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { STORM } from "@/components/status";
 import { Flash } from "@/components/flash";
+import { KeepForm } from "@/components/keep-form";
 import { AnotherStorm } from "@/components/another-storm";
 import { Badge, Button, ButtonLink, Card, Empty, Field, Input, Notice, PageHeader, figure } from "@/components/ui";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -134,13 +135,13 @@ export default async function Snow({ searchParams }: PageProps<"/snow">) {
           <Card title="Snow pricing">
             {sp.saved === "pricing" && <Notice tone="good">Saved.</Notice>}
             {/* The tier rows are built for a wide form; in this side column they stack and their boxes narrow to fit. */}
-            <form action={saveSnowPricing} className="space-y-3 lg:[&_fieldset>div]:grid-cols-1! lg:[&_fieldset_input]:w-16!">
+            <KeepForm action={saveSnowPricing} className="space-y-3 lg:[&_fieldset>div]:grid-cols-1! lg:[&_fieldset_input]:w-16!">
               <DepthTierFields tiers={settings.depthTiers} hint="What a new plan starts with; each plan keeps its own copy, changed on its plan card. Plans you already have are not touched, and online bookings stay at the flat price the client saw." />
               <Field label="Billable return visit (% of the plan’s clearing price)" hint="A return visit is one more trip on the same storm (the city plough buried the driveway end). When you add one you choose included (no charge) or billable at this share of the plan’s base price.">
                 <Input name="returnVisitPct" type="number" inputMode="numeric" min={0} max={200} step={1} defaultValue={settings.returnVisitPct} className="w-28!" />
               </Field>
               <Button variant="secondary" className="w-full">Save snow pricing</Button>
-            </form>
+            </KeepForm>
           </Card>
           <Card title="Plan renewals">
             {sp.renewals === "0" ? <Notice>No new renewal emails to send: everyone here has already been asked, opted out, or has no working email.</Notice>

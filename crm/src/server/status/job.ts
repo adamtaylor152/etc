@@ -74,7 +74,7 @@ export function visitLinesLock(v: { state: VisitState; invoiced: boolean; isRedo
 
 export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   ARCHIVED: "Archived", REDO: "Redo", LATE: "Late", TODAY: "Today", REQUIRES_INVOICING: "Requires invoicing", UPCOMING: "Upcoming",
-  ON_PLAN: "Waiting for snow", PAUSED: "Paused", UNSCHEDULED: "Unscheduled", ACTION_REQUIRED: "Action required",
+  ON_PLAN: "Waiting for snow", PAUSED: "Paused", UNSCHEDULED: "Unscheduled", ACTION_REQUIRED: "Book or close", // nothing left to do or bill: book more, or close it
 };
 export const VISIT_STATUS_LABEL: Record<VisitStatus, string> = {
   COMPLETED: "Done", SKIPPED: "Skipped", CANCELLED: "Cancelled", IN_PROGRESS: "On site", EN_ROUTE: "On the way",

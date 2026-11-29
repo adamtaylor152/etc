@@ -97,14 +97,14 @@ export default async function Timesheets({ searchParams }: PageProps<"/timesheet
                 const cellB = "border-b border-line-soft";
                 return (
                   <tr key={p.id}>
-                    <th scope="row" className={`sticky left-0 z-10 whitespace-nowrap bg-white px-4 py-3 text-left font-semibold ${cellB}`}><span className="mr-2 inline-block size-2.5 rounded-full align-baseline" style={{ background: p.color }} aria-hidden /><Link href={`/settings/team/${p.id}`} className="hover:text-blue-deep">{p.name}</Link></th>
+                    <th scope="row" className={`sticky left-0 z-10 min-w-40 bg-white px-4 py-3 text-left font-semibold ${cellB}`}><span className="mr-2 inline-block size-2.5 rounded-full align-baseline" style={{ background: p.color }} aria-hidden /><Link href={`/settings/team/${p.id}`} className="hover:text-blue-deep">{p.name}</Link></th>
                     {days.map((d) => { const m = mine.filter((e) => local(e.startedAt) === d).reduce((n, e) => n + mins(e), 0); return <td key={d} className={`whitespace-nowrap px-1.5 py-3 text-right tabular-nums ${cellB} ${d === today ? "bg-tint" : ""}`}>{m ? hm(m) : <span className="text-ink-faint" aria-label="none">–</span>}</td>; })}
                     <td className={`whitespace-nowrap border-l border-line px-3 py-3 text-right font-semibold tabular-nums ${cellB}`}>{hm(ok + open)}</td>
                     <td className={`whitespace-nowrap px-3 py-3 text-right tabular-nums ${cellB} ${ok ? "font-medium text-emerald-700" : "text-ink-faint"}`}>{ok ? hm(ok) : "–"}</td>
                     <td className={`whitespace-nowrap px-3 py-3 text-right tabular-nums ${cellB} ${open ? "font-medium text-amber-800" : "text-ink-faint"}`}>{open ? hm(open) : "–"}</td>
                     <td className={`whitespace-nowrap px-3 py-3 text-right tabular-nums ${cellB} ${tips.get(p.id) ? "font-medium" : "text-ink-faint"}`}>{tips.get(p.id) ? cad(tips.get(p.id)!) : "–"}</td>
                     <td className={`px-4 py-2 ${cellB}`}>
-                      <span className="flex justify-end gap-1.5 whitespace-nowrap sm:flex-wrap">
+                      <span className="flex justify-end gap-1.5 whitespace-nowrap sm:min-w-48 sm:flex-wrap">
                         {mine.some((e) => e.endedAt && !e.approvedAt) && <form action={timeApprove}>{hid}<Button variant="secondary" className={small}><Check className="size-4 text-emerald-700" strokeWidth={2} aria-hidden />Approve week</Button></form>}
                         {ok > 0 && <form action={timeUnapprove}>{hid}<Button variant="secondary" className={small}>Un-approve</Button></form>}
                         {mine.length > 0 && <a href={who ? csv : `${csv}&person=${p.id}`} className={btn("secondary", "size-10 px-0! max-sm:size-11")} aria-label={`Download CSV for ${p.name}`} title="Download CSV"><Download className="size-4" strokeWidth={1.75} aria-hidden /></a>}

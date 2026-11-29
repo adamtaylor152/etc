@@ -2,7 +2,7 @@
 import { requireOwner } from "@/server/auth";
 import { ClientSelect } from "@/components/client-select";
 import { DetailHeader } from "@/components/detail-header";
-import { Flash } from "@/components/flash";
+import { KeepForm } from "@/components/keep-form";
 import { Button, Card, Field, Input, inputCls, Textarea, FormActions } from "@/components/ui";
 import { toLocalInput } from "@/server/dates";
 import { businessId, db } from "@/server/db";
@@ -22,9 +22,8 @@ export default async function NewCall({ searchParams }: PageProps<"/calls/new">)
     <>
       <DetailHeader back={{ href: back, label: "Back" }} title="Log a call" sub="Calls to (403) 656-8200 show up on their own within a few minutes. Use this for calls from your cell or to add notes." />
       <div className="max-w-xl">
-        <Flash error={sp.error} />
         <Card>
-          <form action={callLog} className="space-y-3">
+          <KeepForm action={callLog} className="space-y-3">
             <input type="hidden" name="back" value={back} />
             <Field label="Client">
               <ClientSelect initial={client && { id: client.id, name: clientName(client) }} />
@@ -38,7 +37,7 @@ export default async function NewCall({ searchParams }: PageProps<"/calls/new">)
             <Field label="When"><Input name="startedAt" type="datetime-local" defaultValue={toLocalInput(new Date())} /></Field>
             <Field label="Notes"><Textarea name="notes" rows={4} placeholder="What was it about? Next steps?" /></Field>
             <FormActions cancel={back}><Button>Save call</Button></FormActions>
-          </form>
+          </KeepForm>
         </Card>
       </div>
     </>

@@ -52,7 +52,7 @@ export default async function StormReport({ params }: PageProps<"/snow/[id]/repo
                       )}
                     </td>
                     <td className="py-2.5 pr-3 text-right">{r.push}</td>
-                    <td className="py-2.5 pr-3">{r.state === "SCHEDULED" ? "Not done" : VISIT_STATUS_LABEL[r.state]}{r.skipReason && <div className="text-xs text-ink-soft">{skipLabel(r.skipReason)}{r.skipNote && `: ${r.skipNote}`}</div>}</td>
+                    <td className="py-2.5 pr-3"><span className="whitespace-nowrap">{r.state === "SCHEDULED" ? "Not done" : VISIT_STATUS_LABEL[r.state]}</span>{r.skipReason && <div className="text-xs text-ink-soft">{skipLabel(r.skipReason)}{r.skipNote && `: ${r.skipNote}`}</div>}</td>
                     <td className="whitespace-nowrap py-2.5 pr-3">{r.arrived}</td>
                     <td className="whitespace-nowrap py-2.5 pr-3">{r.completed || r.skipped}</td>
                     <td className="whitespace-nowrap py-2.5 pr-3 text-right">{r.depthCm != null ? `${r.depthCm} cm` : ""}</td>
