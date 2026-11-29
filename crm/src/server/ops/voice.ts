@@ -5,7 +5,7 @@
 // A caller on a number we don't have says their account phone or address once (identify), then passes `account`.
 import { bookingMenu, bookingPrices, normalizeAddress, placeBooking } from "../booking/create";
 import { claimReschedule, clientMovesVisit, publicTimes, redoTimes, rescheduleTimes, slotText } from "../booking/slots";
-import { BookingError, bookingLabels, validate, whenText } from "../booking/validate";
+import { BookingError, bookingLabels, serviceLines, sizeFromCars, validate, whenText } from "../booking/validate";
 import { fmtMin, localParts } from "../availability";
 import { addDays, dateOnly, dayWord, prettyDate, prettyDateTime, todayLocal, toDbDate } from "../dates";
 import { claimConversation, openRecord } from "../conversations";
@@ -24,11 +24,14 @@ import { windowHint } from "../windows";
 import { logActivity, nextNumber } from "../records";
 import { textStopped } from "./calls";
 import { callById } from "./call-summary";
+import { SIZES, currentCharge } from "./drive-size";
+import { updatePlan } from "./jobs";
 import { officeFromAssistant } from "./softphone";
 import { bookRedo, REDO_HOURS, redoRefusal } from "./redo";
 import { snowAnswer, snowWeek, snowWords, spokenDay } from "./snow-answer";
 import { stormStatus } from "./storm-status";
 import { adoptTexts, clientByPhone } from "./texts";
+import { addOnServices, addVisitExtra } from "./visits";
 
 export const voiceEnabled = () => !!process.env.TELNYX_ASSISTANT_ID;
 /** Does the phone line (TeXML) run at all: for the assistant, the browser phone, or both. */
@@ -150,6 +153,8 @@ export function sameAddress(said: string, onFile: string) {
 
 const HOUR = 3_600_000;
 const str = (v: unknown, max = 300) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+/** A yes/no the model passed (sometimes as text); undefined when it didn't say. */
+const bool = (v: unknown) => (v === true || v === "true" ? true : v === false || v === "false" ? false : undefined);
 /** Addresses for the assistant to say: on a call (it has a call id; a text conversation doesn't) the house number is in words. */
 const onCall = (callId: string) => callId.startsWith("v3:");
 const place = (formatted: string, callId: string) => sayAddress(formatted, onCall(callId));
@@ -160,7 +165,13 @@ async function whoIs(businessId: string, caller: string, a: Args) {
   return id ? db.client.findFirst({ where: { id, businessId, archivedAt: null } }) : clientByPhone(businessId, caller);
 }
 const addressesOf = async (clientId: string) =>
-  (await db.property.findMany({ where: { clientId }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }], select: { id: true, formatted: true } }));
+  (await db.property.findMany({ where: { clientId }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }], select: { id: true, formatted: true, driveSize: true, extraWalk: true, sizeCheckedAt: true } }));
+
+/** Their every-snowfall plans still running. */
+const plansOf = (businessId: string, clientId: string) => db.job.findMany({
+  where: { businessId, clientId, kind: "SNOW_PLAN", closedAt: null, season: { endsOn: { gte: toDbDate(todayLocal()) } } }, include: { property: true, lineItems: true },
+});
+const openPlan = async (businessId: string, clientId: string, propertyId: string) => (await plansOf(businessId, clientId)).some((p) => p.propertyId === propertyId);
 
 // ---------- the greeting (call start) ----------
 // ponytail: 10 cm is "a big storm"; tune if callers hear it too often (snowByDay's 1 mm water ≈ 1 cm is rough).
@@ -195,6 +206,11 @@ export function greeting(o: { firstName: string | null; snow: Outlook; storm?: s
 /** Forecast, but never slower than `ms` (Telnyx waits 1.5 s for the whole answer); a slow fetch still warms the cache. */
 const quickForecast = (ms: number) => Promise.race([forecast(), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
 
+// The model turns an address back into digits when it repeats one (even one the caller said), and the voice reads 128 as "one
+// hundred and twenty-eight". No tool is called before that, so the rule rides along with the call's instructions.
+export const HOUSE_NUMBERS = `House numbers: you are on a voice call and the voice reads digits as "one hundred and twenty-eight". So never write a house number in digits, even if the caller or a tool did: write it in words, in pairs, never with "hundred and". `
+  + `${["128", "129", "255", "105", "640", "1204"].map((n) => `${n} is "${sayNumber(n)}"`).join(", ")}. Only tool arguments use digits.`;
+
 /** Telnyx's dynamic variables at call start: {{greeting}} and what the instructions use. Values must be strings. */
 export async function callStart(businessId: string, caller: string | null, aloud = true, callId = "") {
   const today = todayLocal();
@@ -216,7 +232,7 @@ export async function callStart(businessId: string, caller: string | null, aloud
     next_snow: periods ? snowWords(snowWeek(periods, today), today) : "not known right now; call snow_forecast",
     storm: storm ?? "no storm being worked right now",
     office: tried ? "already tried on this call and nobody picked up: offer request_callback" : set.callOffice === "ring" ? "call ring_office" : "not taking calls: offer to take a message with request_callback",
-    extra_instructions: set.aiExtra || "none",
+    extra_instructions: [set.aiExtra, aloud && HOUSE_NUMBERS].filter(Boolean).join("\n") || "none",
   };
 }
 
@@ -267,9 +283,17 @@ export const tools: Record<string, Tool> = {
 
   /** What we do and what it costs (the price book), plus the arrival windows. */
   async services(bid) {
-    const [{ list }, s] = await Promise.all([bookingMenu(bid), getSettings(db, bid)]);
+    const [{ list, prices }, s] = await Promise.all([bookingMenu(bid), getSettings(db, bid)]);
     return {
       services: list.map((x) => ({ name: x.label, price: x.price ?? "quoted after a look", about: x.description ?? "" })),
+      // By cars, never by size name: "Standard" and "Large" mean nothing to a caller.
+      snow_shovelling: {
+        ask: ["How many cars fit in your driveway?", "Is it a corner lot, or is there a long stretch of sidewalk?", `Would you like ice melt for ${money(prices.iceMelt)} a visit?`],
+        one_time: { "1 or 2 cars": money(prices.once.STANDARD), "3 or more cars": money(prices.once.LARGE) },
+        every_snowfall: { "1 or 2 cars": money(prices.push.STANDARD), "3 or more cars": money(prices.push.LARGE) },
+        "acreage, back lane, shared or commercial": "quoted after a look",
+        add_ons_each_visit: { "corner lot or extra sidewalk": `+${money(prices.walk)}`, "ice melt": `+${money(prices.iceMelt)}` },
+      },
       arrival_windows: s.arrivalWindows.map((w) => `${w.label} (${windowHint(w)})`),
     };
   },
@@ -293,6 +317,16 @@ export const tools: Record<string, Tool> = {
     if (matches.length > 1) return { error: `That could be ${matches.map((p) => place(p.formatted, callId)).join(" or ")}. Ask which one, then call book with that address.` };
     const saved = matches[0];
     if (await limited(`voice-book:${caller}`, 3, HOUR)) return { error: "Too many bookings from this number. Offer request_callback." };
+    const picked = Array.isArray(a.services) ? a.services.map((s) => str(s, 80)) : [];
+    // Booking a plan they already have would change nothing, add-ons included.
+    if (saved && picked.includes("Snow shovelling") && str(a.plan, 40) === "Every snowfall" && await openPlan(bid, known!.id, saved.id)) {
+      return { error: "They already have an every-snowfall plan there. To add ice melt or extra sidewalk to it, call add_on. For anything else, call book without Snow shovelling." };
+    }
+    // Their place: a size checked on the map beats what they say; otherwise their answer, then what we have. Same as the client page.
+    const said_size = str(a.size, 20) === "Oversized" ? "Oversized" : sizeFromCars(a.cars) || str(a.size, 20);
+    const ours = saved?.driveSize ? SIZES[saved.driveSize].short : "", checked = !!saved?.sizeCheckedAt;
+    const size = checked ? ours : said_size || ours;
+    const extraWalk = checked ? saved!.extraWalk : bool(a.corner_lot) ?? saved?.extraWalk ?? false;
     const services = await db.service.findMany({ where: { businessId: bid, active: true, bookable: true }, select: { name: true, bookingLabel: true } });
     // Someone who identified as a client from another number: that number isn't saved as the client's, or it could be texted their account link.
     const theirs = !known || (await clientByPhone(bid, caller))?.id === known.id;
@@ -302,16 +336,16 @@ export const tools: Record<string, Tool> = {
       b = validate({
         name: str(a.name, 100) || (known ? clientName(known) : ""), email: known?.email || str(a.email, 200), phone: theirs ? caller : "", address: saved?.formatted ?? said, access: str(a.access),
         notes: `${str(a.notes, 1800)}\n(Booked with the assistant${theirs ? "" : `, from ${caller}`}.)`.trim(), plan: str(a.plan, 40), payment: str(a.payment, 20),
-        date: str(a.date, 10), size: str(a.size, 20), services: Array.isArray(a.services) ? a.services.map((s) => str(s, 80)) : [], icemelt: a.icemelt === true,
+        date: str(a.date, 10), size, extraWalk, services: picked, icemelt: bool(a.icemelt) ?? false,
       }, todayLocal(), bookingLabels(services), await bookingPrices(db, bid)); // the price book, like the website form
     } catch (e) {
-      if (e instanceof BookingError) return { error: `${e.message}. Allowed services: ${bookingLabels(services).join(", ")}. Payment: Cash or e-Transfer. Plan (snow): One-time visit or Every snowfall. Size (snow): Standard, Large or Oversized.` };
+      if (e instanceof BookingError) return { error: `${e.message}. Allowed services: ${bookingLabels(services).join(", ")}. Payment: Cash or e-Transfer. Plan (snow): One-time visit or Every snowfall. Snow: ask how many cars fit in the driveway (cars); size only for "Oversized" (acreage, back lane, shared or commercial).` };
       throw e;
     }
     const res = await placeBooking(b, slot, { businessId: bid, source: "PHONE", clientId: known?.id, propertyId: saved?.id, raw: { ...a, via: "phone assistant", caller } });
     if (!res) return { error: "That time just filled up. Call open_times and offer another." };
     await keepConversation(bid, caller, res.clientId, res.requestId);
-    return { ok: true, booking_number: res.number, estimate: b.estimate, where: place(b.address, callId), when: res.slot ? `On-site look ${slotText(res.slot)}` : whenText(b), confirmation: `Emailed to ${b.email}.`, ...(await stormOffer(b)) };
+    return { ok: true, booking_number: res.number, estimate: b.estimate, booked: serviceLines(b), where: place(b.address, callId), when: res.slot ? `On-site look ${slotText(res.slot)}` : whenText(b), confirmation: `Emailed to ${b.email}.`, ...(await stormOffer(b)) };
   },
 
   /** Their upcoming visits (with when we'll arrive) and what they owe. */
@@ -330,6 +364,46 @@ export const tools: Record<string, Tool> = {
       balance: money(owing), open_invoices: invoices.map((i) => i.number),
       pay: owing > 0 ? "Offer text_link: their page takes card payments. e-Transfer also works." : "Nothing owing.",
     };
+  },
+
+  /** Ice melt or extra sidewalk: on one visit (visit_id), or on every visit of their snow plan. Same rules as the client page. */
+  async add_on(bid, caller, a, callId = "") {
+    const c = await whoIs(bid, caller, a);
+    if (!c) return { error: "This number isn't on file. Ask if they're an existing client and call identify." };
+    const what = str(a.add_on, 20), on = bool(a.on) ?? true, visitId = str(a.visit_id, 40);
+    if (what !== "ice_melt" && what !== "extra_walk") return { error: "add_on must be ice_melt or extra_walk (corner lot or extra sidewalk)." };
+    if (await limited(`voice-addon:${caller}`, 10, HOUR)) return { error: "Too many changes just now. Offer request_callback." };
+    const label = what === "ice_melt" ? "Ice melt" : "Extra sidewalk";
+    const tell = async (where: string, path: string) => {
+      for (const to of env.ownerEmails) await enqueue(db, { businessId: bid, template: "owner.notice", to, priority: 2, props: { title: `${clientName(c)} turned ${label.toLowerCase()} ${on ? "on" : "off"}`, body: `With the assistant, for ${where}.`, path } });
+      kickOutbox();
+    };
+    try {
+      if (visitId) {
+        if (!on) return { error: "Taking it off one visit is for the office. Offer request_callback." };
+        const service = (await addOnServices(bid)).find((s) => s.key === what);
+        if (!service) return { error: "That add-on isn't offered right now. Offer request_callback." };
+        const e = await addVisitExtra(c, visitId, service.id);
+        await tell("one upcoming visit", `/visits/${visitId}`);
+        return { ok: true, added: e.name, price: `+${money(e.cents)}`, when: "that visit only" };
+      }
+      const said = writtenNumber(str(a.address)), at = said ? (await addressesOf(c.id)).filter((p) => sameAddress(said, p.formatted)).map((p) => p.id) : null;
+      const plans = (await plansOf(bid, c.id)).filter((p) => !at || at.includes(p.propertyId));
+      if (plans.length > 1) return { error: `Ask which address: ${plans.map((p) => place(p.property.formatted, callId)).join(" or ")}. Then call add_on with it.` };
+      const plan = plans[0];
+      if (!plan) return { error: "No every-snowfall plan found. For a one-time visit, get its visit_id from my_account and call add_on with it." };
+      const each = `each ${plan.snowBillingMode === "PER_EVENT" ? "storm" : "visit"}`, where = place(plan.property.formatted, callId);
+      const prices = await bookingPrices(db, bid), price = what === "ice_melt" ? prices.iceMelt : prices.walk;
+      const isOn = what === "ice_melt" ? plan.iceMelt : currentCharge(plan.lineItems).walk > 0;
+      if (isOn === on) return { ok: true, where, say: `${label} is already ${on ? "on" : "off"}; nothing changed.` };
+      if (plan.sizeHoldAt) return { error: "That plan is waiting on a price OK, so it can't be changed yet. Offer request_callback." };
+      await updatePlan({ businessId: bid, clientId: c.id }, plan.id, what === "ice_melt" ? { iceMelt: on } : { extraWalk: on });
+      await tell(plan.property.formatted, `/jobs/${plan.id}`);
+      return { ok: true, where, now: `${label} is ${on ? `on, +${money(price)} ${each}` : "off"}, from the next visit.` };
+    } catch (e) {
+      if (e instanceof TransitionError) return { error: `${e.message}. If they still want it, use request_callback.` };
+      throw e;
+    }
   },
 
   /** Open days and windows to move one of their visits to. */

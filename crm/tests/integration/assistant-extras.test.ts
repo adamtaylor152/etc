@@ -230,3 +230,69 @@ describe("snow_forecast", () => {
     expect((await snowAnswer(b.id, null, periods, (f) => f, "2026-06-01")).every_snowfall_plan).toContain("isn't running");
   });
 });
+
+describe("snow size and add-ons", () => {
+  const addOns = (businessId: string) => db.service.createMany({ data: [
+    { businessId, key: "ice_melt", name: "Ice melt", category: "ADDON", isAddon: true, unitPriceCents: 500, pricingMode: "FIXED" },
+    { businessId, key: "extra_walk", name: "Extra sidewalk (corner lot / long walk)", category: "ADDON", isAddon: true, unitPriceCents: 1000, pricingMode: "FIXED" },
+  ] });
+  const snow = async (businessId: string) => { await addOns(businessId); await db.service.create({ data: { businessId, key: "snow_once", name: "Snow shovelling", category: "SNOW", unitPriceCents: 3500, pricingMode: "FIXED", active: true, bookable: true } }); };
+  const job = { services: ["Snow shovelling"], payment: "Cash", name: "Sam Roe" };
+  const book = (bid: string, from: string, a: object) => tools.book(bid, from, { ...job, email: `${uid()}@example.com`, ...a });
+
+  it("books by how many cars fit, with the corner lot and ice melt", async () => {
+    const { id: bid } = await business();
+    await snow(bid);
+    const s = await tools.services(bid, "x", {});
+    expect(s.snow_shovelling).toMatchObject({ one_time: { "1 or 2 cars": "$35", "3 or more cars": "$50" }, add_ons_each_visit: { "corner lot or extra sidewalk": "+$10", "ice melt": "+$5" } });
+    const from = number(), once = { plan: "One-time visit", address: "5 Elm St SW" };
+    expect(await book(bid, from, { ...once, cars: 2, corner_lot: false, icemelt: false })).toMatchObject({ ok: true, estimate: "$35" });
+    expect(await book(bid, number(), { ...once, cars: "4", corner_lot: "true", icemelt: true })).toMatchObject({ ok: true, estimate: "$65", booked: ["Snow shovelling (One-time visit, large driveway, + extra sidewalk, + ice melt)"] });
+    expect(await book(bid, number(), { ...once, cars: 6, size: "Oversized", corner_lot: true })).toMatchObject({ ok: true, estimate: "Quote" });
+    const p = await db.property.findFirstOrThrow({ where: { businessId: bid, driveSize: "LARGE" } });
+    expect(p.extraWalk).toBe(true);
+    const lines = await db.jobLineItem.findMany({ where: { job: { propertyId: p.id } } });
+    expect(lines.reduce((t, l) => t + l.totalCents, 0)).toBe(6500); // what the estimate said is what the job charges
+
+    // Booking again: no answers keeps what we have; new answers replace it until someone has checked it on the map.
+    const c = await db.client.findFirstOrThrow({ where: { businessId: bid, phone: from } });
+    await db.property.updateMany({ where: { clientId: c.id }, data: { driveSize: "LARGE", extraWalk: true } });
+    expect(await book(bid, from, once)).toMatchObject({ estimate: "$60" });
+    expect(await db.property.findFirstOrThrow({ where: { clientId: c.id } })).toMatchObject({ driveSize: "LARGE", extraWalk: true });
+    await db.property.updateMany({ where: { clientId: c.id }, data: { sizeCheckedAt: new Date() } });
+    expect(await book(bid, from, { ...once, cars: 1, corner_lot: false })).toMatchObject({ estimate: "$60" });
+  });
+
+  it("turns add-ons on and off for a plan, and adds one to a single visit", async () => {
+    const { id: bid } = await business(), from = number();
+    await snow(bid);
+    const plan = { plan: "Every snowfall", address: "9 Oak St SW", cars: 2, date: todayLocal() };
+    expect(await book(bid, from, plan)).toMatchObject({ ok: true, estimate: "$30 / snowfall" });
+    const again = await book(bid, from, { ...plan, icemelt: true });
+    expect(again.error).toMatch(/add_on/);
+    expect(await db.job.count({ where: { businessId: bid } })).toBe(1);
+
+    expect(await tools.add_on(bid, from, { add_on: "ice_melt" })).toMatchObject({ ok: true, now: "Ice melt is on, +$5 each visit, from the next visit." });
+    expect((await tools.add_on(bid, from, { add_on: "ice_melt" })).say).toMatch(/already on/);
+    expect(await tools.add_on(bid, from, { add_on: "extra_walk", address: "9 Oak St" })).toMatchObject({ ok: true });
+    const j = await db.job.findFirstOrThrow({ where: { businessId: bid }, include: { lineItems: true, property: true } });
+    expect(j.iceMelt).toBe(true);
+    expect(j.property.extraWalk).toBe(true);
+    expect(j.lineItems.some((l) => l.name.startsWith("Extra sidewalk") && l.unitPriceCents === 1000)).toBe(true);
+    expect(await tools.add_on(bid, from, { add_on: "ice_melt", on: false })).toMatchObject({ ok: true });
+    expect((await db.job.findUniqueOrThrow({ where: { id: j.id } })).iceMelt).toBe(false);
+    await db.job.update({ where: { id: j.id }, data: { sizeHoldAt: new Date() } });
+    expect((await tools.add_on(bid, from, { add_on: "ice_melt" })).error).toMatch(/price OK/);
+
+    // One visit only, theirs only, and not twice.
+    await book(bid, from, { plan: "One-time visit", address: "77 Fir St SW", cars: 1 });
+    const visit = await db.visit.findFirstOrThrow({ where: { businessId: bid, job: { kind: "ONE_OFF" } } });
+    expect(await tools.add_on(bid, from, { add_on: "ice_melt", visit_id: visit.id })).toMatchObject({ ok: true, price: "+$5" });
+    expect((await tools.add_on(bid, from, { add_on: "ice_melt", visit_id: visit.id })).error).toMatch(/already part/);
+    const stranger = number();
+    await person(bid, stranger);
+    expect((await tools.add_on(bid, stranger, { add_on: "extra_walk", visit_id: visit.id })).error).toMatch(/can't be added/);
+    expect((await tools.add_on(bid, stranger, { add_on: "ice_melt" })).error).toMatch(/No every-snowfall plan/);
+    expect((await tools.add_on(bid, number(), { add_on: "ice_melt" })).error).toMatch(/isn't on file/);
+  });
+});
