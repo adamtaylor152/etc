@@ -118,7 +118,7 @@ export function ScheduleCalendar({ items, unscheduled, team, colors, initialDate
         </div>
         <button type="button" onClick={() => setShowDrawer(!showDrawer)} aria-expanded={showDrawer} aria-controls="unscheduled-drawer" className={btn("secondary", `${small} ml-auto`)}>
           {showDrawer ? <PanelRightClose {...ico} /> : <PanelRightOpen {...ico} />}Unscheduled
-          <span className={`rounded-full px-1.5 text-xs tabular-nums ${unscheduled.length ? "bg-amber-100 text-amber-900" : "bg-tint text-ink-soft"}`}>{figure(unscheduled.length)}</span>
+          {unscheduled.length > 0 && <span className="rounded-full bg-amber-100 px-1.5 text-xs tabular-nums text-amber-900">{figure(unscheduled.length)}</span>}
         </button>
       </div>
 

@@ -22,9 +22,19 @@ export const metadata = { title: "Home" };
 
 type TileRow = { label: string; count?: number; value: React.ReactNode; href: string };
 
-/** One workflow tile: the figure that matters most on top, the rest as aligned rows. Tiles in a row share a height. */
+/** One workflow tile: the figure that matters most on top, the rest as aligned rows, the ones at zero folded. Tiles in a row share a height. */
 function WorkCard({ title, icon, color, href, lead, rows }: { title: string; icon: React.ReactNode; color: string; href: string; lead: TileRow; rows: TileRow[] }) {
   const n = (c?: number) => (c == null ? null : <span className="ml-1 tabular-nums text-ink-soft">({figure(c)})</span>);
+  const zero = rows.filter((r) => (r.count ?? r.value) === 0);
+  const row = (r: TileRow) => (
+    <li key={r.label}>
+      <Link href={r.href} className="flex min-h-10 items-center justify-between gap-2 px-4 py-1.5 xl:px-3 2xl:px-4 hover:bg-tint max-sm:min-h-11">
+        <span className="min-w-0 text-ink-soft">{r.label}{n(r.count)}</span>
+        <span className="shrink-0 text-right font-semibold tabular-nums">{figure(r.value)}</span>
+      </Link>
+    </li>
+  );
+  const list = "divide-y divide-line-soft border-t border-line-soft text-sm xl:text-[13px] 2xl:text-sm";
   return (
     <section className="flex h-full flex-col rounded-xl border border-line bg-white shadow-card">
       <h2 className="font-display text-[0.95rem] font-semibold">
@@ -37,16 +47,13 @@ function WorkCard({ title, icon, color, href, lead, rows }: { title: string; ico
         <span className="block text-sm font-medium">{lead.label}{n(lead.count)}</span>
         <span className="mt-1 block font-display text-[1.7rem] font-semibold leading-none tabular-nums">{figure(lead.value)}</span>
       </Link>
-      <ul className="divide-y divide-line-soft border-t border-line-soft text-sm xl:text-[13px] 2xl:text-sm">
-        {rows.map((r) => (
-          <li key={r.label}>
-            <Link href={r.href} className="flex min-h-10 items-center justify-between gap-2 px-4 py-1.5 xl:px-3 2xl:px-4 hover:bg-tint max-sm:min-h-11">
-              <span className="min-w-0 text-ink-soft">{r.label}{n(r.count)}</span>
-              <span className="shrink-0 text-right font-semibold tabular-nums">{figure(r.value)}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {zero.length < rows.length && <ul className={list}>{rows.filter((r) => !zero.includes(r)).map(row)}</ul>}
+      {zero.length > 0 && (
+        <details className="border-t border-line-soft">
+          <summary className="flex min-h-10 items-center rounded-b-xl px-4 text-xs font-medium text-ink-soft xl:px-3 2xl:px-4 hover:text-navy max-sm:min-h-11">{zero.length} at zero</summary>
+          <ul className={list}>{zero.map(row)}</ul>
+        </details>
+      )}
     </section>
   );
 }

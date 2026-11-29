@@ -110,8 +110,8 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
   return (
     <div className="mx-auto max-w-3xl lg:max-w-6xl">
       <Link href={`/jobs/${v.jobId}`} className="-ml-1 mb-2 inline-flex min-h-8 max-sm:min-h-11 items-center gap-0.5 rounded-md pr-2 text-sm font-medium text-ink-soft hover:text-navy"><ChevronLeft className="size-4" aria-hidden />Job #{v.job.number}</Link>
-      {/* One column in phone order up to tablet; from lg the site facts sit left and the work (do it, price, people) right. */}
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+      {/* One column in phone order up to tablet (price and people last, by `order`); from lg the site facts, price and people sit left and the work right. */}
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="rounded-2xl bg-navy p-5 text-white lg:col-span-2 lg:p-6">
           <div className="flex items-start justify-between gap-3">
             <p className="text-sm font-medium text-sky">{v.snowEvent ? `${v.snowEvent.name}${v.pushNumber ? ` · push ${v.pushNumber}` : ""}` : v.job.title}{v.isRedo ? " · Redo" : v.isReturn && " · Return visit"}</p>
@@ -130,7 +130,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
         {sp.saved && <div className="lg:col-span-2 [&>p]:mb-0"><Notice tone="good">Saved.</Notice></div>}
         {sp.paid && <div className="lg:col-span-2 [&>p]:mb-0"><Notice tone="good">Payment recorded.</Notice></div>}
 
-        <div className="flex min-w-0 flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-5 max-lg:contents">
         {hasNotes && (
           <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950 sm:p-5">
             <h2 className="mb-1 flex items-center gap-2 font-display text-[0.95rem] font-semibold"><TriangleAlert className="size-4" aria-hidden />Before you start</h2>
@@ -175,9 +175,50 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
           {visitTime.length > 0 && <p className="mt-3 text-sm tabular-nums text-ink-soft">Logged: {visitTime.map((t) => `${personName(t.user)} ${hm(t.minutes ?? 0)}`).join(" · ")}</p>}
           {(took != null || usual != null) && <p className="mt-2 text-sm tabular-nums">{v.state === "COMPLETED" && took != null ? <>Took <span className="font-semibold">{took} min</span> on site{usual != null && ` (usually ${usual})`}.</> : usual != null ? `This address usually takes ${usual} min.` : null}</p>}
         </Card>
+
+        {/* Skipped or cancelled: the only charges are ones really made (kept because they are on an invoice). */}
+        {notDone && (
+          <Card className="max-lg:order-1" title={v.charges.length ? "What this visit charged" : "Charges"}>
+            {v.charges.length ? (
+              <ul className="divide-y divide-line-soft text-sm">{v.charges.map((c) => <li key={c.id} className="flex justify-between gap-2 py-2"><span>{c.name}</span><span className="font-semibold tabular-nums">{cad(c.totalCents)}</span></li>)}</ul>
+            ) : <p className="text-sm text-ink-soft">Nothing charged: {notDone}.</p>}
+          </Card>
+        )}
+        {!notDone && v.job.kind !== "SNOW_PLAN" && v.job.billingType === "PER_VISIT" && (
+          <Card className="max-lg:order-1" title={overrides ? "This visit’s own price" : "What this visit charges"}>
+            <ul className="divide-y divide-line-soft text-sm">
+              {priced.map((l, i) => <li key={i} className="flex justify-between gap-2 py-2"><span>{l.name}{Number(l.quantity) !== 1 && <span className="tabular-nums text-ink-soft"> × {Number(l.quantity)}</span>}</span><span className="font-semibold tabular-nums">{cad(Math.round(Number(l.quantity) * l.unitPriceCents))}</span></li>)}
+            </ul>
+            <p className="mt-2 text-xs text-ink-soft">{overrides ? `Changed for this visit only; job #${v.job.number} keeps its own prices.` : "From the job’s line items."}{linesLock && ` ${linesLock}.`}</p>
+            {!linesLock && (
+              <details className="mt-3">
+                <summary className="text-sm font-semibold text-blue hover:text-blue-deep">Change for this visit only</summary>
+                <KeepForm action={visitLinesSet} className="mt-3 space-y-3">
+                  <input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={here} />
+                  <LineItems services={services.map((s) => ({ id: s.id, name: s.name, description: s.description, unitPriceCents: s.unitPriceCents }))} label="Charged when this visit is done"
+                    initial={priced.map((l) => ({ name: l.name, desc: l.description ?? "", qty: String(Number(l.quantity)), price: String(l.unitPriceCents / 100) }))} />
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="secondary">Save for this visit</Button>
+                    {overrides && <Button variant="secondary" name="clear" value="1">Back to the job’s prices</Button>}
+                  </div>
+                </KeepForm>
+              </details>
+            )}
+          </Card>
+        )}
+
+        <Card title="Who’s on it" className="max-lg:order-1">
+          {people.length ? (
+            <form action={assignPeople} className="flex flex-wrap items-center gap-x-4 gap-y-3">
+              <input type="hidden" name="kind" value="visit" /><input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={`/visits/${v.id}`} />
+              <PeopleChips people={people} checked={v.assignees.map((a) => a.userId)} label="Who’s on it" />
+              <Button variant="secondary">Save</Button>
+            </form>
+          ) : <p className="text-sm text-ink-soft">Nobody on the team yet.</p>}
+        </Card>
         </div>
 
-        <div className="flex min-w-0 flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-5 max-lg:contents">
         {open ? (
           <>
             <Card title="Do the visit">
@@ -310,48 +351,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
         {/* Optional and not there: after the work, but still the place to collect one. */}
         {v.state === "COMPLETED" && !v.job.requireSignature && !signed && signature}
 
-        {/* Skipped or cancelled: the only charges are ones really made (kept because they are on an invoice). */}
-        {notDone && (
-          <Card title={v.charges.length ? "What this visit charged" : "Charges"}>
-            {v.charges.length ? (
-              <ul className="divide-y divide-line-soft text-sm">{v.charges.map((c) => <li key={c.id} className="flex justify-between gap-2 py-2"><span>{c.name}</span><span className="font-semibold tabular-nums">{cad(c.totalCents)}</span></li>)}</ul>
-            ) : <p className="text-sm text-ink-soft">Nothing charged: {notDone}.</p>}
-          </Card>
-        )}
-        {!notDone && v.job.kind !== "SNOW_PLAN" && v.job.billingType === "PER_VISIT" && (
-          <Card title={overrides ? "This visit’s own price" : "What this visit charges"}>
-            <ul className="divide-y divide-line-soft text-sm">
-              {priced.map((l, i) => <li key={i} className="flex justify-between gap-2 py-2"><span>{l.name}{Number(l.quantity) !== 1 && <span className="tabular-nums text-ink-soft"> × {Number(l.quantity)}</span>}</span><span className="font-semibold tabular-nums">{cad(Math.round(Number(l.quantity) * l.unitPriceCents))}</span></li>)}
-            </ul>
-            <p className="mt-2 text-xs text-ink-soft">{overrides ? `Changed for this visit only; job #${v.job.number} keeps its own prices.` : "From the job’s line items."}{linesLock && ` ${linesLock}.`}</p>
-            {!linesLock && (
-              <details className="mt-3">
-                <summary className="text-sm font-semibold text-blue hover:text-blue-deep">Change for this visit only</summary>
-                <KeepForm action={visitLinesSet} className="mt-3 space-y-3">
-                  <input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={here} />
-                  <LineItems services={services.map((s) => ({ id: s.id, name: s.name, description: s.description, unitPriceCents: s.unitPriceCents }))} label="Charged when this visit is done"
-                    initial={priced.map((l) => ({ name: l.name, desc: l.description ?? "", qty: String(Number(l.quantity)), price: String(l.unitPriceCents / 100) }))} />
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="secondary">Save for this visit</Button>
-                    {overrides && <Button variant="secondary" name="clear" value="1">Back to the job’s prices</Button>}
-                  </div>
-                </KeepForm>
-              </details>
-            )}
-          </Card>
-        )}
-
-        <Card title="Who’s on it">
-          {people.length ? (
-            <form action={assignPeople} className="flex flex-wrap items-center gap-x-4 gap-y-3">
-              <input type="hidden" name="kind" value="visit" /><input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={`/visits/${v.id}`} />
-              <PeopleChips people={people} checked={v.assignees.map((a) => a.userId)} label="Who’s on it" />
-              <Button variant="secondary">Save</Button>
-            </form>
-          ) : <p className="text-sm text-ink-soft">Nobody on the team yet.</p>}
-        </Card>
-
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 max-lg:order-2">
           {nextStop && <ButtonLink href={`/visits/${nextStop}`} variant={open ? "secondary" : "primary"} className="min-h-12! flex-1 whitespace-nowrap">Next stop<ChevronRight className="size-4" aria-hidden /></ButtonLink>}
           <ButtonLink href={`/jobs/${v.jobId}`} className="min-h-12! flex-1 whitespace-nowrap">Job #{v.job.number}</ButtonLink>
           {v.snowEventId && <ButtonLink href={`/routes?storm=${v.snowEventId}`} className="min-h-12! flex-1 whitespace-nowrap">Route</ButtonLink>}

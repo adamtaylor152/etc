@@ -15,9 +15,10 @@ export function StepDot({ n, state }: { n: number; state: Step["state"] }) {
   );
 }
 
+/** Jump links, for phones and tablets: on a desk every step is on screen, with its number, already. */
 export function Steps({ steps }: { steps: Step[] }) {
   return (
-    <ol className="mb-5 grid overflow-hidden rounded-xl border border-line bg-white shadow-card sm:grid-cols-3">
+    <ol className="mb-5 grid overflow-hidden rounded-xl border border-line bg-white shadow-card sm:grid-cols-3 lg:hidden">
       {steps.map((s, i) => {
         const body = (
           <>

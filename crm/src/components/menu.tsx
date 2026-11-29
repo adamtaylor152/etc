@@ -40,6 +40,7 @@ export function Menu({ label = "More", items, primary = false, align = "right", 
           {items.map((it, i) => {
             if ("divider" in it) return <hr key={i} className="-mx-1 my-1 border-line-soft" />;
             const tone = it.danger ? " text-red-700 hover:bg-red-50" : " hover:bg-tint";
+            if ("href" in it && it.href.startsWith("/api/")) return <a key={i} role="menuitem" href={it.href} download onClick={() => setOpen(false)} className={cls + tone}>{it.icon}{it.label}</a>; // a file: nothing to prefetch
             if ("href" in it) return <Link key={i} role="menuitem" href={it.href} onClick={() => setOpen(false)} className={cls + tone}>{it.icon}{it.label}</Link>;
             return (
               <form key={i} action={it.action} onSubmit={(e) => { if (it.confirm && !window.confirm(it.confirm)) e.preventDefault(); else setOpen(false); }}>

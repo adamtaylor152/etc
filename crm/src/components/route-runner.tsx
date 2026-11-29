@@ -224,7 +224,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
   const stateWord = (s: string) => (s === "COMPLETED" ? "Done" : s === "SKIPPED" ? "Skipped" : s === "EN_ROUTE" ? "On the way" : s === "IN_PROGRESS" ? "On site" : "");
   return (
     // Phones: one column. From `lg` up the current stop sits on the left and the list of stops, always open, on the right.
-    <div className="mx-auto max-w-lg text-white lg:grid lg:max-w-none lg:grid-cols-2 lg:items-start lg:gap-6">
+    <div className="mx-auto max-w-lg text-white lg:grid lg:max-w-none lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start lg:gap-6">
      <div className="min-w-0 space-y-3">
       <div>
         <div className="mb-1.5 flex items-center justify-between gap-3 text-sm tabular-nums text-white/70">
@@ -291,7 +291,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
                 <p className="text-base font-semibold">{SIZE_WORD[bigger.size]}, but booked as {SIZE_WORD[cur.size.booked].toLowerCase()}. The client has to OK the price first.</p>
                 <p className="text-sm text-white/75">{bigger.size === "OVERSIZED" ? "The office sends them a quote." : "They get it by text or email now."}{cur.phone && " You can call them too: the stop comes back here as soon as they accept."}</p>
                 <div className="mt-2 grid gap-2">
-                  <button type="button" onClick={() => void confirmSize(cur, bigger.size, true)} className={tile}>Ask the client and move on</button>
+                  <button type="button" onClick={() => void confirmSize(cur, bigger.size, true)} className={tileNext}>Ask the client and move on</button>
                   <button type="button" onClick={() => setBigger({ ...bigger, clear: true })} className={tile}>Clear the booked size now</button>
                   <button type="button" onClick={() => setBigger(null)} className="min-h-11 rounded-lg text-sm font-semibold text-white/75 hover:text-white focus-visible:outline-sky">Back</button>
                 </div>

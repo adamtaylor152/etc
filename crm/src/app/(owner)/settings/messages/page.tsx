@@ -6,7 +6,7 @@ import { Flash } from "@/components/flash";
 import { ChevronDown } from "lucide-react";
 import { BrandFields } from "@/components/settings/brand-fields";
 import { Saved, rowToggle } from "@/components/settings/fields";
-import { AddRows, Badge, Button, Card, Notice, Textarea, FormActions } from "@/components/ui";
+import { AddRows, Badge, Button, Card, Notice, Tabs, Textarea, FormActions } from "@/components/ui";
 import { business, db } from "@/server/db";
 import { samples } from "@/server/email/samples";
 import { templates } from "@/server/email/templates";
@@ -17,6 +17,7 @@ import { EmailEditor, SmsEditor } from "./editor";
 
 export const metadata = { title: "Messages & branding" };
 
+const TABS = [["brand", "Logo & replies"], ["emails", "Emails"], ["texts", "Texts"]] as const;
 const one = (v?: string | string[]) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default async function MessageSettings({ searchParams }: PageProps<"/settings/messages">) {
@@ -28,6 +29,8 @@ export default async function MessageSettings({ searchParams }: PageProps<"/sett
   const sample = samples();
   const unknown = one(sp.unknown).split(",").filter(Boolean);
   const savedKey = one(sp.saved);
+  const isEmail = savedKey in EMAIL_META, isText = savedKey in SMS_META; // a save comes back to the part it was in
+  const tab = TABS.find(([k]) => k === sp.tab) ?? TABS[isEmail ? 1 : isText ? 2 : 0];
   const row = (key: string, m: { label: string; trigger: string }, editor: React.ReactNode) => (
     <details key={key} id={key} open={savedKey === key} className="group border-t border-line-soft first:border-t-0">
       <summary className="list-none flex min-h-14 cursor-pointer items-center gap-3 py-2.5 hover:bg-tint/60">
@@ -60,8 +63,9 @@ export default async function MessageSettings({ searchParams }: PageProps<"/sett
     <div className="max-w-5xl">
       <DetailHeader back={{ href: "/settings", label: "Settings" }} title="Messages & branding" sub="Change what clients receive, in your own words. Line items, totals, buttons, links and the footer are always filled in for you." />
       <Flash error={sp.error} />
+      <Tabs items={TABS.map(([k, label]) => ({ href: `/settings/messages?tab=${k}`, label }))} active={tab[1]} />
       <div className="space-y-5">
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        {tab[0] === "brand" && <div className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
           <Card title="Logo & colour">
             <Saved when={savedKey === "brand"} />
             <form action={saveBrand} className="space-y-4">
@@ -86,24 +90,24 @@ export default async function MessageSettings({ searchParams }: PageProps<"/sett
               </form>
             </div>
           </Card>
-        </div>
+        </div>}
 
-        <Card title="Emails">
+        {tab[0] === "emails" && <Card title="Emails">
           {GROUPS.map((g) => group(g, (Object.keys(EMAIL_META) as EmailKey[]).filter((k) => EMAIL_META[k].group === g).map((k) => {
             const o = saved.get(k);
             return row(k, EMAIL_META[k], <EmailEditor k={k} saved={o ? { subject: o.subject, intro: o.intro, closing: o.closing } : null} hasClosing={"closing" in EMAIL_META[k]}
               defaultSubject={(templates[k].subject as (p: object) => string)(sample[k].props)} me={user.email} />);
           })))}
           <p className="mt-4 max-w-[70ch] text-xs text-ink-soft">Notices to you and the team, the sign-in email and campaigns (which have their own editor under Marketing) aren’t listed.</p>
-        </Card>
+        </Card>}
 
-        <Card title="Texts">
+        {tab[0] === "texts" && <Card title="Texts">
           {GROUPS.map((g) => {
             const keys = (Object.keys(SMS_META) as SmsKey[]).filter((k) => SMS_META[k].group === g);
             return keys.length === 0 ? null : group(g, keys.map((k) => row(k, SMS_META[k], <SmsEditor k={k} saved={saved.get(k)?.body ?? null} />)));
           })}
           <p className="mt-4 max-w-[70ch] text-xs text-ink-soft">Texts only go to clients who said yes to them. The link a text is for, who it’s from and “Reply STOP” (where the standard text has it) are always kept.</p>
-        </Card>
+        </Card>}
       </div>
     </div>
   );

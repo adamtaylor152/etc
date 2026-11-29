@@ -178,17 +178,17 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
         </div>
       )}
 
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-3">
-        <div className="col-span-2 lg:col-span-1">
+      <div className={`mb-5 grid grid-cols-2 gap-3 ${credit > 0 ? "lg:grid-cols-3" : ""}`}>
+        <div className={credit > 0 ? "col-span-2 lg:col-span-1" : ""}>
           <Stat label="Balance owing" value={cad(books.balanceCents)} tone={owing ? "warn" : undefined}
             sub={<span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">{owing ? <Link href={`/clients/${id}/collect`} className={link}>Collect payment</Link> : <span>Nothing owing</span>}<Link href={`/clients/${id}/statement`} className={link}>Statement</Link></span>} />
         </div>
         <Stat label="Lifetime value" value={cad(lifetime)} sub={`${figure(kept)} payment${kept === 1 ? "" : "s"} received`} />
-        <Stat label="Account credit" value={cad(credit)} tone={credit > 0 ? "good" : undefined} sub={credit > 0 ? "Comes off the next invoice" : "None waiting"} />
+        {credit > 0 && <Stat label="Account credit" value={cad(credit)} tone="good" sub="Comes off the next invoice" />}
       </div>
 
       <div className="flex flex-col gap-5 lg:grid lg:grid-cols-3 lg:items-start">
-        <div className="order-2 min-w-0 lg:order-none lg:col-span-2">
+        <div className="order-1 min-w-0 lg:order-none lg:col-span-2">
           <Card>
             <Tabs active={{ overview: "Overview", activity: "Activity", communication: "Communication", files: "Files" }[tab]} items={[
               { href: `/clients/${id}`, label: "Overview" }, { href: `/clients/${id}?tab=activity`, label: "Activity" },
@@ -261,13 +261,11 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
         </div>
 
         <aside className="contents lg:block lg:space-y-5">
-          <Card title="Contact" className="order-1 lg:order-none" actions={<Link href={`/clients/${id}/edit`} className={`text-sm ${link}`}>Edit</Link>}>
+          <Card title="Contact" className="order-2 lg:order-none" actions={<Link href={`/clients/${id}/edit`} className={`text-sm ${link}`}>Edit</Link>}>
             {c.emailBouncedAt && <p className="mb-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-900">Email bounced: reminders and campaigns are paused. Fix the address to resume.</p>}
             <Dl rows={[
               ["Phone", phones.length ? <>{phones.map((p) => <span key={p.number} className={point}><a href={`tel:${p.number}`} className={`${link} tabular-nums`}>{prettyPhone(p.number)}</a> <span className={pointLabel}>{p.label}{p.sms ? " · texts" : ""}</span></span>)}</> : <span className="font-normal text-ink-faint">None</span>],
               ["Email", emails.length ? <>{emails.map((m) => <span key={m.address} className={`${point} [overflow-wrap:anywhere]`}><a href={`mailto:${m.address}`} className={link}>{m.address.split("@")[0]}<wbr />@{m.address.split("@").slice(1).join("@")}</a> <span className={pointLabel}>{m.label}</span></span>)}</> : <span className="font-normal text-ink-faint">None</span>],
-              ["Lead source", <span key="s" className="inline-block font-normal first-letter:uppercase">{c.leadSource ?? <span className="text-ink-soft">Not set{CAME_IN[c.source] && ` (came in ${CAME_IN[c.source]})`}</span>}</span>],
-              ["Referrals", <span key="r" className="font-normal">{referredBy ? <>Referred by <Link className={link} href={`/clients/${referredBy.id}`}>{clientName(referredBy)}</Link>. </> : ""}{referredCount ? `Referred ${figure(referredCount)}. ` : ""}{c.referralCode ? <span className="text-ink-soft">Code {c.referralCode}</span> : <span className="text-ink-soft">Share code made on first hub visit</span>}</span>],
               ["Payment", c.preferredPayment ? <span key="p" className="inline-block font-normal first-letter:uppercase">{c.preferredPayment === "ETRANSFER" ? "e-Transfer" : c.preferredPayment.toLowerCase()}</span> : null],
               ["Card on file", c.cardPaymentMethodId ? (
                 <span key="c" className="font-normal">
@@ -279,11 +277,18 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
                   </span>
                 </span>
               ) : null],
-              ["Messages", <span key="m" className="font-normal text-ink-soft">{[c.smsOptOutAt ? "Texted STOP" : c.smsOptIn ? "Text updates on" : "No text updates", c.visitReminders ? "visit reminders" : null, c.followUpQuotes ? "quote follow-ups" : null, c.followUpInvoices ? "invoice reminders" : null, c.marketingOptOut ? "no marketing" : null].filter(Boolean).join(" · ")}</span>],
               ["Client notes", c.notes ? <span key="n" className="font-normal">{c.notes}</span> : null],
               ...ownFields("CLIENT", c.customFields).map(([k, v]): [string, ReactNode] => [k, <span key={k} className="font-normal [overflow-wrap:anywhere]">{v}</span>]),
             ]} />
-            <div className="mt-3 border-t border-line-soft pt-3">
+            <details className="border-t border-line-soft py-1 text-sm">
+              <summary className="flex min-h-9 items-center text-ink-soft hover:text-navy">Lead source, referrals and messages</summary>
+              <Dl rows={[
+                ["Lead source", <span key="s" className="inline-block font-normal first-letter:uppercase">{c.leadSource ?? <span className="text-ink-soft">Not set{CAME_IN[c.source] && ` (came in ${CAME_IN[c.source]})`}</span>}</span>],
+                ["Referrals", <span key="r" className="font-normal">{referredBy ? <>Referred by <Link className={link} href={`/clients/${referredBy.id}`}>{clientName(referredBy)}</Link>. </> : ""}{referredCount ? `Referred ${figure(referredCount)}. ` : ""}{c.referralCode ? <span className="text-ink-soft">Code {c.referralCode}</span> : <span className="text-ink-soft">Share code made on first hub visit</span>}</span>],
+                ["Messages", <span key="m" className="font-normal text-ink-soft">{[c.smsOptOutAt ? "Texted STOP" : c.smsOptIn ? "Text updates on" : "No text updates", c.visitReminders ? "visit reminders" : null, c.followUpQuotes ? "quote follow-ups" : null, c.followUpInvoices ? "invoice reminders" : null, c.marketingOptOut ? "no marketing" : null].filter(Boolean).join(" · ")}</span>],
+              ]} />
+            </details>
+            <div className="border-t border-line-soft pt-3">
               <h3 className="mb-1 text-xs font-medium text-ink-soft">Last communication</h3>
               {last ? (
                 <Link href={last.href} className="-mx-2 flex gap-2.5 rounded-lg px-2 py-1.5 text-sm hover:bg-tint">

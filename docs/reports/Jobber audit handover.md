@@ -10,7 +10,7 @@ Build every recommendation in the audit, one merged PR per feature. Then redesig
 
 - **Features:** the audit's recommendations are built, except QuickBooks/Xero sync. The audit lists that under "Later", only if the bookkeeper needs it after the CSV export.
 - **Redesign:** done across the app. No reviewer has scored it 10/10.
-- **Reviews:** 24 independent rounds. Each recent round found real bugs, in old code and in the previous round's fixes, so no round has come back clean.
+- **Reviews:** 25 independent rounds. Each recent round found real bugs, in old code and in the previous round's fixes, so no round has come back clean.
 - **Production then:** 8578b32 (PR 164). PRs 165 to 179, and the design changes merged with this file, were not live. The owner said "Not now" to deploying, on 2026-11-29. Don't deploy or ask again unless something new comes up; check what is live before saying so.
 
 | Review | 17 | 18 | 19 | 20 | 21 | 22 | 23 |
@@ -19,14 +19,16 @@ Build every recommendation in the audit, one merged PR per feature. Then redesig
 
 The dips are rounds that went into less-reviewed code (20: job lifecycles; 22: storm nights on phones). The scores aren't on one scale. Review 23 by area (code / design): home and schedule 8.5 / 8.5, clients 9 / 8.5, field ops 6.5 / 8, billing 9 / 9, settings 9 / 8.5, client pages 9 / 9. Its bugs are fixed in 179, which has not been reviewed.
 
-Review 24 (PRs 178 to 180; code / design): home and schedule 9 / 9, clients 9 / 9, field ops 6 / 8.5, billing 8.5 / 9, settings 9 / 9, client pages 8.5 / 9. It found three serious money faults around the crew size check; they and its other bugs are fixed in the PR after 180, except the ones listed under "Known and left". That PR has not been reviewed.
+Review 24 (PRs 178 to 180; code / design): home and schedule 9 / 9, clients 9 / 9, field ops 6 / 8.5, billing 8.5 / 9, settings 9 / 9, client pages 8.5 / 9. It found three serious money faults around the crew size check; they and its other bugs are fixed in the PR after 180, except the ones listed under "Known and left". That PR is 181.
+
+Review 25 (181, money first): field ops code 8, billing code 6.5. 181 kept only a clearing's base price: sidewalk, cars, ice melt and depth tiers were still read live, so a done visit could be re-priced. Fixed in 182: a done visit keeps everything it was priced with (`Visit.pricedAs`), a late or reopened Done keeps the price agreed when it was done, and a client can only agree to the price shown. 182 has not been reviewed.
 
 ## Not live yet, and matters most
 
 - 166 to 175: storm pricing and extra days, jobs closed and reopened, deleted repeating visits, double conversions, offline Dones lost.
 - 176, 177, 179: the crew's route after midnight, phones seeing each other, double taps, shared phones, undo, the live storm page.
 - 178: the crew confirm a driveway's size at the stop.
-- The PR after 180 has a migration too (`20261129110000_visit_clear_price`): a clearing keeps the price it was done at. **Don't deploy 178 without it.**
+- 181 and 182 have migrations too (`20261129110000_visit_clear_price`, then `20261129120000_visit_priced_as`, which replaces it): a done visit keeps what it was priced with. **Don't deploy 178 without both.**
 - 173 has a migration (`20261129100000_task_request`): it adds a column and fills it in from task titles.
 
 ## Waiting on the owner
@@ -36,6 +38,7 @@ Review 24 (PRs 178 to 180; code / design): home and schedule 9 / 9, clients 9 / 
 3. Pausing a plan mid-storm leaves its open stop on the route. Recommended: take it off.
 4. Client wording: the /book confirmation for a booked one-time shovel, the "clean off N cars" lines, the client page's "On the way" note while crew are en route, the referral link without `https://`.
 5. Review 23's client-page design ideas (below). Ask before merging anything clients will notice.
+6. A storm's depth raised after a driveway was cleared raises that clearing's tier (review 25). The terms say later snow counts toward the next visit. Recommended: stamp the depth at Done, and make correcting it a separate action.
 
 ## Known and left
 
@@ -45,14 +48,14 @@ Review 24 (PRs 178 to 180; code / design): home and schedule 9 / 9, clients 9 / 
 - Adding a push by hand adds a visit to a plan that has one open. The team week scrolls sideways on a phone. A custom invoice with no job can't be matched to one.
 - "On my way" sent from an offline phone can reach the client late.
 - A job waiting on a new driveway price still looks normal on the client's page, with no link to approve it (client-visible, ask first).
-- The expenses form empties when an add is refused. An owner's size check removes an extra-sidewalk line added by hand when its box isn't ticked.
+- A late Done keeps the old price only when the client agreed to the new one; an owner's own edit of a plan's price isn't recorded that way. An owner's size check removes an extra-sidewalk line added by hand when its box isn't ticked.
 - Changing the Interac secret: the owner said "Not now".
 
 ## Design work: branch `aj/design24`, merged with this file
 
 Review 23 ranked about 30 changes. The owner- and crew-facing ones built (1021 tests and 32 browser tests passing; not independently reviewed): Settings pinned in the sidebar; storm page order, who/when and "Nobody assigned"; "Checklist first" on a blocked Done; job and visit headers; depth tiers; expenses list first; Home alignment; phone filters on the calendar and lists; reports and marketing order; quick replies, checklists and route settings; where the main button sits.
 
-Left over from that list, not started: route planner grouped by person (its ETAs run out of order when people are mixed) and a person picker for "Navigate"; phone time sheets opening on today; the owner's desktop route panel; the invoice page's second Record payment; billing run steps shown twice; price book "Reorder"; splitting Messages & branding; the phone client page's order.
+The rest of that list was built on `aj/design25` (1021 tests and 33 browser tests passing; not independently reviewed): the route planner by person, with times and "Navigate" per person; phone time sheets opening on today; the owner's desktop route panel; one Record payment on an invoice; billing run steps once; price book "Reorder"; Messages & branding in sections; the phone client page's order; expenses on a phone, and a refused add keeps what was typed.
 
 Client pages, only with the owner's yes: lead /book with snow; merge the quote's two totals; a full-width Pay button on the hub; "On" twice on hub add-ons; the visit report's title and empty photo state.
 
@@ -68,6 +71,6 @@ Client pages, only with the owner's yes: lead /book with snow; merge the quote's
 
 ## Next steps
 
-1. Independent review of the size-check fixes (the PR after 180), money first.
+1. Independent review of 182 (money first) and of the `aj/design25` changes.
 2. Fix what it finds. Stop the rounds when one finds no real defects.
 3. When the owner says deploy: back up the database, deploy, check health, the migration, and the crew route on a phone.

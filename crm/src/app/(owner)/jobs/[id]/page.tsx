@@ -136,7 +136,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
           )}
           {primary === "visit" && <ButtonLink href={`/visits/${nextVisit.id}`} variant="primary">Open next visit</ButtonLink>}
           <ButtonLink href={`${here}/edit`}><Pencil className="size-4" aria-hidden />Edit</ButtonLink>
-          <Menu label="More" items={menu} />
+          <Menu label="More" icon="dots" items={menu} />
         </>}
       />
       <Flash error={sp.error} />
@@ -230,7 +230,30 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                 ? <>Billed a flat <span className="font-semibold tabular-nums text-navy">{cad(job.seasonalPriceCents ?? 0)}</span> for the season{job.addonsIncluded ? ", ice melt included" : "; ice melt is charged per visit"}.</>
                 : mode === "PER_EVENT" ? "Billed once per storm, however many pushes; invoiced when the storm is finished." : "Billed per push, with one invoice per storm."}
                 {mode !== "SEASONAL" && tiers.length > 0 && <> By depth: <span className="font-semibold text-navy">{describeTiers(tiers, job.pricePerPushCents ?? 3000, cad)}</span>.</>}</p>
-              <KeepForm action={planUpdate} className="space-y-4">
+              <Dl rows={[
+                ["Trigger", `${job.triggerCm ?? job.season?.defaultTriggerCm ?? 2} cm${job.triggerCm == null ? " (season)" : ""}`],
+                ["Billing", PLAN_MODE[mode]],
+                ["Price", mode === "SEASONAL" ? null : `${cad(job.pricePerPushCents ?? 3000)} a ${mode === "PER_EVENT" ? "storm" : "push"}`],
+                ["Each visit", [job.iceMelt && "Ice melt", currentCharge(job.lineItems).walk > 0 && "Extra sidewalk", carsOn(job.lineItems) > 0 && `Cars to clean off: ${carsOn(job.lineItems)}`, job.oneVisitPerStorm && "One visit per storm"].filter(Boolean).join(" · ")],
+              ]} />
+              {mode === "SEASONAL" && (
+                <div className="mt-4 border-t border-line-soft pt-4 text-sm">
+                  <h3 className="font-semibold">Instalments</h3>
+                  <p className="mt-0.5 tabular-nums text-ink-soft">{cad(paidCents)} of {cad(job.seasonalPriceCents ?? 0)} paid · {instalments.filter((i) => i.invoice?.status === "PAID").length} of {instalments.length} instalment{instalments.length === 1 ? "" : "s"} paid</p>
+                  <ul className="mt-2 divide-y divide-line-soft">
+                    {instalments.map((i) => (
+                      <li key={i.n} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 py-2 tabular-nums">
+                        <span>{prettyDate(i.dueOn)} · <span className="font-semibold">{cad(i.amountCents)}</span></span>
+                        {i.invoice ? <Link href={`/invoices/${i.invoice.id}`} className="font-semibold text-blue hover:text-blue-deep max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Invoice #{i.invoice.number} · {invoiceWord(i.invoice)}</Link>
+                          : <span className="text-ink-soft">{closed ? "Not invoiced (plan ended)" : i.dueOn <= today ? "Invoicing within the hour" : "Not due yet"}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <details className="mt-4 border-t border-line-soft pt-4">
+                <summary className="flex min-h-8 items-center text-sm font-semibold text-blue hover:text-blue-deep">Change pricing and billing</summary>
+              <KeepForm action={planUpdate} className="mt-3 space-y-4">
                 <input type="hidden" name="id" value={job.id} /><input type="hidden" name="back" value={here} />
                 <div className="grid items-start gap-3 sm:grid-cols-3">
                   <Field label="Trigger (cm)"><Input name="triggerCm" type="number" min={0} max={100} defaultValue={job.triggerCm ?? ""} placeholder={`${job.season?.defaultTriggerCm ?? 2} (season)`} /></Field>
@@ -249,21 +272,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                   : <PlanBillingFields mode={mode} seasonPriceCents={job.seasonalPriceCents} instalments={job.seasonalInstalments} firstDueOn={dateOnly(job.seasonalFirstDueOn) ?? today} addonsIncluded={mode === "SEASONAL" ? job.addonsIncluded : undefined} />}
                 <Button variant="secondary">Save plan</Button>
               </KeepForm>
-              {mode === "SEASONAL" && (
-                <div className="mt-5 border-t border-line-soft pt-4 text-sm">
-                  <h3 className="font-semibold">Instalments</h3>
-                  <p className="mt-0.5 tabular-nums text-ink-soft">{cad(paidCents)} of {cad(job.seasonalPriceCents ?? 0)} paid · {instalments.filter((i) => i.invoice?.status === "PAID").length} of {instalments.length} instalment{instalments.length === 1 ? "" : "s"} paid</p>
-                  <ul className="mt-2 divide-y divide-line-soft">
-                    {instalments.map((i) => (
-                      <li key={i.n} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 py-2 tabular-nums">
-                        <span>{prettyDate(i.dueOn)} · <span className="font-semibold">{cad(i.amountCents)}</span></span>
-                        {i.invoice ? <Link href={`/invoices/${i.invoice.id}`} className="font-semibold text-blue hover:text-blue-deep max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Invoice #{i.invoice.number} · {invoiceWord(i.invoice)}</Link>
-                          : <span className="text-ink-soft">{closed ? "Not invoiced (plan ended)" : i.dueOn <= today ? "Invoicing within the hour" : "Not due yet"}</span>}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+              </details>
             </Card>
           ) : (
             <Card title="Line items">

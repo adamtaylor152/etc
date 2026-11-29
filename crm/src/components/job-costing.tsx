@@ -7,6 +7,7 @@ import { cad } from "@/server/money";
 import { EXPENSE_CATEGORIES, hm, jobProfit } from "@/server/ops/costing";
 import { personName, type Person } from "@/server/schedule";
 import { ConfirmButton } from "./confirm-button";
+import { KeepForm } from "./keep-form";
 import { Card, btn, inputCls } from "./ui";
 
 export async function JobCosting({ businessId, jobId, people, back }: { businessId: string; jobId: string; people: Person[]; back: string }) {
@@ -61,7 +62,7 @@ export async function JobCosting({ businessId, jobId, people, back }: { business
             ))}
             {!p.expenses.length && <li className="py-2 text-ink-soft">No expenses yet.</li>}
           </ul>
-          <form action={expenseAdd} className="grid grid-cols-2 gap-2">
+          <KeepForm key={p.expenses.length} action={expenseAdd} className="grid grid-cols-2 gap-2">
             <input type="hidden" name="jobId" value={jobId} /><input type="hidden" name="back" value={back} />
             <input name="description" required placeholder="What (e.g. 2 bags of salt)" aria-label="Description" className={`${inputCls} col-span-2`} />
             <select name="category" aria-label="Category" className={inputCls}>{EXPENSE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select>
@@ -69,7 +70,7 @@ export async function JobCosting({ businessId, jobId, people, back }: { business
             <input name="date" type="date" defaultValue={todayLocal()} aria-label="Date" className={inputCls} />
             <label className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-line px-3 text-sm font-semibold text-blue-deep hover:border-blue hover:bg-blue/5 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-blue"><Paperclip className="size-4" aria-hidden />Attach receipt<input type="file" name="receipt" accept="image/*,application/pdf" className="sr-only" /></label>
             <button className={btn("secondary", "col-span-2")}>Add expense</button>
-          </form>
+          </KeepForm>
         </div>
       </div>
     </Card>
