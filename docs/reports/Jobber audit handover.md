@@ -1,6 +1,6 @@
 # Jobber audit: handover
 
-Written 2026-11-29, rewritten after review 27 and updated after review 28 the same day, for whoever picks this up next. The audit is [Jobber parity depth audit.md](Jobber%20parity%20depth%20audit.md). Check anything marked "then" before relying on it: several sessions merge to and deploy `main`.
+Written 2026-11-29, rewritten after review 27 and updated after reviews 28 and 29 the same day, for whoever picks this up next. The audit is [Jobber parity depth audit.md](Jobber%20parity%20depth%20audit.md). Check anything marked "then" before relying on it: several sessions merge to and deploy `main`.
 
 ## The goal, as given
 
@@ -12,7 +12,7 @@ On 2026-11-29 the owner also asked for: profit per property and staff pace from 
 
 - **Features:** the audit's recommendations are built, except QuickBooks/Xero sync. The audit lists that under "Later", only if the bookkeeper needs it after the CSV export.
 - **Redesign:** done across the app. No reviewer has scored it 10/10: review 27 gave 8.8 to 9.2 by area.
-- **Reviews:** 28 rounds. Every round has found real bugs, in old code and in the previous round's fixes, so none has come back clean. Review 28's fixes (202) and the two route rules after it (203) have not been reviewed.
+- **Reviews:** 29 rounds. Every round has found real bugs, in old code and in the previous round's fixes, so none has come back clean. Review 29's fixes (206) have not been reviewed.
 - **Production then:** 09f05af (PR 201), deployed 2026-11-29 21:30 UTC after the owner's yes, with a database backup first (`/mnt/user/appdata/etc-crm-backup` on the server). Everything through 204 is live, including 202's two billing fixes and another session's 201 (the phone assistant checks new addresses against the service area). All migrations are applied: never edit an existing one. Road routing is on (`ROUTING_URL`, an OSRM container). Check what is live before saying so: other sessions deploy main too.
 
 | Review | 23 | 24 | 25 | 26 (design) | 27 |
@@ -27,6 +27,8 @@ Review 27, code (everything since 181): 182's core held (a done visit keeps its 
 Review 27, design (every page at 390 and 1440): home and schedule 8.9, clients and sales 9.1, field ops 8.8, billing and reports 9.1, settings and messaging 9.1, client pages 9.2. No High findings. Its owner and crew findings are fixed in 197 (team goals no longer save untouched suggestions; a "Now" card on the planner; a list Day view on a phone; "Labour not costed" where someone has no hourly cost).
 
 Review 28 (196 and 197): billing code 8, field ops 7.5, no High. Every path review 27 reported was fixed, but one driveway could still be billed twice in a storm round once the first stop was done (a plan bought after the one-time shovel was finished: $65), and closing a one-time job mid-storm left the plan's driveway with no stop. Both were live on 68daebe. Fixed in 202 with five smaller faults: an address is covered for a round when a stop there is open or was completed in it, wherever a stop is created or put back.
+
+Review 29 (202 and 203, both live): billing code 8, field ops 7, no High. Six of review 28's seven fixes held. It found a corrected resend booking twice ($70), a plan stop deferred to tomorrow duplicated by the next storm ($60), a one-time shovel booked after the plan's stop was done being promised and then left, "behind the crew" misfiring when the crew worked out of order, and three smaller faults. All fixed in 206. Three rounds running had found the same fault one path over, so the rule now lives in one place: `storms.ts`, under "ONE CLEARING" (one billed non-return clearing an address a round, and never two open storm stops on a job), and every creator, put-back, reopen and Done goes through it (`plansHit`/`planStops`, `waitingForSnow`, `addDay`, `inTheWay`, `doneCovers`, `stillCleared`). New work on storm stops must go through it too.
 
 ## Built on 2026-11-29 (189 to 195), then reviewed in round 27
 
@@ -47,8 +49,8 @@ Earlier the same day: 182 (a done visit keeps what it was priced with), 183 and 
 
 ## Not live yet
 
-- Nothing of this work, as of 09f05af. Open from another session, not merged: 199 (order communities by drive time; it rewrites `ServiceCommunity.sortOrder`, which "behind the crew" reads at booking time).
-- After the deploy: the container was healthy, no migrations were pending, and `/login`, `/book` and `/hub` answered. The crew route was not checked on a phone (it needs a sign-in).
+- 206 (review 29's fixes: every fault it fixes is live on 09f05af) and another session's 199 (order communities by drive time). No migrations in either. Deploy when the owner says so, with a backup first.
+- After the 09f05af deploy the container was healthy and `/login`, `/book` and `/hub` answered. The crew route was not checked on a phone (it needs a sign-in).
 
 ## Waiting on the owner
 
@@ -60,6 +62,9 @@ Settled on 2026-11-29: efficiency wins over plan-first when a booking fits a rou
 4. Changing the Interac secret: the owner said "Not now".
 
 ## Known and left
+
+- If the stop that carries an address's charge for a round is reopened and cancelled, a second stop that was saved with no charge stays uncharged until the owner reopens and redoes it.
+- `tests/integration/autopay.test.ts` ("charges exactly once", two schedulers at once) failed once in six full runs on 2026-11-29. Nobody has looked at whether that is the test or a real race in charging saved cards: look before trusting autopay under two schedulers.
 
 - The phone app (its own repo, etc-mobile) drops refused updates without a word, shows the driveway size as a sentence instead of buttons, and doesn't send the "already arrived" flag for a late "on my way" (only the 10-minute rule covers it). An assessment and its task are two items in its agenda.
 - Offline: opening a route for the first time needs signal. An offline reload under the service worker was never checked, nor a real phone.
@@ -81,6 +86,6 @@ Settled on 2026-11-29: efficiency wins over plan-first when a booking fits a rou
 
 ## Next steps
 
-1. Independent review of 202 and 203, money first. Stop the rounds when one finds no real defects.
+1. Independent review of 206, money first. Stop the rounds when one finds no real defects.
 2. The owner's answers above.
 3. When the owner says deploy: back up the database, deploy, check health and the crew route on a phone. Tell the other sessions before and after: they deploy main too.
