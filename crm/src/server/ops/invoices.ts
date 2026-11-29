@@ -329,7 +329,9 @@ export async function invoiceSeasonalInstalments(where: { businessId?: string; i
  */
 export async function draftMissedInstalments(tx: Tx, jobId: string) {
   const job = await tx.job.findFirst({ where: { id: jobId, ...seasonal, seasonalFirstDueOn: { not: null } }, include: { season: true } });
-  for (const draft of job ? await instalmentsDue(tx, job) : []) await draft(tx);
+  const due = job ? await instalmentsDue(tx, job) : [];
+  for (const draft of due) await draft(tx);
+  return due.length; // how many drafts: said to the owner, who has them to send
 }
 
 /**

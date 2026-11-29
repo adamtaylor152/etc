@@ -3,7 +3,7 @@
 // the phone's queue (run-queue.ts) and is sent ahead of the stop's Done. Night colours, like the route. Never a price.
 import { useRef, useState } from "react";
 import { Camera, Check, ChevronLeft, WifiOff } from "lucide-react";
-import { missingAt, type Answers } from "@/server/ops/stop-forms";
+import { missingAt, touchedAnswers, type Answers } from "@/server/ops/stop-forms";
 import type { RunStop } from "@/server/runner";
 import { SignaturePad } from "./signature-pad";
 
@@ -31,7 +31,8 @@ export function StopForms({ stop, online, save, close }: { stop: RunStop; online
   const [signed, setSigned] = useState("");
   const [error, setError] = useState("");
   const cam = useRef<HTMLInputElement>(null), camItem = useRef("");
-  const set = (id: string, v: Answers[string]) => { setAnswers({ ...answers, [id]: v }); setDirty(true); setSaved(""); };
+  const touched = useRef(new Set<string>()); // the items answered here since the last save: only those are sent
+  const set = (id: string, v: Answers[string]) => { touched.current.add(id); setAnswers({ ...answers, [id]: v }); setDirty(true); setSaved(""); };
   // A number is text while it's typed ("1." on the way to "1.5"), and a number once saved.
   const numbered = () => Object.fromEntries(Object.entries(answers).map(([id, v]) => [id, typeof v === "string" && list?.items.find((i) => i.id === id)?.type === "NUMBER" ? (v === "" || !Number.isFinite(Number(v)) ? null : Number(v)) : v]));
   const left = list ? missingAt({ ...list, answers }).length : 0;
@@ -55,7 +56,7 @@ export function StopForms({ stop, online, save, close }: { stop: RunStop; online
         {!online && <p role="status" className="flex items-center gap-2 text-sm font-semibold text-amber-300"><WifiOff className="size-4 shrink-0" aria-hidden />No signal. This works anyway: it saves on this phone and sends later.</p>}
 
         {list && (
-          <form className={card} aria-label="Checklist" onSubmit={async (e) => { e.preventDefault(); await save({ answers: numbered() }); setDirty(false); setSaved(`Checklist saved${later}.`); }}>
+          <form className={card} aria-label="Checklist" onSubmit={async (e) => { e.preventDefault(); await save({ answers: touchedAnswers(numbered(), touched.current) }); touched.current.clear(); setDirty(false); setSaved(`Checklist saved${later}.`); }}>
             <div className="mb-3 flex items-baseline justify-between gap-3">
               <h3 className="font-display text-xl font-semibold">Checklist <span className="font-sans text-sm font-normal text-white/70">· {list.name}</span></h3>
               {left ? <span className="shrink-0 text-sm font-semibold tabular-nums text-amber-300">{left} required left</span> : <span className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-emerald-300"><Check className="size-4" aria-hidden />Complete</span>}

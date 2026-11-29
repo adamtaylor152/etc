@@ -29,16 +29,16 @@ export async function POST(req: Request, ctx: RouteContext<"/api/app/owner/jobs/
   const id = (await ctx.params).id;
   const job = await jobDetail(user.businessId, id);
   if (!job) return Response.json({ error: "Job not found" }, { status: 404 });
-  let invoiceId: string | null = null;
+  let invoiceId: string | null = null, drafts = 0; // drafts: instalment invoices a reopened season plan made, for the owner to send
   try {
     if (b.data.action === "invoice") {
       if (job.canInvoiceFixed) invoiceId = (await invoiceFixedJob(user, id)).id;
       else if (job.unbilledCharges) invoiceId = (await invoiceUnbilled(user, { clientId: job.client.id, jobId: id })).id;
       else throw new TransitionError("Nothing on this job to invoice yet");
-    } else await setJobClosed(user, id, b.data.action === "close", b.data.action === "close" ? b.data.reason : undefined);
+    } else ({ drafts } = await setJobClosed(user, id, b.data.action === "close", b.data.action === "close" ? b.data.reason : undefined));
   } catch (e) {
     if (e instanceof TransitionError) return Response.json({ error: e.message }, { status: 409 });
     throw e;
   }
-  return Response.json({ ...(await jobDetail(user.businessId, id)), invoiceId });
+  return Response.json({ ...(await jobDetail(user.businessId, id)), invoiceId, drafts });
 }

@@ -94,7 +94,9 @@ async function insert(businessId: string, visitId: string, today: string) {
 
   const prev = todo[gap - 1] ?? at, where = prev ? `after ${street(prev)}` : `before ${street(todo[gap])}`;
   await db.$transaction(async (tx) => {
-    // Still to do and still nobody's: the owner (or a second booking) may have got there first.
+    // Still to do and still nobody's: the owner (or a second booking) may have got there first. Locked first, so the
+    // check below sees what another insert of this same visit, at this very moment, has just saved.
+    await tx.$queryRaw`SELECT id FROM "Visit" WHERE id = ${v.id} FOR UPDATE`;
     const took = await tx.visit.updateMany({ where: { id: v.id, state: "SCHEDULED", assignees: { none: { user: { active: true } } } }, data: { state: "SCHEDULED", ...(sort != null ? { routeSort: sort } : {}) } });
     if (!took.count) return;
     if (sort === null) for (const [i, x] of mates.entries()) await tx.visit.update({ where: { id: x.id }, data: { routeSort: (i + 1) * 10 } });

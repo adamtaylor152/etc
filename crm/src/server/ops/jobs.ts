@@ -163,8 +163,9 @@ export async function updatePlan(by: Actor | { businessId: string; clientId: str
   const priceChanged = (rest.pricePerPushCents != null && rest.pricePerPushCents !== job.pricePerPushCents) || walkChanged;
   await db.$transaction(async (tx) => {
     // What it charged until now, kept as a client's yes to a new price keeps it: a Done tapped before this and sent after
-    // (a phone with no signal) is priced as it was when tapped (terms 3.6; priceForDone reads it).
-    const was = priceChanged ? await pricedNow(tx, job) : undefined;
+    // (a phone with no signal) is priced as it was when tapped, add-ons and deep-snow prices too (terms 3.6; priceForDone reads it).
+    const priced = priceChanged || carsChanged || (rest.iceMelt != null && rest.iceMelt !== job.iceMelt) || changes.some((c) => c.field === "Deep-snow prices");
+    const was = priced ? await pricedNow(tx, job) : undefined;
     await tx.job.update({ where: { id: job.id }, data: { ...rest, ...cols } });
     // Visits already on a storm's route carry the plan's answer: the ones still to do follow the change.
     if (rest.iceMelt != null && rest.iceMelt !== job.iceMelt) await tx.visit.updateMany({ where: { jobId: job.id, state: { in: OPEN_VISIT }, isReturn: false, isRedo: false }, data: { iceMeltApplied: rest.iceMelt || null } });
@@ -217,8 +218,10 @@ export async function pausePlan(tx: Tx, job: { id: string; businessId: string; c
   });
 }
 
+/** Close or reopen a job. `drafts`: instalment invoices a reopened season plan made as drafts (nothing sends them by itself). */
 export async function setJobClosed(user: Actor, jobId: string, closed: boolean, reason?: string) {
   const job = await db.job.findFirstOrThrow({ where: { id: jobId, businessId: user.businessId } });
+  let drafts = 0;
   await db.$transaction(async (tx) => {
     let data: { cancelled?: string[] } = {};
     // Once: two tabs closing it must not leave a second "closed" that cancelled nothing.
@@ -245,11 +248,12 @@ export async function setJobClosed(user: Actor, jobId: string, closed: boolean, 
       });
       // A one-time shovel that was with a storm now over waits for the next one.
       await tx.visit.updateMany({ where: { jobId, state: "SCHEDULED", source: { not: "SNOW_EVENT" }, isReturn: false, snowEvent: { status: { not: "ACTIVE" } } }, data: { snowEventId: null } });
-      await draftMissedInstalments(tx, jobId); // a season plan: what came due while it was ended is the owner's to send
+      drafts = await draftMissedInstalments(tx, jobId); // a season plan: what came due while it was ended is the owner's to send
     }
     await logActivity(tx, { businessId: user.businessId, type: closed ? "job.closed" : "job.reopened", entityType: "Job", entityId: jobId, actorType: "USER", actorUserId: user.id, clientId: job.clientId, jobId, data });
   });
   if (!closed && job.kind === "RECURRING") await generateRecurringVisits(user.businessId, jobId); // days that came into view while it was closed
+  return { drafts };
 }
 
 /** Facts for `jobEditLocks`. Voiding an invoice unlinks its charges, so only live invoices count. */

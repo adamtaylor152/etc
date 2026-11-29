@@ -19,10 +19,14 @@ import { alertAssigned } from "./assign-alerts";
 type Actor = { id: string; businessId: string };
 type Storm = SnowEvent & { season: { defaultTriggerCm: number } };
 
-/** The plans a round at this depth goes to. */
+/** A stop of this storm still to do at an address: one clearing there, one charge, whichever job it is on. */
+const stopToDo = (snowEventId: string) => ({ snowEventId, state: { in: OPEN_VISIT }, isReturn: false, isRedo: false });
+
+/** The plans a round at this depth goes to. Not one whose driveway has a one-time shovel of this storm still to do: that stop covers it. */
 async function plansHit(tx: Tx | typeof db, ev: Storm, cm: number, push: number) {
   const plans = await tx.job.findMany({
-    where: { businessId: ev.businessId, kind: "SNOW_PLAN", seasonId: ev.seasonId, closedAt: null, planPausedAt: null, sizeHoldAt: null, ...(push > 1 ? { oneVisitPerStorm: false } : {}) }, // held = waiting on a new-price OK
+    where: { businessId: ev.businessId, kind: "SNOW_PLAN", seasonId: ev.seasonId, closedAt: null, planPausedAt: null, sizeHoldAt: null, ...(push > 1 ? { oneVisitPerStorm: false } : {}), // held = waiting on a new-price OK
+      NOT: { property: { visits: { some: { ...stopToDo(ev.id), job: { kind: "ONE_OFF" } } } } } },
   });
   return plansTriggered(plans, cm, ev.season.defaultTriggerCm);
 }
@@ -41,10 +45,12 @@ const stormVisit = (ev: SnowEvent, p: { id: string; propertyId: string; iceMelt:
   scheduledDate: toDbDate(day), anytime: true, source: "SNOW_EVENT" as const,
   iceMeltApplied: p.iceMelt || null,
 });
-/** One-time shovelling bookings waiting for snow: "as soon as possible", or dated on/before `day`. */
-const waitingForSnow = (businessId: string, day: string) => ({
+/** One-time shovelling bookings waiting for snow: "as soon as possible", or dated on/before `day`. Not where this storm
+ *  already has a stop to do at the address (their plan's): it waits for the next snow. */
+const waitingForSnow = (businessId: string, day: string, snowEventId: string) => ({
   businessId, snowEventId: null, state: "SCHEDULED" as const, isRedo: false, // a redo keeps the day it was booked for
   job: { kind: "ONE_OFF" as const, closedAt: null, sizeHoldAt: null, title: { startsWith: "Snow" } },
+  property: { visits: { none: stopToDo(snowEventId) } },
   OR: [{ scheduledDate: null }, { scheduledDate: { lte: toDbDate(day) } }],
 });
 /** The round that's on now: the last one a person added (not one a long storm added by itself). */
@@ -52,17 +58,16 @@ const onNow = (ev: SnowEvent) => Array.from({ length: ev.pushCount }, (_, i) => 
 
 /** Create visits for push `push` of this storm. Returns how many new visits were created. */
 async function generate(tx: Tx, ev: Storm, cm: number, push: number, day: string, actorId: string, only: (p: { id: string; oneVisitPerStorm: boolean }) => boolean = () => true) {
-  const hit = (await plansHit(tx, ev, cm, push)).filter(only);
-  const res = await tx.visit.createMany({ skipDuplicates: true, data: hit.map((p) => stormVisit(ev, p, push, day)) });
   if (push === 1) {
-    // One-time shovelling bookings waiting for snow ride along.
-    const where = waitingForSnow(ev.businessId, day);
+    // One-time shovelling bookings waiting for snow ride along. First: a plan at the same address then adds no second stop.
+    const where = waitingForSnow(ev.businessId, day, ev.id);
     // Whoever was already on one of those bookings (on another day, or none) now has it today.
     const riders = await tx.visitAssignee.findMany({ where: { visit: { ...where, OR: [{ scheduledDate: null }, { scheduledDate: { lt: toDbDate(day) } }] } }, select: { userId: true } });
     await tx.visit.updateMany({ where, data: { snowEventId: ev.id, scheduledDate: toDbDate(day) } });
     await alertAssigned(tx, ev.businessId, actorId, riders.map((r) => r.userId), day);
   }
-  return res.count;
+  const hit = (await plansHit(tx, ev, cm, push)).filter(only);
+  return (await tx.visit.createMany({ skipDuplicates: true, data: hit.map((p) => stormVisit(ev, p, push, day)) })).count;
 }
 
 /**
@@ -76,7 +81,7 @@ export async function joinStorm(tx: Tx, businessId: string, jobId: string) {
   const job = ev && await tx.job.findFirst({ where: { id: jobId, businessId }, select: { kind: true, oneVisitPerStorm: true } });
   if (!ev || !job) return;
   const day = todayLocal();
-  if (job.kind !== "SNOW_PLAN") return void await tx.visit.updateMany({ where: { ...waitingForSnow(businessId, day), jobId }, data: { snowEventId: ev.id, scheduledDate: toDbDate(day) } });
+  if (job.kind !== "SNOW_PLAN") return void await tx.visit.updateMany({ where: { ...waitingForSnow(businessId, day, ev.id), jobId }, data: { snowEventId: ev.id, scheduledDate: toDbDate(day) } });
   if (await tx.visit.count({ where: { jobId, snowEventId: ev.id, isReturn: false, isRedo: false } })) return;
   const push = job.oneVisitPerStorm ? 1 : onNow(ev);
   const plan = (await plansHit(tx, ev, depthOf(ev), push)).find((p) => p.id === jobId);

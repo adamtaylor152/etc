@@ -66,13 +66,16 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     if (to === "IN_PROGRESS") data.arrivedAt = now;
     if (to === "COMPLETED") await assertChecklistDone(tx, user.businessId, visitId);
     if (to === "COMPLETED") await assertSigned(user.businessId, visitId, v.job.requireSignature);
-    if (to === "COMPLETED") Object.assign(data, {
+    const priced = to === "COMPLETED" ? await priceForDone(tx, v, now) : null;
+    // Nobody said: the plan's answer, as the plan stood when this was tapped (changing the plan re-stamps its open visits).
+    const melt = extra.iceMeltApplied ?? (priced && priced.iceMelt !== v.job.iceMelt && !v.isReturn && !v.isRedo ? priced.iceMelt || null : v.iceMeltApplied);
+    if (priced) Object.assign(data, {
       completedAt: now, completedById: user.id, completedLat: extra.lat ?? null, completedLng: extra.lng ?? null,
-      depthCm: extra.depthCm ?? v.depthCm, iceMeltApplied: extra.iceMeltApplied ?? v.iceMeltApplied,
+      depthCm: extra.depthCm ?? v.depthCm, iceMeltApplied: melt,
       // How much went down, when someone said. Never without ice melt; the charge is flat either way.
-      iceMeltBags: (extra.iceMeltApplied ?? v.iceMeltApplied) === false ? null : extra.iceMeltBags ?? v.iceMeltBags,
+      iceMeltBags: melt === false ? null : extra.iceMeltBags ?? v.iceMeltBags,
       carsCleared: extra.carsCleared ?? v.carsCleared,
-      pricedAs: asJson({ ...(await priceForDone(tx, v, now)), depthCm: depthForDone(v, extra.depthCm) }),
+      pricedAs: asJson({ ...priced, depthCm: depthForDone(v, extra.depthCm) }),
       ...(v.scheduledDate ? {} : { scheduledDate: toDbDate(todayLocal(now)) }),
     });
     if (to === "SKIPPED") Object.assign(data, { skippedAt: now, skipReason: extra.skipReason ?? "OTHER", skipNote: extra.skipNote || null });
