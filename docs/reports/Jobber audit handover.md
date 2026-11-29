@@ -13,7 +13,7 @@ On 2026-11-29 the owner also asked for: profit per property and staff pace from 
 - **Features:** the audit's recommendations are built, except QuickBooks/Xero sync. The audit lists that under "Later", only if the bookkeeper needs it after the CSV export.
 - **Redesign:** done across the app. No reviewer has scored it 10/10: review 27 gave 8.8 to 9.2 by area.
 - **Reviews:** 29 rounds. Every round has found real bugs, in old code and in the previous round's fixes, so none has come back clean. Review 29's fixes (206) have not been reviewed.
-- **Production then:** 09f05af (PR 201), deployed 2026-11-29 21:30 UTC after the owner's yes, with a database backup first (`/mnt/user/appdata/etc-crm-backup` on the server). Everything through 204 is live, including 202's two billing fixes and another session's 201 (the phone assistant checks new addresses against the service area). All migrations are applied: never edit an existing one. Road routing is on (`ROUTING_URL`, an OSRM container). Check what is live before saying so: other sessions deploy main too.
+- **Production then:** 71b24bb (PR 207), deployed 2026-11-29 23:00 UTC after the owner's yes, with a database backup first (`/mnt/user/appdata/etc-crm-backup` on the server). Everything through 207 is live, including 206 (review 29's fixes) and another session's 199 and 201. All migrations are applied: never edit an existing one. Road routing is on (`ROUTING_URL`, an OSRM container). Check what is live before saying so: other sessions deploy main too.
 
 | Review | 23 | 24 | 25 | 26 (design) | 27 |
 |---|---|---|---|---|---|
@@ -49,8 +49,7 @@ Earlier the same day: 182 (a done visit keeps what it was priced with), 183 and 
 
 ## Not live yet
 
-- 206 (review 29's fixes: every fault it fixes is live on 09f05af) and another session's 199 (order communities by drive time). No migrations in either. Deploy when the owner says so, with a backup first.
-- After the 09f05af deploy the container was healthy and `/login`, `/book` and `/hub` answered. The crew route was not checked on a phone (it needs a sign-in).
+- Nothing of this work, as of 71b24bb. After that deploy the container was healthy, no migrations were pending, `/login`, `/book` and `/hub` answered and `/run` sent a signed-out visitor to sign in. The crew route was not checked on a phone (it needs a sign-in).
 
 ## Waiting on the owner
 
