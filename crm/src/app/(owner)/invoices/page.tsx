@@ -62,7 +62,7 @@ export default async function Invoices({ searchParams }: PageProps<"/invoices">)
         { label: "Average invoice", value: issued._count._all ? cad(Math.round(issuedCents / issued._count._all)) : "—", sub: "past 30 days" },
         { label: "Average time to get paid", value: avgDays != null ? `${avgDays} day${avgDays === 1 ? "" : "s"}` : "—", sub: "from issue to paid" },
       ]}
-      filters={[{ name: "status", label: "Status", value: view ?? (params.status === "ALL" ? "ALL" : ""), options: [{ value: "", label: "Unpaid" }, ...VIEWS.map((v) => ({ value: v, label: INVOICE_LABEL[v] })), { value: "ALL", label: "Everything" }] }]}
+      filters={[{ name: "status", label: "Status", value: view ?? (params.status === "ALL" ? "ALL" : ""), options: [{ value: "", label: "Open" }, ...VIEWS.map((v) => ({ value: v, label: INVOICE_LABEL[v] })), { value: "ALL", label: "Everything" }] }]}
       columns={[{ key: "client", label: "Client", sortable: true }, { key: "number", label: "Invoice", sortable: true }, { key: "due", label: "Due", sortable: true, className: "hidden sm:table-cell" }, { key: "status", label: "Status" }, { key: "total", label: "Total", sortable: true, align: "right", className: "hidden md:table-cell" }, { key: "balance", label: "Balance", sortable: true, align: "right" }]}
       rows={rows.map((i) => ({
         id: i.id, href: `/invoices/${i.id}`,

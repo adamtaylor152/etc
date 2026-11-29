@@ -107,7 +107,7 @@ export function ScheduleCalendar({ items, unscheduled, team, colors, initialDate
           <select value={person} onChange={(e) => setPerson(e.target.value)} aria-label="Person" className={selCls}>
             <option value="">Everyone</option>{team.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}<option value="none">Unassigned</option>
           </select>
-          <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Status" className={selCls}>
+          <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} aria-label="Status" className={`${selCls} shrink-0`}>
             <option value="">Any status</option><option value="open">Not done</option><option value="late">Overdue</option><option value="done">Completed</option>
           </select>
         </div>

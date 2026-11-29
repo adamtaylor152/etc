@@ -17,6 +17,7 @@ export function KeepForm({ action, children, ...p }: Omit<ComponentProps<"form">
   const [saving, start] = useTransition();
   const form = useRef<HTMLFormElement>(null);
   const bad = useRef<HTMLElement | null>(null);
+  const top = useRef<HTMLDivElement>(null); // the message over the form: only when it isn't beside a field
   useEffect(() => {
     if (!no || !form.current) return;
     window.dispatchEvent(new Event("etc:refused")); // a "Saved." still on screen goes
@@ -25,6 +26,8 @@ export function KeepForm({ action, children, ...p }: Omit<ComponentProps<"form">
     const el = at instanceof HTMLInputElement && at.type === "hidden" ? at.closest<HTMLElement>("[role=group]") ?? at : at; // the signature pad, for the drawing in it
     if (!el) { form.current.scrollIntoView({ block: "start" }); return; } // (Chrome returns a promise from it, which is no cleanup)
     openAround(el);
+    const over = top.current;
+    if (over) over.style.display = "none";
     el.setAttribute("aria-invalid", "true");
     bad.current = el;
     el.focus({ preventScroll: true });
@@ -34,12 +37,13 @@ export function KeepForm({ action, children, ...p }: Omit<ComponentProps<"form">
     const note = shown ? null : document.createElement("span");
     if (note) {
       note.className = "col-span-full mt-1 block text-sm font-medium text-red-700";
+      note.setAttribute("role", "alert");
       note.textContent = curly(no.error);
       // A switch, or a number inside a sentence: under the whole line, not in the middle of it.
       const line = el.closest("label");
       (line && (el.getAttribute("role") === "switch" || line.hasAttribute("data-sentence")) ? line : el).insertAdjacentElement("afterend", note);
     }
-    return () => { el.removeAttribute("aria-invalid"); bad.current = null; note?.remove(); };
+    return () => { el.removeAttribute("aria-invalid"); bad.current = null; note?.remove(); if (over) over.style.display = ""; };
   }, [no]);
   return (
     <form
@@ -68,7 +72,7 @@ export function KeepForm({ action, children, ...p }: Omit<ComponentProps<"form">
         });
       }}
     >
-      <Flash error={no?.error} />
+      <div ref={top} className="contents"><Flash error={no?.error} /></div>
       <Refused value={no}>{children}</Refused>
     </form>
   );
@@ -77,5 +81,5 @@ export function KeepForm({ action, children, ...p }: Omit<ComponentProps<"form">
 /** Under a field of a KeepForm: what was wrong with it, when the save was refused because of it. */
 export function FieldError({ name }: { name: string }) {
   const no = useContext(Refused);
-  return no?.field === name ? <span data-field-error={name} className="mt-1 block text-sm font-medium text-red-700">{curly(no.error)}</span> : null;
+  return no?.field === name ? <span role="alert" data-field-error={name} className="mt-1 block text-sm font-medium text-red-700">{curly(no.error)}</span> : null;
 }

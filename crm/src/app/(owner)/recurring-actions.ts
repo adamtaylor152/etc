@@ -46,6 +46,7 @@ async function run(to: () => string, fn: () => Promise<unknown>): Promise<Refusa
   redirect(to());
 }
 const back = (f: FormData) => { const p = str(f, "back"); return safePath(p, "/"); };
+const saved = (f: FormData) => `${back(f)}${back(f).includes("?") ? "&" : "?"}saved=1`;
 
 export async function recurringCreate(f: FormData) {
   const user = await requireOwner();
@@ -65,25 +66,25 @@ export async function recurringCreate(f: FormData) {
 /** The schedule card on the job: the rule plus the time and people every visit gets. */
 export async function recurringUpdate(f: FormData) {
   const user = await requireOwner();
-  return run(() => back(f), async () => updateRecurrence(user, str(f, "id"), repeatFrom(f), defaultsFrom(f)));
+  return run(() => saved(f), async () => updateRecurrence(user, str(f, "id"), repeatFrom(f), defaultsFrom(f)));
 }
 
 /** Pause between two days; resume=1 clears it. */
 export async function recurringPause(f: FormData) {
   const user = await requireOwner();
-  return run(() => back(f), async () => (str(f, "resume") === "1" ? setRecurringPause(user, str(f, "id"), null, null)
+  return run(() => saved(f), async () => (str(f, "resume") === "1" ? setRecurringPause(user, str(f, "id"), null, null)
     : setRecurringPause(user, str(f, "id"), parsedField(f, "from", day), parsedField(f, "until", day))));
 }
 
 export async function recurringInvoicing(f: FormData) {
   const user = await requireOwner();
-  return run(() => back(f), async () => { const i = invoicingFrom(f); return setRecurringInvoicing(user, str(f, "id"), i.when, i.invoiceDay); });
+  return run(() => saved(f), async () => { const i = invoicingFrom(f); return setRecurringInvoicing(user, str(f, "id"), i.when, i.invoiceDay); });
 }
 
 /** This visit only: its own line items; clear=1 goes back to the job's. */
 export async function visitLinesSet(f: FormData) {
   const user = await requireOwner();
-  return run(() => back(f), async () => {
+  return run(() => saved(f), async () => {
     const lines = str(f, "clear") === "1" ? null : linesFrom(f);
     if (lines && !lines.length) throw new TransitionError("Add at least one line item", "lineName:0");
     return setVisitLines(user, str(f, "id"), lines);

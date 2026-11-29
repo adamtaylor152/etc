@@ -3,7 +3,8 @@ import { expect, it, vi } from "vitest";
 import { todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
 import { addPush, addStormDays, pushSize, setStormDepth } from "@/server/ops/storms";
-import { transitionVisit } from "@/server/ops/visits";
+import { updatePlan } from "@/server/ops/jobs";
+import { deleteVisit, transitionVisit } from "@/server/ops/visits";
 
 vi.mock("@/server/forecast", async (orig) => ({ ...(await orig<typeof import("@/server/forecast")>()), forecast: async () => [] }));
 
@@ -76,6 +77,43 @@ it("a driveway another storm has just cleared, or still has to do, isn't given a
   await db.snowEvent.update({ where: { id: s.ev.id }, data: { snowLog: [...(s.ev.snowLog as object[]), ...more] } });
   await addStormDays(later, []);
   expect(await s.second(cleared.id)).toMatchObject([{ depthCm: 4 }]); // 25 hours of it, not the 45 since this storm's own
+});
+
+it("a depth measured after an extra day doesn't reprice the rounds before it", async () => {
+  const s = await setup();
+  const j = await s.plan({ depthTiers: [{ fromCm: 12, addCents: 1500 }] });
+  await db.snowEvent.update({ where: { id: s.ev.id }, data: { measuredCm: 8 } });
+  expect(await addStormDays(s.now, [])).toBe(1);
+  await setStormDepth(s.user, s.ev.id, 12);
+  expect((await db.visit.findMany({ where: { jobId: j.id }, orderBy: { pushNumber: "asc" } })).map((v) => v.depthCm)).toEqual([8, 4]);
+});
+
+it("a visit taken off the route isn't added again, by the hour or by a new depth", async () => {
+  const s = await setup();
+  const j = await s.plan();
+  expect(await addStormDays(s.now, [])).toBe(1);
+  await deleteVisit(s.user, (await s.second(j.id))[0].id);
+  expect(await addStormDays(s.now, [])).toBe(0);
+  await setStormDepth(s.user, s.ev.id, 14);
+  expect((await s.second(j.id)).map((v) => v.state)).toEqual(["CANCELLED"]);
+});
+
+it("a stop the client waved off for the other storm an hour ago isn't added for this one", async () => {
+  const s = await setup();
+  const j = await s.plan();
+  const two = await db.snowEvent.create({ data: { businessId: s.user.businessId, seasonId: s.ev.seasonId, number: 2, name: "Second storm", status: "ACTIVE", measuredCm: 5, activatedAt: new Date(s.now.getTime() - 10 * H) } });
+  await db.visit.create({ data: { businessId: s.user.businessId, jobId: j.id, propertyId: j.propertyId, snowEventId: two.id, pushNumber: 1, scheduledDate: toDbDate(todayLocal()), source: "SNOW_EVENT", state: "SKIPPED", skippedAt: new Date(s.now.getTime() - H), skipReason: "CLIENT_CANCELLED" } });
+  expect(await addStormDays(s.now, [])).toBe(0);
+});
+
+it("ice melt turned off reaches the visits still to do", async () => {
+  const s = await setup();
+  const j = await s.plan({ iceMelt: true });
+  expect(await addStormDays(s.now, [])).toBe(1);
+  expect((await s.second(j.id))[0].iceMeltApplied).toBe(true);
+  await updatePlan(s.user, j.id, { iceMelt: false });
+  expect((await s.second(j.id))[0].iceMeltApplied).toBeNull();
+  expect((await db.visit.findFirstOrThrow({ where: { jobId: j.id, pushNumber: 1 } })).state).toBe("COMPLETED");
 });
 
 it("does nothing when it's switched off or the storm is finished", async () => {

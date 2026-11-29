@@ -31,7 +31,7 @@ export function computeJobStatus(job: JobLike, visits: VisitLike[], today: strin
   if (st.includes("LATE")) return "LATE";
   if (st.some((s) => s === "TODAY" || s === "EN_ROUTE" || s === "IN_PROGRESS")) return "TODAY";
   const allDone = visits.length > 0 && visits.every((v) => !isOpen(v));
-  if (job.unbilledCharges > 0 || (job.billingType === "FIXED_PRICE" && job.kind !== "RECURRING" && allDone && !job.hasInvoice)) return "REQUIRES_INVOICING";
+  if (job.unbilledCharges > 0 || (job.billingType === "FIXED_PRICE" && job.kind !== "RECURRING" && allDone && visits.some((v) => v.state === "COMPLETED" && !v.isRedo) && !job.hasInvoice)) return "REQUIRES_INVOICING";
   if (st.includes("UPCOMING")) return "UPCOMING";
   if (job.kind === "SNOW_PLAN") return job.planPausedAt ? "PAUSED" : "ON_PLAN";
   if (st.includes("UNSCHEDULED") || (!visits.length && !job.asNeeded)) return "UNSCHEDULED";

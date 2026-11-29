@@ -12,7 +12,7 @@ export async function ClientPick({ businessId, base, keep = {}, q, title }: { bu
   const clients = await db.client.findMany({
     where: { businessId, archivedAt: null, ...(term ? { OR: [{ firstName: { contains: term, mode: "insensitive" } }, { lastName: { contains: term, mode: "insensitive" } }, { companyName: { contains: term, mode: "insensitive" } }, { email: { contains: term, mode: "insensitive" } }, { phone: { contains: term } }, { properties: { some: { formatted: { contains: term, mode: "insensitive" } } } }] } : {}) },
     include: { properties: { where: { archivedAt: null }, take: 1, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }] } },
-    orderBy: term ? { firstName: "asc" } : { createdAt: "desc" }, take: 30,
+    orderBy: term ? { firstName: "asc" } : { createdAt: "desc" }, take: term ? 30 : 10,
   });
   const list = base.replace(/\/new$/, ""); // "/invoices/new" -> back to "/invoices"
   const qs = (extra: Record<string, string>) => new URLSearchParams({ ...keep, ...extra }).toString();
