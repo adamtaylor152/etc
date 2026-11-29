@@ -11,7 +11,7 @@ import { logActivity, nextNumber } from "../records";
 import { dueDepth, mergeLog, readLog } from "../snow/days";
 import { plansTriggered } from "../snow/select";
 import { seasonFor } from "../booking/create";
-import { TransitionError } from "../status/visit";
+import { OPEN_VISIT, TransitionError } from "../status/visit";
 import { invoiceUnbilled } from "./invoices";
 import { rebuildStormCharges } from "./visit-charges";
 import { alertAssigned } from "./assign-alerts";
@@ -211,12 +211,20 @@ async function addDay(tx: Tx, s: { id: string; businessId: string }, now: Date, 
     where: { businessId: ev.businessId, kind: "SNOW_PLAN", seasonId: ev.seasonId, closedAt: null, planPausedAt: null, sizeHoldAt: null, oneVisitPerStorm: false, visits: { some: { snowEventId: ev.id } } },
     include: { visits: { where: { snowEventId: ev.id, isReturn: false, isRedo: false } } },
   });
+  // Two storms going at once: the 24 hours, and the new snow, run from a driveway's last clearing, whichever storm it was
+  // for; and one the other storm still has to do is covered.
+  const others = await tx.visit.findMany({
+    where: { jobId: { in: plans.map((p) => p.id) }, snowEventId: { not: ev.id }, isReturn: false, isRedo: false,
+      OR: [{ state: { in: OPEN_VISIT }, snowEvent: { status: "ACTIVE" } }, { state: "COMPLETED", snowEventId: { not: null }, completedAt: { gt: ev.activatedAt } }] },
+    select: { jobId: true, state: true, completedAt: true },
+  });
   const day = todayLocal(now);
   let count = ev.pushCount;
   const auto = [...ev.autoPushes];
   const data: Prisma.VisitCreateManyInput[] = [];
   for (const p of plans) {
-    const cm = dueDepth(p.visits, log, { activatedAt: ev.activatedAt, until }, now, p.triggerCm ?? ev.season.defaultTriggerCm);
+    const elsewhere = others.filter((v) => v.jobId === p.id).map((v) => ({ ...v, pushNumber: 0, skippedAt: null, skipReason: null }));
+    const cm = dueDepth([...p.visits, ...elsewhere], log, { activatedAt: ev.activatedAt, until }, now, p.triggerCm ?? ev.season.defaultTriggerCm);
     if (cm == null) continue;
     const last = Math.max(...p.visits.map((v) => v.pushNumber ?? 0));
     if (!(auto.includes(count) && last < count)) auto.push(++count); // else it joins the round the other plans got
