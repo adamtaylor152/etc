@@ -333,6 +333,9 @@ model LiveCall {
   ringAt      DateTime? // when it last started ringing
   fromAi      Boolean       @default(false) // the assistant handed it to the office; nobody answering goes back to it
   officeTriedAt DateTime? // ...and when
+  aiReason    String? // why the assistant handed it over, in its words (or "Booking failed: ...")
+  aiDraft     Json? // the booking it had so far: draftFrom() in ops/softphone.ts
+  aiRequestId String? // a booking it did make on this call
   answeredBy  String? // whose phone (not a browser) has it
   legs        RingLeg[]
   moving      Boolean       @default(false) // the browser's side told to join the room

@@ -5,7 +5,12 @@
 import { useSyncExternalStore } from "react";
 import type { Call, TelnyxRTC } from "@telnyx/webrtc";
 
-export type Card = { name: string; number: string; known: boolean; address?: string | null; next?: string | null; redo?: boolean; href?: string; owing?: string | null };
+type Linked = { label: string; href?: string };
+export type Card = {
+  name: string; number: string; known: boolean; address?: string | null; next?: string | null; redo?: boolean; href?: string; owing?: string | null;
+  reason?: string; draft?: { lines: string[]; href?: string }; booked?: Linked; bookings?: Linked[]; // why the assistant sent them over, what it had so far, what's on the go
+  email?: string | null; tags?: string[]; notes?: string | null; doNotService?: boolean; lastCall?: string | null;
+};
 export type LiveCall = {
   id: string; direction: "IN" | "OUT"; state: "RINGING" | "ACTIVE"; mine: boolean; here: boolean; offered: boolean; returning: boolean; by: string | null; onHold: boolean;
   target: { name: string; in: boolean } | null; leaving: boolean; since: string; card: Card;
