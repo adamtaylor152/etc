@@ -2,6 +2,7 @@
 // The phone in the top bar and the card that pops up when the business number rings: who it is, answer, hold, transfer.
 import { ArrowRightLeft, ChevronDown, ChevronUp, MicOff, Mic, Pause, Phone as PhoneIcon, PhoneIncoming, PhoneOff, Play, X } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { btn, inputCls } from "@/components/ui";
@@ -104,6 +105,7 @@ function status(c: LiveCall) {
 
 function CallCard({ c, onClose }: { c: LiveCall; onClose: () => void }) {
   const p = usePhone();
+  const router = useRouter();
   const [moving, setMoving] = useState(false);
   const [small, setSmall] = useState(false); // one line, so the page under it can be used
   const rings = p.ringing === c.id && (c.offered || c.returning || (c.state === "RINGING" && c.direction === "IN"));
@@ -146,7 +148,7 @@ function CallCard({ c, onClose }: { c: LiveCall; onClose: () => void }) {
       ))}
       {rings && (
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <button type="button" onClick={pickUp} className={btn("primary")}><PhoneIcon className="size-4" aria-hidden />Answer</button>
+          <button type="button" onClick={() => { pickUp(); if (k.href) router.push(k.href); }} className={btn("primary")}><PhoneIcon className="size-4" aria-hidden />Answer</button>
           <button type="button" onClick={ignore} className={btn("secondary")}>Ignore</button>
         </div>
       )}

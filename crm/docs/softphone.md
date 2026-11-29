@@ -31,6 +31,7 @@ With no assistant, a call nobody answers hears a short "sorry" and gets the usua
   can't press 1, so don't choose one.
 - **Asked for the office:** the assistant's `ring_office` tool pulls the caller off the assistant and rings the same phones. Nobody
   answering brings them back to it, and it offers to take a message. Once per 15 minutes a call. Off with Settings › Calls.
+- **Answering** opens the caller's client page (owners; not for a number we don't know).
 - **Hold and transfer:** the first one moves both sides into a Telnyx conference. The customer's side is held with our MP3; the
   others stay. Telnyx accepts a hold sent as the conference starts and then does nothing (2 in
   14 first holds), so the first one waits 1.5 s after that event (`timing.settleMs`; 42 of 42 since).

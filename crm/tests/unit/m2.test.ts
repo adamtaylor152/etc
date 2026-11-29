@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chargesForVisit, extrasOffered } from "@/server/billing/charges";
+import { carsPlanned, chargesForVisit, extrasOffered } from "@/server/billing/charges";
 import { plansTriggered } from "@/server/snow/select";
 import { assertTransition, canTransition } from "@/server/status/visit";
 
@@ -111,5 +111,42 @@ describe("signed media URLs", () => {
     expect(verifyMediaSig("abc", "md", String(Number(exp) + 1), sig, now)).toBe(false);
     expect(verifyMediaSig("abc", "md", exp, sig, now + 2 * 86_400_000)).toBe(false);
     expect(verifyMediaSig("abc", "md", null, null, now)).toBe(false);
+  });
+});
+
+describe("cleaning off cars", () => {
+  const base = { ...plan, iceMelt: false, snowBillingMode: "PER_PUSH" as const };
+  const two = { ...base, lineItems: [{ name: "Clean off cars", quantity: 2, unitPriceCents: 300, perVisit: true }] };
+  const cars = (l: { name: string; quantity: number; totalCents: number }[]) => l.filter((x) => /cars/i.test(x.name)).map((x) => [x.quantity, x.totalCents]);
+  const extra = { serviceKey: "clean_off_cars", name: "Clean off Cars", unitPriceCents: 300, quantity: 3 };
+  it("charges each car, every clearing, whatever the billing", () => {
+    expect(cars(chargesForVisit(two, { iceMeltApplied: null }, 500))).toEqual([[2, 600]]);
+    expect(cars(chargesForVisit({ ...two, snowBillingMode: "PER_EVENT" }, { iceMeltApplied: null, stormCharged: true }, 500))).toEqual([[2, 600]]);
+    expect(cars(chargesForVisit({ ...two, snowBillingMode: "SEASONAL" }, { iceMeltApplied: null }, 500))).toEqual([[2, 600]]);
+    expect(chargesForVisit({ ...two, snowBillingMode: "SEASONAL", addonsIncluded: true }, { iceMeltApplied: null }, 500)).toEqual([]);
+    expect(cars(chargesForVisit({ ...two, kind: "ONE_OFF", snowBillingMode: null }, { iceMeltApplied: null }, 500))).toEqual([[2, 600]]);
+    expect(cars(chargesForVisit(two, { iceMeltApplied: null, isReturn: true }, 500))).toEqual([]);
+    expect(chargesForVisit(two, { iceMeltApplied: null, isRedo: true }, 500, [extra])).toEqual([]);
+  });
+  it("bills only the cars that were there, never more than asked for", () => {
+    for (const [n, want] of [[0, []], [1, [[1, 300]]], [2, [[2, 600]]], [9, [[2, 600]]]] as const) expect(cars(chargesForVisit(two, { iceMeltApplied: null, carsCleared: n }, 500))).toEqual(want);
+    expect(chargesForVisit(two, { iceMeltApplied: null, carsCleared: 0 }, 500).map((l) => l.totalCents)).toEqual([3000]); // the clearing itself still is
+  });
+  it("an extra on one visit: per car, and never on top of the plan's", () => {
+    expect(cars(chargesForVisit(base, { iceMeltApplied: null }, 500, [extra]))).toEqual([[3, 900]]);
+    expect(cars(chargesForVisit(base, { iceMeltApplied: null, carsCleared: 1 }, 500, [extra]))).toEqual([[1, 300]]);
+    expect(cars(chargesForVisit(base, { iceMeltApplied: null, carsCleared: 0 }, 500, [extra]))).toEqual([]);
+    expect(cars(chargesForVisit(two, { iceMeltApplied: null }, 500, [extra]))).toEqual([[2, 600]]);
+    expect(cars(chargesForVisit(two, { iceMeltApplied: null, carsCleared: 0 }, 500, [extra]))).toEqual([]);
+    expect(extrasOffered([{ key: "clean_off_cars", name: "Clean off Cars" }], two, [])).toEqual([]);
+    expect(extrasOffered([{ key: "clean_off_cars", name: "Vehicles" }], two, [])).toEqual([]); // whatever the owner calls it
+    expect(extrasOffered([{ key: "clean_off_cars", name: "Clean off Cars" }], base, [])).toHaveLength(1);
+  });
+  it("tells the crew how many", () => {
+    expect(carsPlanned(two, {}, [])).toBe(2);
+    expect(carsPlanned(base, {}, [extra])).toBe(3);
+    expect(carsPlanned(two, { isRedo: true }, [extra])).toBe(0);
+    expect(carsPlanned(two, { isReturn: true }, [])).toBe(0);
+    expect(carsPlanned(two, { overrides: [{ name: "Shovelling", quantity: 1, unitPriceCents: 2000 }] }, [])).toBe(0);
   });
 });

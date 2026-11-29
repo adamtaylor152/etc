@@ -1,6 +1,6 @@
 // The public booking form: a stranger books, sees the confirmation, and the owner sees the new request.
 import { expect, test } from "@playwright/test";
-import { STATE, unique } from "./helpers";
+import { expectPhoneFriendly, sql, STATE, unique } from "./helpers";
 
 test("snow options open under the ticked row, and the two dates say which visit they are for", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -37,4 +37,15 @@ test("a booking from /book reaches the owner's requests", async ({ page, browser
   await expect(op.getByRole("heading", { level: 1, name: "Window cleaning" })).toBeVisible();
   await expect(op.getByRole("main").getByRole("link", { name }).first()).toBeVisible();
   await owner.close();
+});
+
+test("cleaning snow off cars is priced by the car", async ({ page }) => {
+  await sql(`insert into "Service" (id, "businessId", key, name, category, "pricingMode", "unitPriceCents", "isAddon", bookable, active) select 'cars-' || id, id, 'clean_off_cars', 'Clean off Cars', 'SNOW', 'FIXED', 300, true, false, true from "Business" where slug = 'etc' on conflict do nothing`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/book");
+  await page.getByRole("checkbox", { name: /^Snow shovelling/ }).check();
+  await expect(page.getByText("+$3 a car")).toBeVisible();
+  await page.getByLabel("How many cars to clean off").selectOption("2");
+  await expect(page.getByText("$41", { exact: false }).first()).toBeVisible(); // $35 + 2 x $3
+  await expectPhoneFriendly(page);
 });
