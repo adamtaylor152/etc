@@ -136,4 +136,4 @@ export async function saveSnowPricing(user: Owner, d: { cms: string[]; adds: str
 }
 
 /** Their own brand colour; etc. blue or null = no colour of their own. A colour too light to read is refused. */
-export const saveBrandColor = (user: Owner, color: string | null) => patchSettings(user, { brandColor: color?.trim().toLowerCase().replace("#1d6fd8", "") || null });
+export const saveBrandColor = (user: Owner, color: string | null) => patchSettings(user, { brandColor: color?.trim().toLowerCase().replace(/^#(1a68cc|1d6fd8)$/, "") || null });

@@ -5,7 +5,7 @@ import { etransferTips, splitOverpayment } from "../billing/adjustments";
 import { instalmentKey, instalmentSchedule } from "../billing/instalments";
 import { periodKey, periodLabel, periodsDue, prorate } from "../billing/periods";
 import { change, lineChanges } from "../changes";
-import { dateOnly, todayLocal, toDbDate } from "../dates";
+import { addDays, dateOnly, todayLocal, toDbDate } from "../dates";
 import { db, type Db, type Tx } from "../db";
 import { enqueue, kickOutbox, queuedRecently } from "../email/outbox";
 import { env } from "../env";
@@ -248,9 +248,15 @@ export async function invoiceRecurringPeriods(where: { businessId?: string; id?:
   let made = 0;
   for (const job of jobs) {
     const created = todayLocal(job.createdAt), starts = dateOnly(job.recurrenceStartsOn);
+    const closed: { from: string; until: string }[] = [];
+    let shut = "";
+    for (const ev of await db.activityEvent.findMany({ where: { entityType: "Job", entityId: job.id, type: { in: ["job.closed", "job.reopened"] } }, orderBy: { at: "asc" }, select: { type: true, at: true } })) {
+      if (ev.type === "job.closed") shut ||= addDays(todayLocal(ev.at), 1);
+      else if (shut) { closed.push({ from: shut, until: addDays(todayLocal(ev.at), -1) }); shut = ""; }
+    }
     const due = periodsDue({
       startsOn: starts && starts > created ? starts : created, endsOn: dateOnly(job.recurrenceEndsOn), invoiceDay: job.invoiceDay,
-      pausedFrom: dateOnly(job.pausedFrom), pausedUntil: dateOnly(job.pausedUntil),
+      pausedFrom: dateOnly(job.pausedFrom), pausedUntil: dateOnly(job.pausedUntil), closed,
     }, today);
     for (const p of due) {
       const key = periodKey(job.id, p.period);

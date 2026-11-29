@@ -42,7 +42,7 @@ export default async function RequestPage({ params, searchParams }: PageProps<"/
   const quote = r.quotes[0];
   const link = "font-semibold text-blue hover:text-blue-deep";
   const visitTask = r.assessmentAt ? await db.task.findFirst({ where: { businessId: r.businessId, requestId: r.id }, include: { assignees: { include: { user: true } } }, orderBy: { createdAt: "desc" } }) : null;
-  const when = visitTask?.allDay && visitTask.date ? `${prettyDate(dateOnly(visitTask.date))}, any time` : r.assessmentAt ? prettyDateTime(r.assessmentAt) : "";
+  const when = visitTask && !visitTask.date ? "" : visitTask?.allDay && visitTask.date ? `${prettyDate(dateOnly(visitTask.date))}, any time` : r.assessmentAt ? prettyDateTime(r.assessmentAt) : "";
   return (
     <>
       <DetailHeader

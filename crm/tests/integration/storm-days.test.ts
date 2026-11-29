@@ -170,6 +170,20 @@ it("a person who looked and skipped it as too shallow counts, in either storm", 
   expect(await addStormDays(new Date(), [])).toBe(0);
 });
 
+it("deeper snow puts a plan that now qualifies on the round that's on, not on the earlier ones too", async () => {
+  const s = await setup();
+  await s.plan();
+  await db.snowEvent.update({ where: { id: s.ev.id }, data: { measuredCm: 4 } });
+  const size = await pushSize(await s.storm());
+  await addPush(s.user, s.ev.id, { push: 2, visits: size });
+  const mk = async (job: object) => { const j = await s.plan({ triggerCm: 8, ...job }); await db.visit.deleteMany({ where: { jobId: j.id } }); return j; };
+  const deep = await mk({}), one = await mk({ oneVisitPerStorm: true });
+  await setStormDepth(s.user, s.ev.id, 10);
+  const pushes = async (jobId: string) => (await db.visit.findMany({ where: { jobId } })).map((v) => v.pushNumber);
+  expect(await pushes(deep.id)).toEqual([2]);
+  expect(await pushes(one.id)).toEqual([1]);
+});
+
 it("a stop skipped as too shallow in another storm doesn't hold back this one's next day", async () => {
   const s = await setup();
   const j = await s.plan();

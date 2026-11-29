@@ -131,7 +131,7 @@ export default async function Reports({ searchParams }: PageProps<"/reports">) {
         </nav>
       </Card>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card title="Money in by month"><Bars rows={months.slice(-CAP).map(([k, v]) => [monthLabel(k), v])} empty="No payments in this period." /><More note={cut(months.length, "months", "Latest")} href={`/reports/payments?${ranged}`} /></Card>
         <Card title="Invoiced by service"><Bars rows={top(byService)} empty="No invoices issued in this period." /><More note={cut(byService.size, "services")} href={`/reports/invoices?${ranged}`} /></Card>
         <Card title="Money in by community"><Bars rows={top(byCommunity)} empty="No payments in this period." /><More note={cut(byCommunity.size, "communities")} href={`/reports/payments?${ranged}`} /></Card>

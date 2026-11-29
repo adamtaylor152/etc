@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import { addDays, dateOnly, todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { invoiceRecurringPeriods, invoiceUnbilled } from "@/server/ops/invoices";
-import { createRecurringJob, setJobClosed, setRecurringInvoicing, setRecurringPause, updateRecurrence } from "@/server/ops/jobs";
-import { setVisitLines, transitionVisit } from "@/server/ops/visits";
+import { createRecurringJob, generateRecurringVisits, setJobClosed, setRecurringInvoicing, setRecurringPause, updateRecurrence } from "@/server/ops/jobs";
+import { deleteVisit, setVisitLines, transitionVisit } from "@/server/ops/visits";
 import { periodsDue, prorate } from "@/server/billing/periods";
 
 async function setup(tag: string) {
@@ -142,5 +142,40 @@ describe("recurring jobs", () => {
     invoices = await db.invoice.findMany({ where: { jobId: job.id }, orderBy: { number: "asc" }, include: { lineItems: true } });
     expect(invoices.map((i) => i.instalmentKey).sort()).toEqual([0, 1, 2].map((n) => `${job.id}:${new Date(Date.UTC(y, m - 3 + n, 1)).toISOString().slice(0, 7)}`));
     expect(await db.visitCharge.count({ where: { visit: { jobId: job.id } } })).toBe(0);
+  });
+
+  it("closing and reopening brings the coming visits back; one deleted by hand stays off", async () => {
+    const { owner, ids, today } = await setup("r");
+    const job = await createRecurringJob(owner, { ...ids, title: "Bins", lines, checklistTemplateId: null, repeat: { freq: "WEEKLY", interval: 2, byDay: [], startsOn: today, endsOn: null } });
+    const before = await visitsOf(job.id);
+    await deleteVisit(owner, before[1].id);
+    expect(await generateRecurringVisits(owner.businessId, job.id)).toBe(0); // the nightly run
+    await setJobClosed(owner, job.id, true);
+    expect((await visitsOf(job.id)).every((v) => v.state === "CANCELLED")).toBe(true);
+    await setJobClosed(owner, job.id, false);
+    const states = new Map((await visitsOf(job.id)).map((v) => [v.id, v.state]));
+    expect(states.get(before[1].id)).toBe("CANCELLED");
+    expect(before.filter((v) => v.id !== before[1].id).every((v) => states.get(v.id) === "SCHEDULED")).toBe(true);
+    // Closed by the version before this one, which kept no list.
+    await db.activityEvent.updateMany({ where: { jobId: job.id, type: "job.closed" }, data: { data: {} } });
+    await db.visit.updateMany({ where: { jobId: job.id }, data: { state: "CANCELLED" } });
+    await db.job.update({ where: { id: job.id }, data: { closedAt: new Date() } });
+    await setJobClosed(owner, job.id, false);
+    expect((await visitsOf(job.id)).filter((v) => v.state === "SCHEDULED")).toHaveLength(before.length - 1);
+  });
+
+  it("a new schedule keeps a visit the client ordered something for", async () => {
+    const { owner, ids, today } = await setup("x");
+    const job = await createRecurringJob(owner, { ...ids, title: "Bins", lines, checklistTemplateId: null, repeat: { freq: "WEEKLY", byDay: [], startsOn: today, endsOn: null } });
+    const v = (await visitsOf(job.id))[2];
+    await db.visitExtra.create({ data: { businessId: owner.businessId, visitId: v.id, name: "Extra bin", serviceKey: "bin", unitPriceCents: 1500 } as never });
+    await updateRecurrence(owner, job.id, { freq: "WEEKLY", byDay: [], startsOn: today, endsOn: null }, { startTime: "09:00" });
+    expect(await db.visitExtra.count({ where: { visitId: v.id } })).toBe(1);
+  });
+
+  it("days a fixed monthly job was closed aren't billed", () => {
+    const t = { startsOn: "2026-01-01", endsOn: null, invoiceDay: null, closed: [{ from: "2026-07-03", until: "2026-11-28" }] };
+    expect(periodsDue(t, "2026-11-30").map((p) => [p.period, p.days]).slice(5)).toEqual([["2026-06", undefined], ["2026-07", 2], ["2026-11", 2]]);
+    expect(periodsDue({ ...t, closed: [] }, "2026-11-30")).toHaveLength(11);
   });
 });

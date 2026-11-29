@@ -13,6 +13,7 @@ import { jobProfit } from "@/server/ops/costing";
 import { createSnowPlan, updatePlan } from "@/server/ops/jobs";
 import { calendarItems } from "@/server/schedule";
 import { moveTask } from "@/server/ops/tasks";
+import { createRequest, setRequestArchived } from "@/server/ops/requests";
 import { exclusive } from "@/server/scheduler";
 
 const tag = () => Math.random().toString(36).slice(2, 10);
@@ -144,6 +145,26 @@ describe("money review, the rest", () => {
     expect((await db.request.findUniqueOrThrow({ where: { id: r.id } })).assessmentAt).toEqual(later);
     await db.task.update({ where: { id: task.id }, data: { title: "Measure the yard" } });
     expect((await calendarItems(s.bid)).items.some((i) => i.id === r.id)).toBe(false);
+  }, 30_000);
+
+  it("a quote converted in two tabs makes one job", async () => {
+    const s = await setup();
+    const { q, deposit } = await approvedWithDeposit(s);
+    await voidInvoice(s.owner, deposit.id, "test");
+    const go = () => convertQuote(s.owner, q.id, { date: null, billingType: "FIXED_PRICE", skipDeposit: true });
+    const done = await Promise.allSettled([go(), go()]);
+    expect(done.map((d) => d.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(await db.job.count({ where: { quoteId: q.id } })).toBe(1);
+  }, 30_000);
+
+  it("an archived request takes its assessment off the crew's day, and comes back as booked", async () => {
+    const s = await setup();
+    const r = await createRequest(s.owner, { clientId: s.clientId, title: "Look", services: [], assessmentAt: new Date(Date.now() + 864e5), assigneeIds: [s.owner.id] });
+    expect(await db.task.count({ where: { requestId: r.id } })).toBe(1);
+    await setRequestArchived(s.owner, r.id, true);
+    expect(await db.task.count({ where: { requestId: r.id } })).toBe(0);
+    await setRequestArchived(s.owner, r.id, false);
+    expect((await db.request.findUniqueOrThrow({ where: { id: r.id } })).status).toBe("ASSESSMENT_SCHEDULED");
   }, 30_000);
 
   it("a referral reward not used yet leaves when the qualifying payment is removed", async () => {

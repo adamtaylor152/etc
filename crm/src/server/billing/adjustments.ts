@@ -55,7 +55,7 @@ export const MAX_TIP_CENTS = 50_000;
 /** The tips to suggest on an invoice: each percent of its total, rounded to the whole dollar (at least $1). Two that round to the same amount show once. */
 export function tipOptions(invoiceTotalCents: number): { pct: number; cents: number }[] {
   if (invoiceTotalCents <= 0) return [];
-  const all = TIP_PERCENTS.map((pct) => ({ pct, cents: Math.min(MAX_TIP_CENTS, Math.max(100, Math.round((invoiceTotalCents * pct) / 10_000) * 100)) }));
+  const all = TIP_PERCENTS.map((pct) => ({ pct, cents: Math.max(100, Math.round((invoiceTotalCents * pct) / 10_000) * 100) })).filter((o) => o.cents <= MAX_TIP_CENTS); // past the limit the percent would be wrong
   return all.filter((o, i) => i === 0 || o.cents > all[i - 1].cents);
 }
 /** Tip for a choice: "15" | "25" | "35" (percent of the invoice total, rounded) or "custom" (dollars typed). Anything else is no tip. */

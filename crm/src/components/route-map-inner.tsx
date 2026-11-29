@@ -22,7 +22,7 @@ export default function RouteMapInner({ stops, areas, depot, lines = [] }: { sto
     <MapContainer bounds={bounds} scrollWheelZoom={false} className="h-72 w-full rounded-xl border border-line sm:h-96 lg:h-[min(26rem,calc(100dvh-22rem))] lg:min-h-64" style={{ zIndex: 0 }}>
       <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' maxZoom={19} />
       {areas.map((a) => (
-        <GeoJSON key={a.code} data={a.geometry} style={{ color: "#1d6fd8", weight: 2, fillOpacity: 0.06 }} />
+        <GeoJSON key={a.code} data={a.geometry} style={{ color: "#1a68cc", weight: 2, fillOpacity: 0.06 }} />
       ))}
       {lines.map((l, i) => <Polyline key={i} positions={l.pts} pathOptions={{ color: l.color, weight: 3, opacity: 0.7 }} />)}
       {stops.map((s) => (

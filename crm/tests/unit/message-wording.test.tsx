@@ -66,7 +66,7 @@ describe("email wording", () => {
     const html = await withMail("hub.link", { color: "#0a7d33", logoUrl: "https://crm.test/api/media/x/logo?sig=1", business: "Acme Yard", vars: {} });
     expect(html).toContain('<img src="https://crm.test/api/media/x/logo?sig=1" alt="Acme Yard"');
     expect(html).toContain('bgcolor="#0a7d33"');
-    expect(html).not.toContain("#1d6fd8");
+    expect(html).not.toContain("#1a68cc");
   });
 });
 
@@ -94,14 +94,14 @@ describe("brand colour", () => {
   it("measures contrast like WCAG", () => {
     expect(contrast("#000000", "#ffffff")).toBeCloseTo(21, 5);
     expect(contrast("#ffffff", "#ffffff")).toBe(1);
-    expect(contrast("#1d6fd8", "#ffffff")).toBeGreaterThan(4.5); // etc. blue passes its own rule
+    expect(contrast("#1a68cc", "#ffffff")).toBeGreaterThan(4.5); // etc. blue passes its own rule
   });
   it("refuses colours white text can't be read on, and things that aren't colours", () => {
     expect(brandColorError("#0a7d33")).toBeNull();
     expect(brandColorError("#ffd400")).toMatch(/too light/);
     expect(brandColorError("#7cb8ff")).toMatch(/too light/);
-    expect(brandColorError("red")).toMatch(/#1d6fd8/);
-    expect(brandColorError("#12345")).toMatch(/#1d6fd8/);
+    expect(brandColorError("red")).toMatch(/#1a68cc/);
+    expect(brandColorError("#12345")).toMatch(/#1a68cc/);
   });
   it("settings default to the etc. look and the four quick replies", () => {
     const s = SettingsSchema.parse({});

@@ -247,6 +247,8 @@ export async function convertQuote(user: Actor, quoteId: string, input: { date: 
     const propertyId = q.propertyId ?? q.request?.propertyId ?? (await tx.property.findFirst({ where: { clientId: q.clientId, archivedAt: null }, orderBy: { isDefault: "desc" } }))?.id;
     if (!propertyId) throw new TransitionError("The client needs an address first");
     await tx.property.findUniqueOrThrow({ where: { id: propertyId } });
+    // Only from what it was: two tabs converting it make one job.
+    if (!(await tx.quote.updateMany({ where: { id: q.id, status: q.status }, data: { status: "CONVERTED", convertedAt: new Date() } })).count) throw new TransitionError("This quote was just converted");
     const offered = optionLines(q.lineItems, q.chosenOption);
     const lines = offered.filter((l) => !l.isOptional || l.isSelected);
     const job = await tx.job.create({
@@ -259,7 +261,7 @@ export async function convertQuote(user: Actor, quoteId: string, input: { date: 
         visits: { create: [{ businessId: user.businessId, propertyId, scheduledDate: input.date ? toDbDate(input.date) : null }] },
       },
     });
-    await tx.quote.update({ where: { id: q.id }, data: { status: "CONVERTED", convertedAt: new Date(), jobId: job.id } });
+    await tx.quote.update({ where: { id: q.id }, data: { jobId: job.id } });
     if (q.requestId) await tx.request.update({ where: { id: q.requestId }, data: { status: "CONVERTED", convertedAt: new Date() } });
     await tx.attachment.updateMany({ where: { quoteId: q.id, jobId: null }, data: { jobId: job.id } });
     await logActivity(tx, { businessId: user.businessId, type: "quote.converted", entityType: "Quote", entityId: q.id, actorType: "USER", actorUserId: user.id, clientId: q.clientId, jobId: job.id });

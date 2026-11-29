@@ -5,7 +5,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { CSSProperties, ReactNode } from "react";
 import { fill } from "@/server/email/wording";
 
-export const NAVY = "#14213d", BLUE = "#1d6fd8", SKY = "#7cb8ff", INK_SOFT = "#4a5672", LINE = "#dfe5ef", TINT = "#f4f7fc";
+export const NAVY = "#14213d", BLUE = "#1a68cc", SKY = "#7cb8ff", INK_SOFT = "#4a5672", LINE = "#dfe5ef", TINT = "#f4f7fc";
 export const FONT = "'Rubik','Helvetica Neue',Helvetica,Arial,sans-serif";
 export const BODY_FONT = "'Inter','Helvetica Neue',Helvetica,Arial,sans-serif";
 

@@ -64,6 +64,7 @@ describe("tips", () => {
     expect(tipOptions(4500)).toEqual([{ pct: 15, cents: 700 }, { pct: 25, cents: 1100 }, { pct: 35, cents: 1600 }]); // $6.75, $11.25, $15.75 to the dollar
     expect(tipOptions(500)).toEqual([{ pct: 15, cents: 100 }, { pct: 35, cents: 200 }]); // two that round the same show once
     expect(tipOptions(0)).toEqual([]);
+    expect(tipOptions(212_500).map((o) => o.pct)).toEqual([15]); // 25% is past the $500 limit: it isn't offered under a percent it isn't
     expect(tipCents(4500, "15")).toBe(700);
     expect(tipCents(4500, "35")).toBe(1600);
     expect(tipCents(500, "25")).toBe(100); // what the 25% button would have said

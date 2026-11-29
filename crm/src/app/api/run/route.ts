@@ -46,6 +46,17 @@ export async function POST(req: Request) {
     return Response.json({ ok: true, added: true });
   }
   const to = a.data.to;
+  // Reopened after this was tapped (the answer to the first send may have been lost): what the office did since stands.
+  const tapped = new Date(Date.now() - Math.max(0, a.data.agoMs ?? 0));
+  if (a.data.agoMs != null && (await db.activityEvent.count({ where: { entityType: "Visit", entityId: v.id, type: "visit.scheduled", at: { gt: tapped } } }))) return Response.json({ error: "the office reopened it after that" }, { status: 409 });
+  // Done at a stop taken off since: never thrown away without a word. One skipped only because a depth was lowered was
+  // cleared all the same, so it is done.
+  if (to === "COMPLETED" && (v.state === "SKIPPED" || v.state === "CANCELLED")) {
+    const byDepth = v.state === "SKIPPED" && v.skipReason === "BELOW_TRIGGER" && !(await db.activityEvent.count({ where: { entityType: "Visit", entityId: v.id, type: "visit.skipped" } }));
+    if (!byDepth) return Response.json({ error: v.state === "SKIPPED" ? "it was skipped" : "it was cancelled" }, { status: 409 });
+    await db.visit.updateMany({ where: { id: v.id, state: "SKIPPED" }, data: { state: "SCHEDULED", skippedAt: null, skipReason: null } });
+    v.state = "SCHEDULED";
+  }
   // Replays and out-of-order sends: already there (or past it) means nothing to do.
   if (v.state === to || v.state === "SKIPPED" || v.state === "CANCELLED" || (ORDER.indexOf(v.state) >= ORDER.indexOf(to) && to !== "SKIPPED")) {
     return Response.json({ ok: true, state: v.state, noop: true });

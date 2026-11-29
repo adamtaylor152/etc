@@ -1,6 +1,6 @@
 // Brand colour rules (Settings › Messages). Pure, unit-tested.
 
-/** "#1d6fd8" -> [r, g, b], each 0..1. */
+/** "#1a68cc" -> [r, g, b], each 0..1. */
 export const hexRgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
 
 const luminance = (hex: string) => {
@@ -19,6 +19,6 @@ export function contrast(a: string, b: string) {
  * totals are this colour on a white page, so it has to pass 4.5:1 against white (WCAG AA for text).
  */
 export function brandColorError(hex: string): string | null {
-  if (!/^#[0-9a-f]{6}$/i.test(hex)) return "Use a colour like #1d6fd8";
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return "Use a colour like #1a68cc";
   return contrast(hex, "#ffffff") < 4.5 ? "That colour is too light: white button text wouldn't be readable on it. Pick a darker shade." : null;
 }

@@ -1,4 +1,5 @@
 // Job operations from the back office: new one-off jobs, every-snowfall plans, pause/close.
+import type { VisitState } from "@/generated/prisma/client";
 import { alertAssigned } from "./assign-alerts";
 import { CARS_NAME, carsOn, isCars, MAX_CARS, WALK_PREFIX } from "../billing/charges";
 import { defaultChecklistFor } from "./checklists";
@@ -186,13 +187,31 @@ export async function setPlanPaused(user: Actor, jobId: string, paused: boolean)
 export async function setJobClosed(user: Actor, jobId: string, closed: boolean, reason?: string) {
   const job = await db.job.findFirstOrThrow({ where: { id: jobId, businessId: user.businessId } });
   await db.$transaction(async (tx) => {
+    let data: { cancelled?: string[] } = {};
     if (closed) {
-      // Closing a job cancels whatever was still planned.
-      await tx.visit.updateMany({ where: { jobId, state: { in: ["SCHEDULED", "EN_ROUTE"] } }, data: { state: "CANCELLED" } });
+      // Closing a job cancels whatever was still planned; which ones is kept, so reopening brings those back.
+      const planned = { jobId, state: { in: ["SCHEDULED", "EN_ROUTE"] satisfies VisitState[] } };
+      data = { cancelled: (await tx.visit.findMany({ where: planned, select: { id: true } })).map((v) => v.id) };
+      await tx.visit.updateMany({ where: { id: { in: data.cancelled }, ...planned }, data: { state: "CANCELLED" } });
+    } else if (job.closedAt) {
+      const last = await tx.activityEvent.findFirst({ where: { entityType: "Job", entityId: jobId, type: "job.closed" }, orderBy: { at: "desc" } });
+      const kept = (last?.data as { cancelled?: string[] } | null)?.cancelled;
+      // Closed before that was kept: a repeating job's coming visits, except ones somebody cancelled themselves.
+      const byHand = kept ? [] : (await tx.activityEvent.findMany({ where: { jobId, type: "visit.cancelled" }, select: { entityId: true } })).map((e) => e.entityId);
+      const from = toDbDate(todayLocal());
+      await tx.visit.updateMany({
+        where: {
+          jobId, state: "CANCELLED", ...(kept ? { id: { in: kept } } : { recurrenceDate: { not: null }, id: { notIn: byHand } }),
+          // Not a day gone by (a one-off keeps its day: it's late, not over), nor a storm that has finished since.
+          AND: [{ OR: [{ recurrenceDate: null }, { scheduledDate: { gte: from } }] }, { OR: [{ snowEventId: null }, { snowEvent: { status: "ACTIVE" } }] }],
+        },
+        data: { state: "SCHEDULED", enRouteAt: null },
+      });
     }
     await tx.job.update({ where: { id: jobId }, data: closed ? { closedAt: new Date(), closeReason: reason || null } : { closedAt: null, closeReason: null } });
-    await logActivity(tx, { businessId: user.businessId, type: closed ? "job.closed" : "job.reopened", entityType: "Job", entityId: jobId, actorType: "USER", actorUserId: user.id, clientId: job.clientId, jobId });
+    await logActivity(tx, { businessId: user.businessId, type: closed ? "job.closed" : "job.reopened", entityType: "Job", entityId: jobId, actorType: "USER", actorUserId: user.id, clientId: job.clientId, jobId, data });
   });
+  if (!closed && job.kind === "RECURRING") await generateRecurringVisits(user.businessId, jobId); // days that came into view while it was closed
 }
 
 /** Facts for `jobEditLocks`. Voiding an invoice unlinks its charges, so only live invoices count. */
@@ -251,7 +270,7 @@ export async function updateJob(user: Actor, jobId: string, input: {
       }));
       await tx.jobLineItem.deleteMany({ where: { jobId } });
       await tx.jobLineItem.createMany({ data: rows });
-      data.totalCents = billingType === "FIXED_PRICE" ? rows.reduce((a, l) => a + l.totalCents, 0) : null;
+      data.totalCents = billingType === "FIXED_PRICE" ? Math.max(0, rows.reduce((a, l) => a + l.totalCents, 0) - job.discountCents) : null; // a quote's discount stays on it
     }
     if (!changes.length) return;
     await tx.job.update({ where: { id: jobId }, data });
@@ -285,7 +304,7 @@ const scheduleColumns = (repeat: Repeat | null) => {
 /** Future visits of the series nobody has touched: safe to drop and rebuild. */
 const untouched = (jobId: string) => ({
   jobId, source: "RECURRENCE" as const, state: "SCHEDULED" as const, detachedFromRecurrence: false, lineOverrides: { equals: Prisma.DbNull },
-  scheduledDate: { gte: toDbDate(todayLocal()) }, charges: { none: {} }, attachments: { none: {} },
+  scheduledDate: { gte: toDbDate(todayLocal()) }, charges: { none: {} }, attachments: { none: {} }, extras: { none: {} }, confirmedAt: null, // the client ordered something for it, or confirmed it
 });
 
 /** Create concrete visits for the next 90 days, with the job's time and people. Safe to re-run (unique on job + recurrenceDate). */
@@ -399,7 +418,7 @@ export async function renewalSeason(businessId: string) {
 
 /** Clients who had an every-snowfall plan before but not yet in the target season. */
 export async function renewalCandidates(businessId: string, seasonId: string) {
-  const had = await db.job.findMany({ where: { businessId, kind: "SNOW_PLAN", seasonId: { not: seasonId } }, select: { clientId: true }, distinct: ["clientId"] });
+  const had = await db.job.findMany({ where: { businessId, kind: "SNOW_PLAN", seasonId: { not: seasonId }, client: { doNotService: false } }, select: { clientId: true }, distinct: ["clientId"] });
   const has = new Set((await db.job.findMany({ where: { businessId, kind: "SNOW_PLAN", seasonId, closedAt: null }, select: { clientId: true } })).map((j) => j.clientId));
   return had.map((h) => h.clientId).filter((id) => !has.has(id));
 }
