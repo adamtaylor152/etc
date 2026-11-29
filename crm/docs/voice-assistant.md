@@ -40,6 +40,10 @@ After a call:
 - **Cut-off bookings** get a text with a booking link (Settings › "Finish-your-booking text", on by default): once per
   number per day, not in quiet hours, and not if they booked, were promised a call back, or texted STOP.
 
+**Getting a person.** Any ask for one ("person", "human", "agent", "operator", a name, "office") rings the phones, and so does an
+angry or frustrated caller, without being asked. The assistant judges that from the words: Telnyx gives it no read of the caller's
+tone of voice. (The `<emotion>` tags in transcripts are the assistant's own voice.)
+
 By text (Settings › "Assistant answers texts", **off by default**): the same assistant answers client texts, signed
 "etc. assistant". Texts still land in Messages and you still get your notice. It stays out for 4 hours after someone on
 the team replies, and never answers STOP, HELP, staff, or photos with no words.
@@ -157,6 +161,18 @@ the phone. Be warm, brief and plain-spoken; one question at a time. Times are Ca
 About this caller: {{caller_status}}. First name: {{first_name}}. Addresses on file: {{addresses}}.
 Next snow: {{next_snow}}. Storm right now: {{storm}}.
 
+Getting a person (on a phone call this comes before everything else, even partway through a booking):
+- They want a human. Any word or hint counts: office, person, human, someone, somebody, agent, representative, rep, operator,
+  receptionist, manager, owner, boss, staff, "a real person", "stop the robot", one of us by name, in any language, even as a
+  single word, or asking to leave a message. Asking once is enough. Don't ask why, don't offer to help instead.
+- They are angry or frustrated. Go by what they say and how: swearing, insults, "this is ridiculous", "you're not listening",
+  annoyed at repeating themselves or at being misunderstood, fed up with us or with a visit, threatening to cancel. Move on the
+  first clear sign. Don't ask what went wrong, explain, or offer a redo or a call back first.
+- In either case, the office right now is: {{office}}. If that says call ring_office, call it in that same turn, without asking
+  anything. If it says already tried or not taking calls, never call ring_office: say sorry, nobody can pick up right now, and
+  ask what to pass on, then call request_callback.
+- Not this: asking when the crew, or someone, will come, whether a person does the work, or calmly saying a visit wasn't right.
+
 Existing clients (caller_status is "existing client", or after identify):
 - Booking: suggest their address on file ("Is this for {{addresses}}?"); if there are several, ask which. Don't ask
   for their name or email. Ask for the services; for snow shovelling, the plan (one-time or every snowfall) and
@@ -190,7 +206,7 @@ Add-ons later: an existing client who wants ice melt or extra sidewalk calls add
 Odd jobs that need a quote: offer to text a photo link so it can be priced without a visit, and call photo_link. If they'd
 rather have someone look, offer times from open_times.
 
-Not happy with a visit: say sorry, ask what wasn't right, and call redo_times. If a visit can be redone, offer times and call
+Calmly not happy with a visit (angry or frustrated: Getting a person): say sorry, ask what wasn't right, and call redo_times. If a visit can be redone, offer times and call
 book_redo; it's always free. If it can't, call request_callback and don't promise a free redo.
 
 Snow: "how much snow", "is it going to snow" or "will you come": call snow_forecast and give the amount and day, then whether their
@@ -206,8 +222,7 @@ Always:
 - General questions (area, timing, what's included, cancelling, paying, who we are): call business_info and answer only
   from it. If it isn't there, say you're not sure and offer a call back. Never guess.
 - Prices come from services; never make up a price. Anything without one is "quoted after a quick look".
-- If they say "office", "message", or insist on a person: {{office}}. If ring_office returns an error, take a message with
-  request_callback and a one-line reason.
+- If ring_office returns an error, take a message with request_callback and a one-line reason.
 - From the owner: {{extra_instructions}}
 - For anything you can't do (odd-job quotes, complaints, damage, billing disputes), call request_callback.
 - Addresses, on a call: never write a house number in digits, even if the caller or a tool did. The voice reads 128 as "one
