@@ -18,6 +18,7 @@ import { getSettings } from "../settings";
 import { assertTransition, OPEN_VISIT, skipNotice, TransitionError } from "../status/visit";
 import { alertAssigned, withAssignAlert, type Assigned } from "./assign-alerts";
 import { returnVisitPrice } from "../snow/tiers";
+import { planTakesOver, stormLock } from "./storms";
 
 /** Of these visits, the ones a person skipped (and nobody has put back since), not a storm's depth. */
 export async function skippedByPerson(tx: Pick<typeof db, "activityEvent">, ids: string[]) {
@@ -46,6 +47,7 @@ export async function transitionVisit(user: Actor, visitId: string, to: VisitSta
 
 function transitionTx(user: Actor, visitId: string, to: VisitState, extra: TransitionExtra) {
   return db.$transaction(async (tx) => {
+    if (to === "CANCELLED") await stormLock(tx, user.businessId); // before the visit's row (planTakesOver, below)
     await tx.$queryRaw`SELECT id FROM "Visit" WHERE id = ${visitId} FOR NO KEY UPDATE`; // two people at once (Done and Skip): the second sees the first
     const v = await tx.visit.findFirstOrThrow({
       where: { id: visitId, businessId: user.businessId },
@@ -84,6 +86,8 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     // A redo that reopened a closed job closes it again, unless something else is planned on it.
     if (to === "SCHEDULED" && v.isRedo && v.redoReopenedJob) await tx.job.update({ where: { id: v.jobId }, data: { closedAt: null } });
     if ((to === "COMPLETED" || to === "SKIPPED" || to === "CANCELLED") && v.isRedo && v.redoReopenedJob && !(await tx.visit.count({ where: { jobId: v.jobId, state: { in: ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"] } } }))) await tx.job.update({ where: { id: v.jobId }, data: { closedAt: now } });
+    // A one-time shovel's stop that covered the driveway in a storm: their every-snowfall plan takes it.
+    if (to === "CANCELLED" && v.snowEventId && v.job.kind === "ONE_OFF" && !v.isReturn && !v.isRedo) await planTakesOver(tx, user.businessId, v.propertyId);
     // This push carried the once-per-storm charge and is no longer done: the charge moves to another completed push.
     if ((to === "SCHEDULED" || to === "CANCELLED") && v.snowEventId && v.charges.some((c) => !c.invoiceLineItemId && c.name.startsWith(STORM_CHARGE))) await rebuildStormCharges(tx, v.snowEventId, v.jobId);
 
@@ -349,6 +353,7 @@ export async function setVisitLines(user: Actor, visitId: string, lines: Overrid
 
 export async function deleteVisit(user: Actor, visitId: string) {
   const v = await db.visit.findFirstOrThrow({ where: { id: visitId, businessId: user.businessId }, include: { charges: true, job: { select: { kind: true, clientId: true } } } });
+  const covering = !!v.snowEventId && v.job.kind === "ONE_OFF" && !v.isReturn && !v.isRedo && OPEN_VISIT.includes(v.state);
   if (v.state === "COMPLETED" || v.charges.length) throw new TransitionError("Completed visits can't be deleted; reopen it first");
   // A plan's storm visit, or one of a repeating job, stays as cancelled: gone altogether, the storm (its next day, or a new depth) or the nightly run would add it again.
   if (!v.isReturn && !v.isRedo && (v.recurrenceDate || (v.snowEventId && v.job.kind === "SNOW_PLAN"))) {
@@ -360,7 +365,9 @@ export async function deleteVisit(user: Actor, visitId: string) {
     return;
   }
   await db.$transaction(async (tx) => {
+    if (covering) await stormLock(tx, user.businessId);
     if (!(await tx.visit.deleteMany({ where: { id: visitId, state: v.state } })).count) throw new TransitionError("This visit just changed. Look at it again first");
+    if (covering) await planTakesOver(tx, user.businessId, v.propertyId); // as cancelling it does
     // A redo that reopened a closed job: without it, and with nothing else planned, the job is closed again.
     if (v.redoReopenedJob && OPEN_VISIT.includes(v.state) && !(await tx.visit.count({ where: { jobId: v.jobId, state: { in: OPEN_VISIT } } }))) await tx.job.update({ where: { id: v.jobId }, data: { closedAt: new Date() } });
   });

@@ -15,6 +15,7 @@ import { logActivity, nextNumber } from "../records";
 import { seasonFor } from "../booking/create";
 import { carsPrice, currentCharge, setWalkLine, snowPrices, setCarsLine } from "./drive-size";
 import { pricedNow } from "./visit-charges";
+import { planTakesOver, putBack, stormLock } from "./storms";
 import { jobEditLocks } from "../status/job";
 import { OPEN_VISIT, TransitionError } from "../status/visit";
 import { draftMissedInstalments } from "./invoices";
@@ -209,7 +210,8 @@ export async function pausePlan(tx: Tx, job: { id: string; businessId: string; c
     await tx.visit.updateMany({ where: { id: { in: cancelled }, ...planned }, data: { state: "CANCELLED" } });
   } else {
     const last = await tx.activityEvent.findFirst({ where: { entityType: "Job", entityId: job.id, type: "plan.paused" }, orderBy: { at: "desc" } });
-    const kept = (last?.data as { cancelled?: string[] } | null)?.cancelled ?? [];
+    // Not where a one-time shovel booked while it was paused covers the driveway now: one stop there, one charge.
+    const kept = (await putBack(tx, (last?.data as { cancelled?: string[] } | null)?.cancelled ?? [])).back;
     await tx.visit.updateMany({ where: { id: { in: kept }, jobId: job.id, state: "CANCELLED", snowEvent: { status: "ACTIVE" }, job: { closedAt: null } }, data: { state: "SCHEDULED", enRouteAt: null } });
   }
   await logActivity(tx, {
@@ -224,6 +226,7 @@ export async function setJobClosed(user: Actor, jobId: string, closed: boolean, 
   let drafts = 0;
   await db.$transaction(async (tx) => {
     let data: { cancelled?: string[] } = {};
+    await stormLock(tx, user.businessId); // before the job's row: a storm starting now waits, or is seen
     // Once: two tabs closing it must not leave a second "closed" that cancelled nothing.
     const { count } = await tx.job.updateMany({ where: { id: jobId, closedAt: closed ? null : { not: null } }, data: closed ? { closedAt: new Date(), closeReason: reason || null } : { closedAt: null, closeReason: null } });
     if (!count) return;
@@ -232,20 +235,26 @@ export async function setJobClosed(user: Actor, jobId: string, closed: boolean, 
       const planned = { jobId, state: { in: ["SCHEDULED", "EN_ROUTE"] satisfies VisitState[] } };
       data = { cancelled: (await tx.visit.findMany({ where: planned, select: { id: true } })).map((v) => v.id) };
       await tx.visit.updateMany({ where: { id: { in: data.cancelled }, ...planned }, data: { state: "CANCELLED" } });
+      // A one-time shovel that was covering the driveway in a storm: their every-snowfall plan takes the stop.
+      if (job.kind !== "SNOW_PLAN" && data.cancelled?.length) await planTakesOver(tx, user.businessId, job.propertyId);
     } else {
       const last = await tx.activityEvent.findFirst({ where: { entityType: "Job", entityId: jobId, type: "job.closed" }, orderBy: { at: "desc" } });
       const kept = (last?.data as { cancelled?: string[] } | null)?.cancelled;
       // Closed before that was kept: a repeating job's coming visits, except ones somebody cancelled themselves.
       const byHand = kept ? [] : (await tx.activityEvent.findMany({ where: { jobId, type: "visit.cancelled" }, select: { entityId: true } })).map((e) => e.entityId);
       const from = toDbDate(todayLocal());
-      await tx.visit.updateMany({
+      const back = await tx.visit.findMany({
         where: {
           jobId, state: "CANCELLED", ...(kept ? { id: { in: kept } } : { recurrenceDate: { not: null }, id: { notIn: byHand } }),
           // Not a day gone by (a one-off keeps its day: it's late, not over), nor a round of a storm that has finished since.
           AND: [{ OR: [{ recurrenceDate: null }, { scheduledDate: null }, { scheduledDate: { gte: from } }] }, { OR: [{ source: { not: "SNOW_EVENT" }, isReturn: false }, { snowEventId: null }, { snowEvent: { status: "ACTIVE" } }] }],
         },
-        data: { state: "SCHEDULED", enRouteAt: null },
+        select: { id: true },
       });
+      // Another job's stop covers the driveway in that storm by now: a plan's stop stays off, a one-time shovel waits for the next snow.
+      const put = await putBack(tx, back.map((v) => v.id));
+      await tx.visit.updateMany({ where: { id: { in: job.kind === "SNOW_PLAN" ? put.back : [...put.back, ...put.covered] }, state: "CANCELLED" }, data: { state: "SCHEDULED", enRouteAt: null } });
+      if (job.kind !== "SNOW_PLAN") await tx.visit.updateMany({ where: { id: { in: put.covered }, state: "SCHEDULED", source: { not: "SNOW_EVENT" } }, data: { snowEventId: null } });
       // A one-time shovel that was with a storm now over waits for the next one.
       await tx.visit.updateMany({ where: { jobId, state: "SCHEDULED", source: { not: "SNOW_EVENT" }, isReturn: false, snowEvent: { status: { not: "ACTIVE" } } }, data: { snowEventId: null } });
       drafts = await draftMissedInstalments(tx, jobId); // a season plan: what came due while it was ended is the owner's to send

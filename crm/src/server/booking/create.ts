@@ -129,13 +129,17 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
     // The same booking again within a few minutes (a double tap, or a retry when the answer to the first was lost): the
     // first one stands, and is what they are told about. No second request, job, visit or email. The same in every word:
     // someone else typing a client's email into the public form with other notes is still a request of its own.
+    // A corrected payment method or phone number is not the same thing sent twice; nor is a booking whose job was closed since.
     // ponytail: a booking by phone with no email and no client isn't checked (nothing to match it on).
+    const sentPhone = (meta.raw as { phone?: unknown } | null | undefined)?.phone; // the phone as the form sent it (the request keeps no column for it)
     const twin = !guarded || clientCreated ? null : await tx.request.findFirst({
-      where: { businessId, clientId: client.id, propertyId: property.id, source: meta.source, services: { equals: b.services }, snowPlan, iceMelt: b.icemelt, notes: b.notes || null, accessNotes: b.access || null, estimateText: b.estimate, clearCars: b.clearCars, preferredDate: b.date ? toDbDate(b.date) : null, createdAt: { gt: new Date(Date.now() - RESEND_MS) } },
+      where: { businessId, clientId: client.id, propertyId: property.id, source: meta.source, services: { equals: b.services }, snowPlan, iceMelt: b.icemelt, notes: b.notes || null, accessNotes: b.access || null, estimateText: b.estimate, clearCars: b.clearCars, preferredDate: b.date ? toDbDate(b.date) : null, preferredPayment: PAYMENT[b.payment], createdAt: { gt: new Date(Date.now() - RESEND_MS) },
+        ...(typeof sentPhone === "string" ? { rawPayload: { path: ["phone"], equals: sentPhone } } : {}) },
       orderBy: { createdAt: "desc" }, select: { id: true, number: true },
     });
-    if (twin) {
-      const made = await tx.activityEvent.findFirst({ where: { entityType: "Request", entityId: twin.id, type: "booking.received" }, select: { jobId: true } });
+    const made = twin && await tx.activityEvent.findFirst({ where: { entityType: "Request", entityId: twin.id, type: "booking.received" }, select: { jobId: true } });
+    const gone = !!made?.jobId && !!(await tx.job.findUnique({ where: { id: made.jobId }, select: { closedAt: true } }))?.closedAt;
+    if (twin && !gone) {
       const again = quoted.length && meta.sendEmails !== false ? await mintToken(tx, businessId, "PHOTO_UPLOAD", { requestId: twin.id }) : null;
       return { requestId: twin.id, number: twin.number, clientId: client.id, clientCreated, jobId: made?.jobId ?? null, replaced: 0, uploadUrl: again ? `${env.appUrl}/u/${again}` : null };
     }

@@ -7,7 +7,8 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/server/auth";
 import { db } from "@/server/db";
 import { clientIp } from "@/server/http";
-import { saveAnswers, type Answers } from "@/server/ops/checklists";
+import { saveAnswers } from "@/server/ops/checklists";
+import { formAnswers } from "@/server/ops/stop-forms";
 import { saveSignature } from "@/server/ops/signatures";
 import { visitScope } from "@/server/runner";
 import { TransitionError } from "@/server/status/visit";
@@ -30,14 +31,10 @@ const fail = (id: string, e: unknown) => {
   throw e;
 };
 
-/** Saves the whole checklist form (inputs named a_<itemId>), same shape as the owner's visit page. */
+/** Saves the checklist form's changed answers (inputs named a_<itemId>), same shape as the owner's visit page. */
 export async function stopChecklist(f: FormData) {
   const { user, visit } = await myVisit(f);
-  const answers: Answers = {};
-  for (const id of f.getAll("itemId").map(String)) {
-    const type = str(f, `t_${id}`), v = f.get(`a_${id}`);
-    answers[id] = type === "CHECKBOX" ? v === "on" : type === "NUMBER" ? (v === "" || v === null ? null : Number(v)) : v === null ? null : String(v);
-  }
+  const answers = formAnswers(f);
   try { assertOpen(visit.state); await saveAnswers(user, visit.id, answers); } catch (e) { fail(visit.id, e); }
   revalidatePath(`/stop/${visit.id}`);
   redirect(`/stop/${visit.id}?saved=1`);
