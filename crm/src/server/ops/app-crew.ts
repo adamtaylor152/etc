@@ -4,6 +4,7 @@ import { tipsByPerson } from "./tips";
 import { addDays, localDayStart, mondayOf, todayLocal, TZ } from "@/server/dates";
 import { db } from "@/server/db";
 import { saveAnswers, visitChecklist, type Answers, type ChecklistItem } from "@/server/ops/checklists";
+import { myPace } from "@/server/ops/profit";
 import { saveSignature, STATEMENTS } from "@/server/ops/signatures";
 import { clientName } from "@/server/queries";
 import { crewFieldsFor, visitScope } from "@/server/runner";
@@ -83,7 +84,8 @@ export async function myWeek(user: { id: string; businessId: string }, week?: st
   return {
     monday, prev: addDays(monday, -7), next: addDays(monday, 7), days,
     tipCents: (await tipsByPerson(user.businessId, monday, addDays(monday, 6), user.id)).get(user.id) ?? 0, // their share of tips that came in this week
-    totals: { minutes: t.total, approvedMinutes: clockTotals(entries.filter((e) => e.approvedAt), now).total },
+    totals: { minutes: t.total, visitMinutes: t.job, approvedMinutes: clockTotals(entries.filter((e) => e.approvedAt), now).total },
+    pace: await myPace(user, monday), // their own stops this week against the usual time for them, in words: as on the /time page
     running: running ? { since: running.startedAt, onVisit: !isGeneral(running) } : null,
   };
 }
