@@ -13,7 +13,7 @@ On 2026-11-29 the owner also asked for: profit per property and staff pace from 
 - **Features:** the audit's recommendations are built, except QuickBooks/Xero sync. The audit lists that under "Later", only if the bookkeeper needs it after the CSV export.
 - **Redesign:** done across the app. No reviewer has scored it 10/10: review 27 gave 8.8 to 9.2 by area.
 - **Reviews:** 30 rounds. Every round has found real bugs, in old code and in the previous round's fixes, so none has come back clean. Review 30's fixes (209) have not been reviewed.
-- **Production then:** 71b24bb (PR 207), deployed 2026-11-29 23:00 UTC after the owner's yes, with a database backup first (`/mnt/user/appdata/etc-crm-backup` on the server). Everything through 207 is live, including 206 (review 29's fixes) and another session's 199 and 201. All migrations are applied: never edit an existing one. Road routing is on (`ROUTING_URL`, an OSRM container). Check what is live before saying so: other sessions deploy main too.
+- **Production then:** 20c7a3c (PR 211), deployed 2026-11-30 01:15 UTC after the owner's yes, with a database backup first (`/mnt/user/appdata/etc-crm-backup` on the server). Everything through 211 is live, including 209 (review 30's fixes: auto-pay charges from fresh data). Auto-pay was still off in the business's settings then. All migrations are applied: never edit an existing one. Road routing is on (`ROUTING_URL`, an OSRM container). Check what is live before saying so: other sessions deploy main too.
 
 | Review | 23 | 24 | 25 | 26 (design) | 27 |
 |---|---|---|---|---|---|
@@ -51,8 +51,8 @@ Earlier the same day: 182 (a done visit keeps what it was priced with), 183 and 
 
 ## Not live yet
 
-- 209 (review 30's fixes). No migration. Until it is live, leave auto-pay off, and a plan client's one-time shovel dated today can still make a second stop. Deploy when the owner says so, with a backup first.
-- After the 71b24bb deploy the container was healthy and `/login`, `/book` and `/hub` answered. The crew route was not checked on a phone (it needs a sign-in).
+- Nothing of this work, as of 20c7a3c. After that deploy the container was healthy, no migrations were pending, `/login`, `/book` and `/hub` answered and `/run` sent a signed-out visitor to sign in. The crew route was not checked on a phone (it needs a sign-in).
+- 209 has had no independent review. Have the auto-pay change reviewed before anyone turns auto-pay on.
 
 ## Waiting on the owner
 
@@ -73,7 +73,6 @@ Settled on 2026-11-29: efficiency wins over plan-first when a booking fits a rou
 - Auto-insert isn't wired to: moving a visit to today, redos, repeating visits, renewals, resuming a plan, reopening a job. Route order is community-first, so the slot is chosen among that person's stops in the same community.
 - Profit: a shared stop costs each person's rate for the full time; a seasonal plan ended mid-season still spreads its full price; most rows are costed from time on site, since timers are rarely run.
 - An owner's size check removes an extra-sidewalk line added by hand when its box isn't ticked. A linked invoice can't be moved to another job.
-- A flaky test: `tests/integration/app-owner.test.ts` (client search) fails now and then when other tests' clients match.
 
 ## How to work on it
 
@@ -81,6 +80,7 @@ Settled on 2026-11-29: efficiency wins over plan-first when a booking fits a rou
 - Money terms live in `public/terms.html`: a bigger price always needs the client's approval before the work, and work is billed at the price in force when it was done. This repo is public: keep client details and legal strategy out of it.
 - Local CI in `crm/`, on a throwaway database of its own: `pnpm install --frozen-lockfile`, `prisma generate`, `prisma migrate deploy`, `db:seed`, `typecheck`, `lint`, `vitest run`, `build` (with an unreachable `DATABASE_URL`), `e2e`. Set `OWNER_EMAILS=owner@example.com CRON_DISABLED=1` and any `MEDIA_SIGNING_SECRET`. With Docker stopped, Homebrew Postgres 16 works on another port (`LC_ALL=C` for `initdb` and `pg_ctl`).
 - Running `vitest` and then `e2e` on one database leaves over a hundred businesses in it: a browser test must take its business from its own rows, never `SELECT … FROM "Business" LIMIT 1`.
+- Random test data bites: a house number taken from the clock started with 0 for three hours and failed `voice.test.ts`; a random search word with three digits matched other clients' phones in `app-owner.test.ts` (both fixed in 211). Don't deploy on a red check: find out which it is.
 - Never chain a merge after a test run in one command: PR 179 was merged while a repeat run was failing.
 - Several builders at once works when each has its own worktree, database and dev port, none runs `build` or `e2e` (port 4014 is shared), and one lead stacks the branches, runs the full suite and merges in order. Remove only the worktrees you made, by exact path. `agent-a6a91803d61a3e3b6` is locked; leave it.
 - Check free disk before long runs. A full disk crashed the shared Postgres and Docker on 2026-11-29.
