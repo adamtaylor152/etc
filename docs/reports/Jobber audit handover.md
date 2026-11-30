@@ -13,7 +13,7 @@ On 2026-11-29 the owner also asked for: profit per property and staff pace from 
 - **Features:** the audit's recommendations are built, except QuickBooks/Xero sync. The audit lists that under "Later", only if the bookkeeper needs it after the CSV export.
 - **Redesign:** done across the app. No reviewer has scored it 10/10: review 27 gave 8.8 to 9.2 by area.
 - **Reviews:** 31 rounds. Every round has found real bugs, in old code and in the previous round's fixes, so none has come back clean; the findings are getting smaller (review 31: no High, payments 8.5). Review 31's fixes (213) have not been reviewed.
-- **Production then:** 20c7a3c (PR 211), deployed 2026-11-30 01:15 UTC after the owner's yes, with a database backup first (`/mnt/user/appdata/etc-crm-backup` on the server). Everything through 211 is live, including 209 (review 30's fixes: auto-pay charges from fresh data). Auto-pay was still off in the business's settings then. All migrations are applied: never edit an existing one. Road routing is on (`ROUTING_URL`, an OSRM container). Check what is live before saying so: other sessions deploy main too.
+- **Production then:** eb0385b (PR 214), deployed 2026-11-30 02:35 UTC after the owner's yes, with a database backup first (`/mnt/user/appdata/etc-crm-backup` on the server). Everything through 214 is live, including 213 (review 31's fixes: a card is charged only after its invoice was emailed). Auto-pay was still off in the business's settings then. All migrations are applied: never edit an existing one. Road routing is on (`ROUTING_URL`, an OSRM container). Check what is live before saying so: other sessions deploy main too.
 
 | Review | 23 | 24 | 25 | 26 (design) | 27 |
 |---|---|---|---|---|---|
@@ -53,9 +53,8 @@ Earlier the same day: 182 (a done visit keeps what it was priced with), 183 and 
 
 ## Not live yet
 
-- 213 (review 31's fixes). No migration. Deploy when the owner says so, with a backup first.
-- Auto-pay: leave it off until 213 is live. Then try it on one real invoice before relying on it: the two new Stripe calls (list and expire Checkout sessions) are tested against mocks only.
-- After the 20c7a3c deploy the container was healthy and `/login`, `/book` and `/hub` answered. The crew route was not checked on a phone (it needs a sign-in).
+- Nothing of this work, as of eb0385b. After that deploy the container was healthy, no migrations were pending, `/login`, `/book` and `/hub` answered and `/run` sent a signed-out visitor to sign in. The crew route was not checked on a phone (it needs a sign-in).
+- Auto-pay is off. Before relying on it, try it on one real invoice: the two Stripe calls 213 added (list and expire Checkout sessions) are tested against mocks only. 213 has had no independent review.
 
 ## Waiting on the owner
 
