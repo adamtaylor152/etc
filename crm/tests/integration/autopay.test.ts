@@ -12,18 +12,21 @@ import { businessId, db } from "@/server/db";
 import { renderMessage } from "@/server/email/outbox";
 import { env } from "@/server/env";
 import { cardDetached, runAutoPay, setAutoPay, settleAttempt, type AutoPayDeps } from "@/server/ops/autopay";
-import { createCustomInvoice, recordPayment, sendInvoice } from "@/server/ops/invoices";
+import { createCustomInvoice, markSent, recordPayment, sendInvoice } from "@/server/ops/invoices";
 import { parseSettings } from "@/server/settings";
 
 type Args = Parameters<AutoPayDeps["charge"]>[0];
 const declined: ChargeResult = { piId: null, status: null, error: { type: "StripeCardError", code: "card_declined", declineCode: "insufficient_funds", message: "Your card has insufficient funds." } };
-function fakeStripe(answer: (a: Args, call: number) => ChargeResult) {
-  const calls: Args[] = [];
+/** `checkouts`: the Checkout pages Stripe has for the invoice; `onExpire`: what Stripe answers when one is closed. */
+function fakeStripe(answer: (a: Args, call: number) => ChargeResult, checkouts: { id: string; status: string }[] = [], onExpire = "expired") {
+  const calls: Args[] = [], log: string[] = [];
   const deps: AutoPayDeps = {
-    charge: async (a) => { calls.push(a); return answer(a, calls.length); },
+    charge: async (a) => { calls.push(a); log.push("charge"); return answer(a, calls.length); },
     fee: async () => 175, retrieve: async (id) => ({ piId: id, status: "succeeded" }), cancel: async () => {},
+    checkouts: async () => checkouts,
+    expire: async (id) => { log.push(`expire ${id}`); const c = checkouts.find((x) => x.id === id)!; c.status = onExpire; return onExpire; },
   };
-  return { calls, deps };
+  return { calls, deps, log };
 }
 const paid = (a: Args): ChargeResult => ({ piId: `pi_${a.attemptId}`, status: "succeeded", amountReceived: a.amountCents });
 
@@ -61,19 +64,30 @@ afterAll(async () => {
   if (keyBefore === undefined) delete process.env.STRIPE_SECRET_KEY; else process.env.STRIPE_SECRET_KEY = keyBefore;
 });
 
-/** A client who saved a Visa and opted in, with one sent invoice whose charge day has come. */
-async function dueInvoice(tag: string, cents = 5000) {
+/** A client who saved a Visa and opted in (no invoice yet). `email: ""` is a client with no address. */
+async function autoPayClient(tag: string, email?: string) {
   const owner = await db.user.findFirstOrThrow({ where: { businessId: bid, role: "OWNER", active: true } });
   const id = `${tag}${Date.now().toString(36)}`;
   const client = await db.client.create({
     data: {
-      businessId: bid, firstName: "Otto", lastName: id, email: `autopay-${id}@example.com`, source: "MANUAL",
+      businessId: bid, firstName: "Otto", lastName: id, email: email ?? `autopay-${id}@example.com`, source: "MANUAL",
       stripeCustomerId: `cus_${id}`, cardPaymentMethodId: `pm_${id}`, cardBrand: "visa", cardLast4: "4242", cardExpMonth: 4, cardExpYear: 2030, cardSavedAt: new Date(),
       autoPayConsentAt: new Date(), autoPayConsentSource: "hub",
     },
   });
-  const draft = await createCustomInvoice(owner, { clientId: client.id, subject: "Snow clearing", lines: [{ name: "Driveway", quantity: 1, unitPriceCents: cents }] });
+  const draft = (cents = 5000) => createCustomInvoice(owner, { clientId: client.id, subject: "Snow clearing", lines: [{ name: "Driveway", quantity: 1, unitPriceCents: cents }] });
+  return { owner, client, draft };
+}
+/** The outbox sent the invoice email (tests queue mail and never send it): only then may the card be charged. */
+const delivered = (invoiceId: string) => db.emailMessage.updateMany({ where: { template: "invoice.sent", entityId: invoiceId }, data: { status: "SENT", sentAt: new Date() } });
+const notices = (key: string) => db.emailMessage.findMany({ where: { template: "owner.notice", dedupeKey: { startsWith: key } } });
+
+/** That client with one sent (and delivered) invoice whose charge day has come. */
+async function dueInvoice(tag: string, cents = 5000) {
+  const { owner, client, draft: make } = await autoPayClient(tag);
+  const draft = await make(cents);
   await sendInvoice(owner, draft.id);
+  await delivered(draft.id);
   const sent = await db.invoice.findUniqueOrThrow({ where: { id: draft.id } });
   const scope = { clientId: client.id };
   const makeDue = () => db.invoice.update({ where: { id: draft.id }, data: { autoPayOn: toDbDate(todayLocal()) } }); // as if the days had passed
@@ -84,6 +98,7 @@ async function dueInvoice(tag: string, cents = 5000) {
   const second = async (cents = 5000) => {
     const d2 = await createCustomInvoice(owner, { clientId: client.id, subject: "Snow clearing", lines: [{ name: "Walkway", quantity: 1, unitPriceCents: cents }] });
     await sendInvoice(owner, d2.id);
+    await delivered(d2.id);
     await db.invoice.update({ where: { id: draft.id }, data: { autoPayOn: toDbDate(addDays(todayLocal(), -1)) } });
     await db.invoice.update({ where: { id: d2.id }, data: { autoPayOn: toDbDate(todayLocal()) } });
     return { id: d2.id, inv: () => read(d2.id) };
@@ -369,6 +384,188 @@ describe("auto-pay", () => {
     expect((await hook("charge.dispute.created", dispute)).status).toBe(200);
     expect((await hook("charge.dispute.created", dispute)).status).toBe(200);
     expect(await db.emailMessage.count({ where: { template: "owner.notice", dedupeKey: { startsWith: `dispute:dp_${attemptId}:` } } })).toBe(env.ownerEmails.length);
+  });
+
+  // ---------- terms 14.4: "We email the invoice before the charge" ----------
+
+  it("Mark as sent emails nobody, so it schedules no charge: the invoice is paid the usual way", async () => {
+    const t = await autoPayClient("mark");
+    const draft = await t.draft();
+    await markSent(t.owner, draft.id);
+    const inv = await db.invoice.findUniqueOrThrow({ where: { id: draft.id } });
+    expect(inv).toMatchObject({ status: "AWAITING_PAYMENT", autoPayState: null, autoPayOn: null });
+    expect(await db.emailMessage.count({ where: { clientId: t.client.id } })).toBe(0);
+    // Even emailed later (Send on an issued invoice), it stays paid the usual way: the email promises no charge.
+    await sendInvoice(t.owner, draft.id);
+    await delivered(draft.id);
+    expect((await db.invoice.findUniqueOrThrow({ where: { id: draft.id } })).autoPayState).toBeNull();
+    const [mail] = await db.emailMessage.findMany({ where: { template: "invoice.sent", entityId: draft.id } });
+    expect((await renderMessage(mail)).text).not.toContain("charge your");
+    const stripe = fakeStripe(paid);
+    await runAutoPay(stripe.deps, new Date(Date.now() + 40 * 86_400_000), { clientId: t.client.id });
+    expect(stripe.calls).toHaveLength(0);
+  });
+
+  it("a client with no email address: an invoice issued for them schedules no charge", async () => {
+    const t = await autoPayClient("nomail", "");
+    const draft = await t.draft();
+    // As the instalment run and invoice-on-Done issue one: by the system, which sends to whoever there is (here nobody).
+    await db.$transaction((tx) => sendInvoice({ id: null, businessId: bid }, draft.id, tx));
+    expect(await db.invoice.findUniqueOrThrow({ where: { id: draft.id } })).toMatchObject({ status: "AWAITING_PAYMENT", autoPayState: null, autoPayOn: null });
+    expect(await db.emailMessage.count({ where: { entityId: draft.id } })).toBe(0);
+  });
+
+  it("the invoice email bounced after sending: the card is not charged, and the owner is told once", async () => {
+    const t = await dueInvoice("bounce");
+    await t.makeDue();
+    await db.client.update({ where: { id: t.client.id }, data: { emailBouncedAt: new Date() } }); // what a bounce report does
+    const stripe = fakeStripe(paid);
+    await runAutoPay(stripe.deps, new Date(), t.scope);
+    await runAutoPay(stripe.deps, new Date(), t.scope);
+    expect(stripe.calls).toHaveLength(0);
+    expect(await t.inv()).toMatchObject({ status: "AWAITING_PAYMENT", amountPaidCents: 0, autoPayState: "STOPPED", autoPayOn: null, autoPayAttempts: [] });
+    const told = await notices(`autopay:${t.sent.id}:not-emailed`);
+    expect(told).toHaveLength(env.ownerEmails.length);
+    expect(told[0].props).toMatchObject({ title: `Card not charged: Otto ${t.client.lastName}, invoice #${t.sent.number}`, path: `/invoices/${t.sent.id}` });
+    expect((told[0].props as { body: string }).body).toMatch(/Visa •••• 4242 was not charged \$50 for invoice #\d+: the invoice email to Otto \S+ bounced, and a card is only charged/);
+    // The address fixed and the invoice sent again: still paid the usual way, never charged behind their back.
+    await db.client.update({ where: { id: t.client.id }, data: { emailBouncedAt: null } });
+    await runAutoPay(stripe.deps, new Date(), t.scope);
+    expect(stripe.calls).toHaveLength(0);
+  });
+
+  it("a retry after a decline is not charged either once the address has bounced", async () => {
+    const t = await dueInvoice("bounce2");
+    await t.makeDue();
+    const stripe = fakeStripe((a, call) => (call === 1 ? declined : paid(a)));
+    await runAutoPay(stripe.deps, new Date(), t.scope);
+    expect((await t.inv()).autoPayState).toBe("RETRYING");
+    await db.client.update({ where: { id: t.client.id }, data: { emailBouncedAt: new Date() } });
+    await t.makeDue();
+    await runAutoPay(stripe.deps, new Date(), t.scope);
+    expect(stripe.calls).toHaveLength(1);
+    expect(await t.inv()).toMatchObject({ status: "AWAITING_PAYMENT", autoPayState: "STOPPED", amountPaidCents: 0 });
+    expect(await notices(`autopay:${t.sent.id}:not-emailed`)).toHaveLength(env.ownerEmails.length);
+  });
+
+  it("charged only once the invoice email has really gone: waits while it is queued, stops if it never went", async () => {
+    const t = await dueInvoice("queued");
+    await t.makeDue();
+    const mail = { template: "invoice.sent", entityId: t.sent.id };
+    await db.emailMessage.updateMany({ where: mail, data: { status: "QUEUED", sentAt: null } }); // the outbox hasn't got to it
+    const stripe = fakeStripe(paid);
+    await runAutoPay(stripe.deps, new Date(), t.scope);
+    expect(stripe.calls).toHaveLength(0);
+    expect(await t.inv()).toMatchObject({ autoPayState: "SCHEDULED", autoPayAttempts: [] }); // still waiting, nobody alarmed
+    expect(await notices(`autopay:${t.sent.id}:not-emailed`)).toHaveLength(0);
+
+    // It went as part of the "all done" email instead (invoice on Done): that counts, the card is charged.
+    await db.emailMessage.deleteMany({ where: mail });
+    await db.emailMessage.create({ data: { businessId: bid, template: "visit.done", to: t.client.email, subject: "All done", props: { visitId: "none", invoiceId: t.sent.id, auto: true }, status: "SENT", sentAt: new Date(), clientId: t.client.id, entityType: "Visit", entityId: "none" } });
+    await runAutoPay(stripe.deps, new Date(), t.scope);
+    expect(stripe.calls).toHaveLength(1);
+    expect(await t.inv()).toMatchObject({ status: "PAID", autoPayState: "PAID" });
+
+    // The mail server gave up on it (not a bounce: an outage), so the client never saw the invoice.
+    const u = await dueInvoice("unsent");
+    await u.makeDue();
+    await db.emailMessage.updateMany({ where: { template: "invoice.sent", entityId: u.sent.id }, data: { status: "FAILED", sentAt: null, lastError: "Error: connect ETIMEDOUT" } });
+    await runAutoPay(stripe.deps, new Date(), u.scope);
+    expect(stripe.calls).toHaveLength(1);
+    expect(await u.inv()).toMatchObject({ status: "AWAITING_PAYMENT", autoPayState: "STOPPED", autoPayOn: null, autoPayAttempts: [] });
+    const [told] = await notices(`autopay:${u.sent.id}:not-emailed`);
+    expect((told.props as { body: string }).body).toContain("was never sent");
+  });
+
+  it("invoices go to a billing contact whose copy bounced: not charged; the client's own dead address doesn't matter when the contact got it", async () => {
+    const t = await autoPayClient("contact");
+    await db.clientContact.create({ data: { businessId: bid, clientId: t.client.id, firstName: "Accounts", email: `accounts-${t.client.lastName}@example.com`, isBilling: true } });
+    const to = `accounts-${t.client.lastName}@example.com`;
+    const send = async () => {
+      const d = await t.draft();
+      await sendInvoice(t.owner, d.id);
+      await delivered(d.id);
+      await db.invoice.update({ where: { id: d.id }, data: { autoPayOn: toDbDate(todayLocal()) } });
+      return d.id;
+    };
+    const first = await send();
+    expect(await db.emailMessage.findFirstOrThrow({ where: { template: "invoice.sent", entityId: first } })).toMatchObject({ to });
+    await db.client.update({ where: { id: t.client.id }, data: { emailBouncedAt: new Date() } }); // their own address is dead; the invoice didn't go there
+    const stripe = fakeStripe(paid);
+    await runAutoPay(stripe.deps, new Date(), { clientId: t.client.id });
+    expect(stripe.calls.map((c) => c.invoiceId)).toEqual([first]);
+
+    const second = await send();
+    await db.emailMessage.updateMany({ where: { template: "invoice.sent", entityId: second }, data: { status: "FAILED", lastError: "bounced: 5.1.1" } }); // what a bounce report does
+    await runAutoPay(stripe.deps, new Date(), { clientId: t.client.id });
+    expect(stripe.calls).toHaveLength(1);
+    expect(await db.invoice.findUniqueOrThrow({ where: { id: second } })).toMatchObject({ status: "AWAITING_PAYMENT", autoPayState: "STOPPED" });
+    // And the next invoice for that contact is not scheduled at all while their address is dead.
+    const third = await t.draft();
+    await sendInvoice(t.owner, third.id);
+    expect((await db.invoice.findUniqueOrThrow({ where: { id: third.id } })).autoPayState).toBeNull();
+  });
+
+  // ---------- a Checkout page open on the invoice while the card is charged ----------
+
+  it("a Checkout page opened before the charge is closed first, so it can't be paid as well", async () => {
+    const t = await dueInvoice("cs1");
+    await t.makeDue();
+    const open = [{ id: "cs_open_pay_page", status: "open" }, { id: "cs_gone", status: "expired" }];
+    const stripe = fakeStripe(paid, open);
+    await runAutoPay(stripe.deps, new Date(), t.scope);
+    expect(stripe.log).toEqual(["expire cs_open_pay_page", "charge"]); // closed BEFORE the card is charged
+    expect(open[0].status).toBe("expired"); // Stripe takes no payment on an expired session: no second $50
+    const inv = await t.inv();
+    expect(inv).toMatchObject({ status: "PAID", amountPaidCents: 5000, autoPayState: "PAID" });
+    expect(inv.payments).toHaveLength(1);
+    expect(await t.credits()).toBe(0);
+  });
+
+  it("a Checkout paid just before the charge (its webhook not here yet): the card is not charged as well", async () => {
+    for (const how of ["complete", "completes as we close it"] as const) {
+      const t = await dueInvoice(how === "complete" ? "cs2" : "cs3");
+      await t.makeDue();
+      const session = { id: `cs_${t.sent.id}`, status: how === "complete" ? "complete" : "open" };
+      const stripe = fakeStripe(paid, [session], "complete"); // Stripe refuses to expire a session that was just paid
+      await runAutoPay(stripe.deps, new Date(), t.scope);
+      expect(stripe.calls).toHaveLength(0);
+      let inv = await t.inv();
+      expect(inv).toMatchObject({ status: "AWAITING_PAYMENT", amountPaidCents: 0, autoPayAttempts: [] }); // the claim is withdrawn: nothing left pending
+      // The webhook lands (recorded exactly as the webhook route records it).
+      await recordPayment({ id: null, businessId: bid }, { invoiceId: t.sent.id, method: "CARD", amountCents: 5000, stripePaymentIntentId: `pi_${session.id}`, stripeCheckoutSessionId: session.id, reference: "Stripe" });
+      await runAutoPay(stripe.deps, new Date(), t.scope);
+      await runAutoPay(stripe.deps, new Date(Date.now() + 3 * 3_600_000), t.scope);
+      expect(stripe.calls).toHaveLength(0);
+      inv = await t.inv();
+      expect(inv).toMatchObject({ status: "PAID", amountPaidCents: 5000 }); // $50 for a $50 invoice
+      expect(inv.payments.map((p) => [p.method, p.amountCents])).toEqual([["CARD", 5000]]);
+      expect(await t.credits()).toBe(0);
+      expect(await t.emails("autopay.failed")).toHaveLength(0);
+    }
+  });
+
+  it("a part payment by Checkout that is already on the invoice doesn't hold the rest back", async () => {
+    const t = await dueInvoice("cs4");
+    await t.makeDue();
+    await recordPayment({ id: null, businessId: bid }, { invoiceId: t.sent.id, method: "CARD", amountCents: 2000, stripePaymentIntentId: `pi_part_${t.sent.id}`, stripeCheckoutSessionId: `cs_part_${t.sent.id}`, reference: "Stripe" });
+    const stripe = fakeStripe(paid, [{ id: `cs_part_${t.sent.id}`, status: "complete" }]);
+    await runAutoPay(stripe.deps, new Date(), t.scope);
+    expect(stripe.calls.map((c) => c.amountCents)).toEqual([3000]);
+    expect(await t.inv()).toMatchObject({ status: "PAID", amountPaidCents: 5000 });
+    expect(await t.credits()).toBe(0);
+  });
+
+  it("a crash after the claim, then a Checkout is paid: the old request is not repeated on top of it", async () => {
+    const t = await dueInvoice("cs5");
+    await t.makeDue();
+    const dead = fakeStripe(paid);
+    dead.deps.charge = async () => { throw new Error("the process died here"); };
+    await runAutoPay(dead.deps, new Date(), t.scope);
+    const later = fakeStripe(paid, [{ id: `cs_${t.sent.id}`, status: "complete" }]);
+    await runAutoPay(later.deps, new Date(Date.now() + 11 * 60_000), t.scope);
+    expect(later.calls).toHaveLength(0);
+    expect((await t.inv()).autoPayAttempts.map((a) => a.status)).toEqual(["PENDING"]); // kept: Stripe may have heard the first request
   });
 
   it("no opt-in, no auto-pay: the invoice asks for payment as usual", async () => {

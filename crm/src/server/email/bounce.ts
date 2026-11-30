@@ -37,6 +37,10 @@ export async function addressBounced(businessId: string, address: string) {
   return last?.status === "FAILED" && !!last.lastError?.startsWith(BOUNCED);
 }
 
+/** Whether mail to `to` is known to hard-bounce: the client's own address by its flag, anyone else's (a billing contact) by their last email. */
+export const bouncedTo = async (businessId: string, to: string, client: { email: string; emailBouncedAt: Date | null }) =>
+  to.toLowerCase() === client.email.toLowerCase() ? !!client.emailBouncedAt : addressBounced(businessId, to);
+
 export async function markBounced(businessId: string, email: string) {
   return (await db.client.updateMany({ where: { businessId, email: { equals: email, mode: "insensitive" }, emailBouncedAt: null }, data: { emailBouncedAt: new Date() } })).count;
 }

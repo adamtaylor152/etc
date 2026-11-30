@@ -18,7 +18,7 @@ import { getSettings } from "../settings";
 import { assertTransition, OPEN_VISIT, skipNotice, TransitionError } from "../status/visit";
 import { alertAssigned, withAssignAlert, type Assigned } from "./assign-alerts";
 import { returnVisitPrice } from "../snow/tiers";
-import { doneCovers, inTheWay, planTakesOver, STOP, stormLock } from "./storms";
+import { doneCovers, inTheWay, planDoneReplaces, planTakesOver, STOP, stormLock } from "./storms";
 
 /** Of these visits, the ones a person skipped (and nobody has put back since), not a storm's depth. */
 export async function skippedByPerson(tx: Pick<typeof db, "activityEvent">, ids: string[]) {
@@ -102,6 +102,9 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     if (to === "COMPLETED") {
       // The owner hears of it once, in one notice, whatever happened: done after its job was closed, not charged, a stop taken off.
       const { off, charged } = cover!, words = (kind: string) => (kind === "SNOW_PLAN" ? "their every-snowfall plan’s" : "a one-time shovel’s");
+      // The plan's stop done first: the one-time shovel whose stop came off is closed as replaced. What was ordered on it
+      // is named for the owner and not billed here: the crew weren't shown it on this stop.
+      const replaced = v.job.kind === "SNOW_PLAN" ? await planDoneReplaces(tx, user.businessId, v, off) : [];
       if (extra.closedSince || charged || off.length) {
         const street = (await tx.property.findUniqueOrThrow({ where: { id: v.propertyId }, select: { formatted: true } })).formatted.split(",")[0];
         const taken = off.length ? words(off.some((o) => o.job.kind === "SNOW_PLAN") ? "SNOW_PLAN" : "ONE_OFF") : "";
@@ -109,6 +112,7 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
           extra.closedSince && `The crew’s phone had no signal, so its Done reached us after the job was closed. The work was done, so the visit is saved as done${charged ? "" : " and billed as usual"}. The job stays closed.`,
           charged && `Nothing was billed for this visit: the address was already cleared this round, and the charge is on ${words(charged.job.kind)} visit (job #${charged.job.number}). One clearing, one charge.`,
           taken && `${taken[0].toUpperCase()}${taken.slice(1)} stop there for the same round was taken off the route, so the address isn’t cleared and billed a second time. If it does need a second visit, add a return visit to this one.`,
+          ...replaced,
         ].filter(Boolean).join(" ");
         for (const to of env.ownerEmails) await enqueue(tx, {
           businessId: user.businessId, template: "owner.notice", to, priority: 2, dedupeKey: `visit:${visitId}:done-notice:${to}`,

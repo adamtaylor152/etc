@@ -54,7 +54,7 @@ export const visitScope = (u: { id: string; role: string }, today = todayLocal()
 export async function carsByVisit(visits: { id: string; jobId: string; isRedo: boolean; isReturn: boolean; lineOverrides: unknown; job: { billingType: string } }[]) {
   const [lines, extras] = await Promise.all([
     db.jobLineItem.findMany({ where: { jobId: { in: visits.map((v) => v.jobId) } }, select: { jobId: true, name: true, quantity: true, perVisit: true } }),
-    db.visitExtra.findMany({ where: { visitId: { in: visits.map((v) => v.id) }, serviceKey: CARS_KEY }, select: { visitId: true, serviceKey: true, quantity: true } }),
+    db.visitExtra.findMany({ where: { visitId: { in: visits.map((v) => v.id) }, serviceKey: CARS_KEY }, select: { visitId: true, serviceKey: true, quantity: true, addedByClientId: true } }), // who added it: carried cars count on top (carsPlanned)
   ]);
   return new Map(visits.map((v) => [v.id, carsPlanned({ billingType: v.job.billingType, lineItems: lines.filter((l) => l.jobId === v.jobId) }, { isRedo: v.isRedo, isReturn: v.isReturn, overrides: parseOverrides(v.lineOverrides) }, extras.filter((e) => e.visitId === v.id))]));
 }

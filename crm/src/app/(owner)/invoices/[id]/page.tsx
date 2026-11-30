@@ -45,7 +45,7 @@ const AUTOPAY_NOTE: Record<string, string> = {
   NEEDS_ACTION: "The client’s bank wants them to approve the payment, so they were emailed a link to pay on the invoice page. Nothing more is charged automatically for this invoice.",
   FAILED: "The automatic payment didn’t go through and we’ve stopped trying (details below). Collect this one another way. Auto-pay is still on for the client’s next invoices.",
   PAID: "Paid automatically from the client’s saved card.",
-  STOPPED: "Auto-pay was turned off or the card removed before the charge, so the client pays this one the usual way.",
+  STOPPED: "Auto-pay was turned off, the card was removed or the invoice email didn’t reach the client before the charge, so the client pays this one the usual way.",
 };
 
 export async function generateMetadata({ params }: PageProps<"/invoices/[id]">) {

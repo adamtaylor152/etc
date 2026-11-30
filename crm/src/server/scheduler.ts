@@ -26,7 +26,7 @@ import { runAutoPay } from "./ops/autopay";
 import { followUpDue } from "./status/quote";
 import { plansTriggered } from "./snow/select";
 import { enqueue, enqueueSms, processOutbox } from "./email/outbox";
-import { addressBounced } from "./email/bounce";
+import { bouncedTo } from "./email/bounce";
 
 const TICK_MS = 60_000;
 const g = globalThis as unknown as { etcScheduler?: NodeJS.Timeout };
@@ -235,8 +235,7 @@ async function snowAlert() {
 }
 
 /** A reminder to `to` would bounce: the client's own address carries its flag; any other address, its last send. */
-export const reminderBlocked = async (businessId: string, to: string, client: { email: string; emailBouncedAt: Date | null }) =>
-  to.toLowerCase() === client.email.toLowerCase() ? !!client.emailBouncedAt : addressBounced(businessId, to);
+export const reminderBlocked = bouncedTo;
 
 async function invoiceReminders() {
   const today = todayLocal();
