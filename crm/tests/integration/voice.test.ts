@@ -12,7 +12,7 @@ import type { Prisma } from "@/generated/prisma/client";
 // No network: a clear forecast (the snow wording is unit-tested in tests/unit/voice.test.ts).
 vi.mock("@/server/forecast", async (orig) => ({ ...(await orig<typeof import("@/server/forecast")>()), forecast: async () => [] }));
 
-const tag = String(Date.now()).slice(-8); // digits: it's the house number in these addresses
+const tag = `1${String(Date.now()).slice(-7)}`; // digits: it's the house number in these addresses (never a leading 0: no house number has one, and it isn't read back as written)
 const caller = `+1403${String(Date.now()).slice(-7)}`;
 const other = `+1587${String(Date.now()).slice(-7)}`;
 

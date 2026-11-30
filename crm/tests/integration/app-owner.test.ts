@@ -9,7 +9,7 @@ import { createCustomInvoice, markSent } from "@/server/ops/invoices";
 import { createQuote } from "@/server/ops/quotes";
 import { createRequest, setRequestArchived } from "@/server/ops/requests";
 
-const t = Math.random().toString(36).slice(2, 10);
+const t = Array.from({ length: 8 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join(""); // letters only: three digits in a search word also match other clients' phone numbers
 const today = todayLocal();
 afterEach(() => vi.unstubAllGlobals());
 
