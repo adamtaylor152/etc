@@ -188,8 +188,9 @@ export async function supersede(tx: Tx, businessId: string, where: Prisma.JobWhe
 }
 /**
  * The same when the take-over happens at the door: the plan's stop was done first, so the one-time shovel's stop there
- * came off the route (doneCovers `off`). A one-time snow job left with nothing but cancelled stops is closed as replaced,
- * the client is told once, and what they ordered on it goes on the plan's visit just done, before it is charged.
+ * came off the route (doneCovers `off`). A one-time snow job left with nothing but cancelled stops is closed as replaced
+ * and the client is told once. What they ordered on it is NOT carried onto the plan's visit: that visit is done, and the
+ * crew were never shown it there, so it may not have been done and is not billed. The owner is told what it was.
  * Returns what to add to the owner's notice about that Done, per job closed.
  */
 export async function planDoneReplaces(tx: Tx, businessId: string, plan: { id: string; jobId: string }, off: { id: string; jobId: string; job: { kind: string } }[]) {
@@ -197,8 +198,8 @@ export async function planDoneReplaces(tx: Tx, businessId: string, plan: { id: s
   for (const jobId of new Set(off.filter((o) => o.job.kind === "ONE_OFF").map((o) => o.jobId))) {
     const w = await tx.job.findFirst({ where: { id: jobId, businessId, closedAt: null, title: { startsWith: "Snow" }, visits: { every: { state: "CANCELLED" } } }, select: REPLACED });
     if (!w) continue;
-    const add = await closeReplaced(tx, businessId, w, off.filter((o) => o.jobId === jobId).map((o) => o.id), { jobId: plan.jobId, visitId: plan.id });
-    said.push(`That one-time job (#${w.number}) was closed as replaced by their plan.${add ? ` It had this on it: ${add.asked}. ${add.outcome}${add.carried ? " The crew weren’t shown it on the plan’s stop: check it was done before this visit is invoiced." : ""}` : ""}`);
+    const add = await closeReplaced(tx, businessId, w, off.filter((o) => o.jobId === jobId).map((o) => o.id), { jobId: plan.jobId }); // no visit: nothing is carried
+    said.push(`That one-time job (#${w.number}) was closed as replaced by their plan.${add ? ` It had this on it: ${add.asked}. Nothing was added to the bill: the crew weren’t shown it on the plan’s stop. If it was done, add it to this visit before invoicing; if not, add a return visit.` : ""}`);
   }
   return said;
 }
@@ -249,7 +250,7 @@ async function carryAddOns(tx: Tx, businessId: string, w: Replaced, to?: { jobId
   if (carried.length) await tx.visitExtra.createMany({ skipDuplicates: true, data: carried.map((a) => ({ businessId, visitId: to!.visitId!, serviceKey: a.serviceKey!, name: a.name, quantity: a.quantity, unitPriceCents: a.unitPriceCents })) });
   const words = (list: { name: string; quantity: number }[]) => list.map((a) => (a.quantity > 1 ? `${a.name} × ${a.quantity}` : a.name)).join(", ");
   return {
-    asked: words(asked), carried: carried.length > 0,
+    asked: words(asked),
     outcome: [
       carried.length && `Added to the plan’s visit for this storm only, at the price they booked it at: ${words(carried)}.`,
       theirs.length && `Already part of their plan: ${words(theirs)}.`,

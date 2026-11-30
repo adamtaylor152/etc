@@ -1,6 +1,6 @@
 // Review 31. ONE CLEARING (ops/storms.ts) where a plan's stop and a one-time shovel's meet at one address:
 // M2 the one-time that took the plan's stop off stays today (it is not "behind the crew": it has that stop's place);
-// L2 the plan's Done taking a one-time's stop off keeps what the client ordered on it and closes that job;
+// L2 the plan's Done taking a one-time's stop off closes that job and tells the owner what was ordered on it (nothing is billed for it);
 // L3 carried cars go by how many, and a seasonal plan only includes what it lists.
 import { describe, expect, it, vi } from "vitest";
 import { carsPlanned, chargesForVisit } from "@/server/billing/charges";
@@ -87,7 +87,7 @@ describe("M2: a one-time shovel for today that takes the plan's stop off the rou
 });
 
 describe("L2: the plan's Done takes a one-time shovel's stop off the route", () => {
-  it("what the client ordered on it goes on the plan's visit at the booked price, the owner is told what, and the one-time job is closed as replaced", async () => {
+  it("the one-time job is closed as replaced and the owner is told what was ordered on it; nothing the crew weren't shown is billed", async () => {
     const s = await setup();
     await startNewStorm(s.owner, { forecastCm: 10 }, 10);
     await s.book("Every snowfall");
@@ -100,14 +100,15 @@ describe("L2: the plan's Done takes a one-time shovel's stop off the route", () 
     await transitionVisit(s.owner, planStop.id, "COMPLETED");
     expect(await s.open()).toEqual([]);
     expect(await db.job.findUniqueOrThrow({ where: { id: once.jobId! } })).toMatchObject({ closedAt: expect.any(Date), closeReason: "Replaced by their every-snowfall plan" });
-    const extras = await db.visitExtra.findMany({ where: { visitId: planStop.id } });
-    expect(extras.map((e) => [e.serviceKey, e.name, e.quantity, e.unitPriceCents]).sort()).toEqual([["clean_off_cars", "Clean off cars", 2, 800], ["ice_melt", "Ice melt", 1, 500]]);
-    expect(await s.billed()).toBe(3000 + 500 + 1600); // was $30: the ice melt and the cars had vanished
+    // The crew were never shown the ice melt or the cars on the plan's stop, so they may not have been done: the visit's
+    // charges are the plan's only, and nothing is put on it.
+    expect(await db.visitExtra.count({ where: { visitId: planStop.id } })).toBe(0);
+    expect((await db.visitCharge.findMany({ where: { businessId: s.bid } })).map((c) => [c.visitId, c.name, c.totalCents])).toEqual([[planStop.id, "Snow clearing (per push)", 3000]]);
     expect(await s.notices()).toEqual([{
       title: "14 Elm St SW was on the route twice",
       body: "A one-time shovel’s stop there for the same round was taken off the route, so the address isn’t cleared and billed a second time. If it does need a second visit, add a return visit to this one. "
-        + `That one-time job (#${number}) was closed as replaced by their plan. It had this on it: Ice melt, Clean off cars × 2. Added to the plan’s visit for this storm only, at the price they booked it at: Ice melt, Clean off cars × 2. `
-        + "The crew weren’t shown it on the plan’s stop: check it was done before this visit is invoiced.",
+        + `That one-time job (#${number}) was closed as replaced by their plan. It had this on it: Ice melt, Clean off cars × 2. `
+        + "Nothing was added to the bill: the crew weren’t shown it on the plan’s stop. If it was done, add it to this visit before invoicing; if not, add a return visit.",
       path: `/visits/${planStop.id}`,
     }]);
     // The client hears once, by the message a storm's take-over already sends.

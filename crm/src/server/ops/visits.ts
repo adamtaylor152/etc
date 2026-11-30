@@ -102,8 +102,8 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     if (to === "COMPLETED") {
       // The owner hears of it once, in one notice, whatever happened: done after its job was closed, not charged, a stop taken off.
       const { off, charged } = cover!, words = (kind: string) => (kind === "SNOW_PLAN" ? "their every-snowfall plan’s" : "a one-time shovel’s");
-      // The plan's stop done first: the one-time shovel whose stop came off is closed as replaced, and what was ordered
-      // on it goes on this visit (before its charges are built, below).
+      // The plan's stop done first: the one-time shovel whose stop came off is closed as replaced. What was ordered on it
+      // is named for the owner and not billed here: the crew weren't shown it on this stop.
       const replaced = v.job.kind === "SNOW_PLAN" ? await planDoneReplaces(tx, user.businessId, v, off) : [];
       if (extra.closedSince || charged || off.length) {
         const street = (await tx.property.findUniqueOrThrow({ where: { id: v.propertyId }, select: { formatted: true } })).formatted.split(",")[0];
