@@ -15,6 +15,7 @@ import { parseSettings } from "../settings";
 import { qualifyReferral, unqualifyReferral } from "./marketing";
 import { autoPayChargeOn, autoPayReady } from "../billing/autopay";
 import { stripeEnabled } from "../stripe";
+import { bouncedTo } from "../email/bounce";
 import { cad, lineTotal } from "../money";
 import { visitInvoice, type DoneProps } from "./visit-invoice";
 import { shareTip, visitsFor } from "./tips";
@@ -374,15 +375,18 @@ export async function applyLateFees() {
  * invoice-on-Done), so they all agree on two things:
  * - nothing left to pay (a deposit or credit covered it) means it is PAID now, not "awaiting payment" forever;
  * - a client who opted in to auto-pay gets the day their card is charged stamped here (the scheduler does the charging).
- *   Not when their email bounces: they couldn't be told first.
+ *   Only when the invoice is emailed to them (terms 14.4: "We email the invoice before the charge"): never with
+ *   `emailed` false (Mark as sent), no billing address, or one that bounces. Those are paid the usual way.
+ *   (The scheduler checks again on the day that the email really went: ops/autopay.ts emailedFirst.)
  */
-export async function issueInvoice(t: Tx, invoiceId: string) {
+export async function issueInvoice(t: Tx, invoiceId: string, emailed = true) {
   await lockInvoice(t, invoiceId); // as void, edit and payment do: a void or edit at this moment waits, or is waited for and read
   const inv = await t.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { client: true } });
   if (inv.status !== "DRAFT") return inv;
   const today = todayLocal(), due = dueDate(today, inv.paymentTerms);
   const settled = inv.totalCents - inv.amountPaidCents <= 0;
-  const s = !settled && stripeEnabled() && inv.client.autoPayConsentAt && !inv.client.emailBouncedAt ? parseSettings((await t.business.findUniqueOrThrow({ where: { id: inv.businessId } })).settings) : null;
+  const to = emailed && !settled && stripeEnabled() && inv.client.autoPayConsentAt ? (await billingEmailFor(t, inv.client)).trim() : "";
+  const s = to && !(await bouncedTo(inv.businessId, to, inv.client)) ? parseSettings((await t.business.findUniqueOrThrow({ where: { id: inv.businessId } })).settings) : null;
   const chargeOn = s && autoPayChargeOn({ kind: inv.kind, issuedOn: today, dueOn: due }, autoPayReady(inv.client, s, true), s.autoPayGraceDays);
   return t.invoice.update({
     where: { id: inv.id },
@@ -426,11 +430,11 @@ export async function sendInvoice(user: Actor, invoiceId: string, tx?: Tx) {
   kickOutbox();
 }
 
-/** Mark a draft as issued without emailing it (handed over in person). */
+/** Mark a draft as issued without emailing it (handed over in person). No email, so no automatic charge either. */
 export async function markSent(user: Actor, invoiceId: string) {
   const inv = await db.invoice.findFirstOrThrow({ where: { id: invoiceId, businessId: user.businessId } });
   if (inv.status !== "DRAFT") return;
-  await db.$transaction((tx) => issueInvoice(tx, inv.id));
+  await db.$transaction((tx) => issueInvoice(tx, inv.id, false));
 }
 
 /** Re-derive paid amount and status after a payment or refund changes. */

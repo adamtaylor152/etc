@@ -171,6 +171,27 @@ export const tapCancel = (id: string) => stripe().paymentIntents.cancel(id);
 /** A Tap to Pay PaymentIntent with its charge, for the fee and whether it was Interac. */
 export const tapPi = (id: string) => stripe().paymentIntents.retrieve(id, { expand: ["latest_charge.balance_transaction"] });
 
+/**
+ * Every Checkout page of the last day that pays this invoice: opened from its own pay page, or a "Pay all" that
+ * includes it. (A session can be paid for 24 hours after it is made, so older ones can't be open.)
+ */
+export async function checkoutsFor(invoiceId: string) {
+  const out: { id: string; status: string | null }[] = [];
+  for await (const s of stripe().checkout.sessions.list({ created: { gte: Math.floor(Date.now() / 1000) - 25 * 3600 }, limit: 100 })) {
+    if (s.metadata?.invoiceId === invoiceId || decodeAlloc(s.metadata?.alloc).some((a) => a.invoiceId === invoiceId)) out.push({ id: s.id, status: s.status });
+  }
+  return out;
+}
+/** Close an open Checkout page so it can no longer be paid. Answers how it stands now: "expired", or "complete" when it was paid first (Stripe refuses). */
+export async function expireCheckout(id: string) {
+  try {
+    return (await stripe().checkout.sessions.expire(id)).status;
+  } catch (e) {
+    if (!(e instanceof Stripe.errors.StripeInvalidRequestError)) throw e;
+    return (await stripe().checkout.sessions.retrieve(id)).status;
+  }
+}
+
 export const retrievePi = async (id: string) => piResult(await stripe().paymentIntents.retrieve(id));
 /** Drop a PaymentIntent that is waiting for the cardholder (they pay from the invoice page instead). Best effort. */
 export async function cancelPi(id: string) {

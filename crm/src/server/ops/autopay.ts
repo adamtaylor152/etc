@@ -1,5 +1,7 @@
 // Card on file and automatic payments. A client saves a card (Stripe Checkout) and may opt in to automatic charges;
 // sendInvoice stamps their invoices with a charge date, and runAutoPay() (hourly) charges the ones that are due.
+// Never without the invoice email (terms 14.4): on the day, the card is charged only if that email really went to an
+// address that hasn't bounced (emailedFirst). Otherwise the invoice is paid the usual way and the owner is told.
 // Never charged twice: the AutoPayAttempt row (unique on invoice + try number) is claimed BEFORE Stripe is called,
 // the Stripe call carries that row's idempotency key, and the payment row is unique on the PaymentIntent id, so two
 // scheduler runs, a crash mid-charge, or the webhook racing the direct answer all end in one charge and one payment.
@@ -7,6 +9,7 @@ import type { AutoPayAttempt, Client, Invoice } from "@/generated/prisma/client"
 import { AUTOPAY_TROUBLE, autoPayDecision, autoPayPending, autoPayReady, cardLabel, chargeOutcome, nextAttemptOn, type ChargeResult, type Decision } from "../billing/autopay";
 import { dateOnly, todayLocal, toDbDate } from "../dates";
 import { db, type Db, type Tx } from "../db";
+import { BOUNCED, bouncedTo } from "../email/bounce";
 import { enqueue, kickOutbox } from "../email/outbox";
 import { env } from "../env";
 import { money } from "../money";
@@ -14,7 +17,7 @@ import { clientName } from "../queries";
 import { logActivity } from "../records";
 import { getSettings } from "../settings";
 import { TransitionError } from "../status/visit";
-import { cancelPi, cardOf, chargeSavedCard, createCustomer, detachCard, retrievePi, stripeEnabled, stripeFee } from "../stripe";
+import { cancelPi, cardOf, chargeSavedCard, checkoutsFor, createCustomer, detachCard, expireCheckout, retrievePi, stripeEnabled, stripeFee } from "../stripe";
 import { billingEmailFor, recordPayment } from "./invoices";
 
 /** Saved cards and auto-pay exist only with Stripe keys AND the business switch on. */
@@ -95,8 +98,8 @@ export async function setAutoPay(clientId: string, on: boolean, who: Who) {
 // ---------- charging ----------
 
 /** The Stripe calls charging makes. Tests pass fakes; nothing else in this file talks to Stripe while charging. */
-export type AutoPayDeps = { charge: typeof chargeSavedCard; fee: typeof stripeFee; retrieve: typeof retrievePi; cancel: typeof cancelPi };
-const real: AutoPayDeps = { charge: chargeSavedCard, fee: stripeFee, retrieve: retrievePi, cancel: cancelPi };
+export type AutoPayDeps = { charge: typeof chargeSavedCard; fee: typeof stripeFee; retrieve: typeof retrievePi; cancel: typeof cancelPi; checkouts: typeof checkoutsFor; expire: typeof expireCheckout };
+const real: AutoPayDeps = { charge: chargeSavedCard, fee: stripeFee, retrieve: retrievePi, cancel: cancelPi, checkouts: checkoutsFor, expire: expireCheckout };
 
 const STALE_MS = 10 * 60_000; // an attempt with no answer after this long gets looked at again
 const REPEATABLE_MS = 23 * 3_600_000; // Stripe remembers an idempotency key for 24 hours: only repeat a request inside that
@@ -115,13 +118,53 @@ const chargeArgs = (a: AutoPayAttempt, inv: Pick<Invoice, "number">, customerId:
  */
 async function decide(tx: Tx, invoiceId: string, today: string, ownAttemptId?: string) {
   await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${invoiceId} FOR UPDATE`;
-  const inv = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { client: true, autoPayAttempts: true, payments: { where: { refundedCents: { gt: 0 } }, select: { id: true }, take: 1 } } });
+  const inv = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { client: true, autoPayAttempts: true, payments: { select: { refundedCents: true, stripeCheckoutSessionId: true } } } });
   const balanceCents = inv.totalCents - inv.amountPaidCents;
   const ready = autoPayReady(inv.client, await getSettings(tx, inv.businessId), true);
   // Never an invoice with a refund on it: it is owing again because money went back, not because it was never paid.
-  const d: Decision = inv.payments.length ? { do: "wait" }
+  let d: Decision = inv.payments.some((p) => p.refundedCents > 0) ? { do: "wait" }
     : autoPayDecision({ ...inv, balanceCents, autoPayOn: dateOnly(inv.autoPayOn), attempts: inv.autoPayAttempts.filter((a) => a.id !== ownAttemptId) }, ready, today);
-  return { inv, balanceCents, d };
+  // About to charge: only if they were emailed the invoice first. Still in the outbox: wait for it.
+  const told = d.do === "charge" ? await emailedFirst(tx, inv) : "yes";
+  if (told === "queued") d = { do: "wait" };
+  else if (told !== "yes") d = { do: "stop", reason: "The invoice email never reached the client" };
+  // Checkout payments already counted in that balance (see checkoutsClosed).
+  return { inv, balanceCents, d, told, recorded: inv.payments.flatMap((p) => p.stripeCheckoutSessionId ?? []) };
+}
+
+/**
+ * Terms 14.4, "We email the invoice before the charge": did an email carrying this invoice (its own, or the "all done"
+ * email it rode on) really go, to an address that hasn't bounced since? A bounce report marks that email FAILED and the
+ * client's address bounced; either is a no. Mark as sent, a client with no address and a dead mail server all end here
+ * too, whatever stamped the charge date.
+ */
+async function emailedFirst(tx: Tx, inv: Invoice & { client: Client }): Promise<"yes" | "queued" | "bounced" | "no"> {
+  const mails = await tx.emailMessage.findMany({
+    where: { businessId: inv.businessId, OR: [{ template: "invoice.sent", entityId: inv.id }, { template: "visit.done", props: { path: ["invoiceId"], equals: inv.id } }] },
+    select: { to: true, status: true, lastError: true },
+  });
+  let bounced = mails.some((m) => m.status === "FAILED" && m.lastError?.startsWith(BOUNCED));
+  for (const m of mails.filter((x) => x.status === "SENT")) {
+    if (!(await bouncedTo(inv.businessId, m.to, inv.client))) return "yes";
+    bounced = true;
+  }
+  return bounced ? "bounced" : mails.some((m) => m.status === "QUEUED" || m.status === "SENDING") ? "queued" : "no";
+}
+
+/**
+ * Just before Stripe is asked to charge (the claim is committed, no lock is held): every Checkout page still open for
+ * this invoice is closed, so the client can't pay there as well a moment later. False when one of them has been paid
+ * and that payment isn't on the invoice yet (its webhook is on the way): then the card must not be charged on top.
+ * `recorded`: the Checkout payments the claimed balance already counts (a part payment made earlier).
+ * ponytail: a page opened in the instant between this and the charge is not seen; the extra would become account credit, as before.
+ */
+async function checkoutsClosed(invoiceId: string, recorded: string[], deps: AutoPayDeps) {
+  let clear = true;
+  for (const s of await deps.checkouts(invoiceId)) {
+    const status = s.status === "open" ? await deps.expire(s.id) : s.status;
+    if (status !== "expired" && !recorded.includes(s.id)) clear = false;
+  }
+  return clear;
 }
 
 /** Hourly: settle attempts that never got an answer, then charge every auto-pay invoice whose day has come. No-op without Stripe. */
@@ -147,19 +190,32 @@ export async function runAutoPay(deps: AutoPayDeps = real, now = new Date(), whe
  */
 async function chargeInvoice(invoiceId: string, today: string, deps: AutoPayDeps) {
   const claim = await db.$transaction(async (tx) => {
-    const { inv, balanceCents, d } = await decide(tx, invoiceId, today);
+    const { inv, balanceCents, d, told, recorded } = await decide(tx, invoiceId, today);
     if (d.do === "wait") return null;
+    const c = inv.client;
     if (d.do === "stop") {
       await tx.invoice.update({ where: { id: inv.id }, data: { autoPayState: "STOPPED", autoPayOn: null } });
+      if (told !== "yes") {
+        await tellOwners(tx, inv.businessId, `autopay:${inv.id}:not-emailed`, `Card not charged: ${clientName(c)}, invoice #${inv.number}`,
+          `${cardLabel(c) ?? "The saved card"} was not charged ${money(balanceCents)} for invoice #${inv.number}: the invoice email to ${clientName(c)} ${told === "bounced" ? "bounced" : "was never sent"}, and a card is only charged after its invoice has been emailed. `
+          + `${told === "bounced" ? "Fix their email address and send" : "Send"} the invoice again. They pay this one the usual way; auto-pay stays on for their next invoices.`, `/invoices/${inv.id}`);
+      }
       return null;
     }
-    const c = inv.client;
     const a = await tx.autoPayAttempt.create({
       data: { businessId: inv.businessId, invoiceId: inv.id, clientId: c.id, n: inv.autoPayAttempts.length + 1, amountCents: balanceCents, stripePaymentMethodId: c.cardPaymentMethodId!, cardLabel: cardLabel(c) ?? "Card" },
     });
-    return { a, inv, customerId: c.stripeCustomerId! };
+    return { a, inv, customerId: c.stripeCustomerId!, recorded };
   });
-  if (claim) await settleAttempt(claim.a.id, await deps.charge(chargeArgs(claim.a, claim.inv, claim.customerId)), deps);
+  kickOutbox();
+  if (!claim) return;
+  if (!(await checkoutsClosed(invoiceId, claim.recorded, deps))) {
+    // Paid on a Checkout page a moment ago: the webhook records that payment. This claim was never sent to Stripe, so
+    // it is withdrawn, and the next run reads the invoice again (paid: nothing to do; part paid: the rest).
+    await db.autoPayAttempt.deleteMany({ where: { id: claim.a.id, status: "PENDING", stripePaymentIntentId: null } });
+    return;
+  }
+  await settleAttempt(claim.a.id, await deps.charge(chargeArgs(claim.a, claim.inv, claim.customerId)), deps);
 }
 
 /** An attempt with no recorded answer (crash, timeout, Stripe still "processing"): ask Stripe, never guess. */
@@ -168,11 +224,15 @@ async function reconcile(a: AutoPayAttempt & { invoice: Invoice & { client: Clie
   // Stripe never answered, so it may or may not have charged. The same request (same key: Stripe replays its first
   // answer, or charges for the first time) is only repeated if a charge decided now would be this very charge: still
   // owing the same amount, auto-pay still on, the same card. Anything else, or too late to repeat safely: a person looks.
-  const customerId = now.getTime() - a.createdAt.getTime() < REPEATABLE_MS && await db.$transaction(async (tx) => {
-    const { inv, balanceCents, d } = await decide(tx, a.invoiceId, today, a.id);
-    return d.do === "charge" && balanceCents === a.amountCents && inv.client.cardPaymentMethodId === a.stripePaymentMethodId && inv.client.stripeCustomerId;
+  const same = now.getTime() - a.createdAt.getTime() < REPEATABLE_MS && await db.$transaction(async (tx) => {
+    const { inv, balanceCents, d, recorded } = await decide(tx, a.invoiceId, today, a.id);
+    return d.do === "charge" && balanceCents === a.amountCents && inv.client.cardPaymentMethodId === a.stripePaymentMethodId && !!inv.client.stripeCustomerId && { customerId: inv.client.stripeCustomerId, recorded };
   });
-  if (customerId) return settleAttempt(a.id, await deps.charge(chargeArgs(a, a.invoice, customerId)), deps);
+  if (same) {
+    // A Checkout was paid meanwhile and isn't on the invoice yet: not now. Once it is, the balance differs and a person looks (below).
+    if (!(await checkoutsClosed(a.invoiceId, same.recorded, deps))) return;
+    return settleAttempt(a.id, await deps.charge(chargeArgs(a, a.invoice, same.customerId)), deps);
+  }
   await stopForOwner(a, "unknown", "No answer from Stripe", "we never got an answer. Look for the payment in Stripe before collecting it another way.");
 }
 
