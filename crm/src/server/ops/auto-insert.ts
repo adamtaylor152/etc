@@ -11,6 +11,7 @@
 // is out), nobody is sent back for a booking the client made (`defer`: the public form, the client hub, the phone
 // assistant): the visit is booked for tomorrow instead and stays off today's route. Work the office dated for today stays
 // today: it goes at the end of its community's stops on the nearest person's route, and the activity says it is behind.
+// So does a one-time shovel that took the plan's stop at its address off today's route: the address keeps today's stop.
 //
 // The route's order (routing.ts) is community first, then "do first" addresses, then each stop's own number. So the
 // place is chosen among the person's stops in the new stop's community, and saved as that visit's own number
@@ -27,7 +28,7 @@ import { travelMatrix } from "../routing-matrix";
 import { getSettings } from "../settings";
 import { OPEN_VISIT } from "../status/visit";
 import { alertAssigned } from "./assign-alerts";
-import { joinStorm } from "./storms";
+import { joinStorm, tookPlace } from "./storms";
 
 const street = (v: RouteVisit) => v.property.formatted.split(",")[0];
 const key = (v: RouteVisit) => v.routeSort ?? v.property.routeSort ?? Infinity; // as routing.ts: none = last
@@ -109,8 +110,9 @@ async function insert(businessId: string, visitId: string, today: string, defer?
   // Behind the crew working its community (nobody is: behind everyone out): tomorrow, and not on today's route.
   const there = places.filter((p) => p.sameCommunity);
   const late = (there.length ? there : places).every((p) => p.behind);
-  if (late && defer) return tomorrow(businessId, v, today, defer);
-  // The office's own date stands: after the last of its community's stops, on the route that is nearest to there.
+  // Not one that took the plan's stop off today's route (storms.ts rideAlong): that address had a stop today and keeps it.
+  if (late && defer && !(await tookPlace(v.id))) return tomorrow(businessId, v, today, defer);
+  // The office's own date stands (and that one's): after the last of its community's stops, on the route that is nearest to there.
   if (late) for (const p of places) { p.gap = p.end; p.cost = p.endCost; }
   let best: Place | null = null;
   for (const p of late ? places : places.filter((p) => !p.behind)) {

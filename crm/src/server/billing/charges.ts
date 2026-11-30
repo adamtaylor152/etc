@@ -30,7 +30,7 @@ const line = (name: string, unitPriceCents: number, quantity = 1): ChargeLine =>
   ({ name, quantity, unitPriceCents, totalCents: lineTotal(quantity, unitPriceCents) });
 
 /** A one-off add-on the client put on this visit (VisitExtra). */
-export type ExtraForCharges = { serviceKey: string; name: string; unitPriceCents: number; quantity?: number };
+export type ExtraForCharges = { serviceKey: string; name: string; unitPriceCents: number; quantity?: number; addedByClientId?: string | null };
 export const ICE_MELT = "ice_melt";
 
 // Cleaning the snow off cars: priced per car, so the line's quantity is how many. The price comes from the price book's add-on
@@ -39,15 +39,21 @@ export const CARS_KEY = "clean_off_cars";
 export const CARS_NAME = "Clean off cars";
 export const MAX_CARS = 10;
 export const isCars = (name: string) => name.toLowerCase().startsWith(CARS_NAME.toLowerCase());
+/**
+ * A cars extra nobody added by hand (addedByClientId null, not just unknown): carried from a one-time shovel the plan
+ * replaced, as that many MORE cars than the plan's own (storms.ts carryAddOns: 3 asked for, the plan has 1, 2 carried).
+ * One the client put on a visit themselves is the whole count, and gives way to cars the job charges.
+ */
+const moreCars = (e: { serviceKey: string; addedByClientId?: string | null }) => e.serviceKey === CARS_KEY && e.addedByClientId === null;
 export const carsOn = (lines: { name: string; quantity: unknown }[]) => lines.filter((l) => isCars(l.name)).reduce((n, l) => n + Number(l.quantity), 0);
 /** How many cars the crew should clean off on this visit. Pure, unit-tested. */
 export function carsPlanned(job: { billingType: string; lineItems: { name: string; quantity: unknown; perVisit: boolean }[] },
-                            visit: { isRedo?: boolean; isReturn?: boolean; overrides?: OverrideLine[] | null }, extras: { serviceKey: string; quantity: number }[]) {
+                            visit: { isRedo?: boolean; isReturn?: boolean; overrides?: OverrideLine[] | null }, extras: { serviceKey: string; quantity: number; addedByClientId?: string | null }[]) {
   if (visit.isRedo) return 0;
   const fixed = job.billingType === "FIXED_PRICE"; // the price covers them, and they still have to be done
   const own = visit.isReturn ? 0 : carsOn(visit.overrides?.length ? visit.overrides : fixed ? job.lineItems : job.lineItems.filter((l) => l.perVisit));
-  const extra = extras.filter((e) => e.serviceKey === CARS_KEY).reduce((n, e) => n + e.quantity, 0);
-  return Math.ceil(fixed ? own + extra : own || extra);
+  const count = (more: boolean) => extras.filter((e) => e.serviceKey === CARS_KEY && moreCars(e) === more).reduce((n, e) => n + e.quantity, 0);
+  return Math.ceil((fixed ? own + count(false) : own || count(false)) + count(true));
 }
 /** Was ice melt ordered for this visit: the plan's, a line of the job's or this visit's own, or an extra? Pure, unit-tested. */
 export const meltPlanned = (job: { iceMelt: boolean; lineItems: { name: string }[] }, visit: { isRedo?: boolean; isReturn?: boolean; overrides?: OverrideLine[] | null }, extras: { serviceKey: string }[]) =>
@@ -73,10 +79,11 @@ export function chargesForVisit(job: JobForCharges, visit: VisitForCharges, iceM
   const own = jobCharges(job, visit, iceMeltCents), out = cleared(own, visit.carsCleared);
   // Extras are billed with the visit they were added to, on top of whatever the job charges. Never twice: one the job
   // already charged on this visit is dropped, and ice melt the crew said they didn't put down isn't billed at all.
+  // Carried cars (moreCars) are the exception: they are on top of the job's own, and the crew's count goes to the job's first.
   for (const e of extras) {
-    const iceMelt = e.serviceKey === ICE_MELT, cars = e.serviceKey === CARS_KEY;
-    if (own.some((l) => l.name === e.name || (iceMelt && l.name === "Ice melt") || (cars && isCars(l.name))) || (iceMelt && visit.iceMeltApplied === false)) continue;
-    const quantity = Math.min(e.quantity ?? 1, cars ? visit.carsCleared ?? MAX_CARS : MAX_CARS);
+    const iceMelt = e.serviceKey === ICE_MELT, cars = e.serviceKey === CARS_KEY, more = moreCars(e);
+    if ((!more && own.some((l) => l.name === e.name || (iceMelt && l.name === "Ice melt") || (cars && isCars(l.name)))) || (iceMelt && visit.iceMeltApplied === false)) continue;
+    const quantity = Math.min(e.quantity ?? 1, !cars || visit.carsCleared == null ? MAX_CARS : more ? Math.max(0, visit.carsCleared - carsOn(job.lineItems)) : visit.carsCleared);
     if (quantity > 0) out.push(line(e.name, e.unitPriceCents, quantity));
   }
   return out;
