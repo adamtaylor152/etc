@@ -20,6 +20,7 @@ import { getSettings } from "./settings";
 export type RunStop = {
   visitId: string; client: string; phone: string | null; address: string; lat: number | null; lng: number | null;
   access: string | null; gate: string | null; pets: string | null; hazards: string | null; job: string; snow: boolean; iceMelt: boolean;
+  notes: string | null; // the visit's instructions, else the job's: what the stop page shows, here for the phone app's route (it has no signal to ask later)
   state: string; startedBy: string | null; // who is on the way or on site
   time: string | null; people: string[]; communityName: string | null;
   sizeNote: string | null; // snow stop whose driveway size nobody has checked yet (the phone app shows it)
@@ -93,7 +94,7 @@ export async function runStops(businessId: string, date: string, userId: string 
   const needs = await beforeDone(businessId, visits.filter((x) => OPEN_VISIT.includes(x.state) && (x.job.checklistTemplateId || x.job.requireSignature)));
   return visits.map((v, i): RunStop => ({
     visitId: v.id, client: clientName(v.job.client), phone: v.job.client.phone, address: v.property.formatted.replace(/, Calgary.*$/, ""),
-    lat: v.property.lat, lng: v.property.lng, access: [v.property.accessNotes, ...crew[i]].filter(Boolean).join(" · ") || null, gate: v.property.gateCode, pets: v.property.petNotes, hazards: v.property.hazards,
+    lat: v.property.lat, lng: v.property.lng, access: [v.property.accessNotes, ...crew[i]].filter(Boolean).join(" · ") || null, gate: v.property.gateCode, pets: v.property.petNotes, hazards: v.property.hazards, notes: v.instructions ?? v.job.instructions ?? null,
     job: v.isRedo ? "Redo" : v.isReturn ? "Return visit" : v.job.kind === "SNOW_PLAN" ? "Snow" : v.job.title, snow: v.job.kind === "SNOW_PLAN" || !!v.snowEventId, iceMelt: melt(v),
     state: v.state, startedBy: started.get(v.id) ?? null, time: v.startAt && !v.anytime ? v.startAt.toLocaleTimeString("en-CA", { timeZone: "America/Edmonton", hour: "numeric", minute: "2-digit" }) : null,
     people: who.filter((a) => a.visitId === v.id).map((a) => a.user.name || a.user.email.split("@")[0]), communityName: v.property.community?.name ?? null,

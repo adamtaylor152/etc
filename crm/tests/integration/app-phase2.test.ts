@@ -11,6 +11,7 @@ import { clockIn, clockOut } from "@/server/ops/costing";
 import { recordPaymentKeepingExtra } from "@/server/ops/credits";
 import { createCustomInvoice, invoiceUnbilled, markSent } from "@/server/ops/invoices";
 import { nextNumber } from "@/server/records";
+import { runStops } from "@/server/runner";
 
 const tag = () => Math.random().toString(36).slice(2, 10);
 
@@ -34,8 +35,10 @@ async function setup() {
 
 describe("app crew: a stop", () => {
   it("shows its notes, checklist and signature only to the person on it, and takes answers and a signature while open", async () => {
-    const { crew, other, visit } = await setup();
+    const { bid, crew, other, visit } = await setup();
     expect(await stopDetail(other, visit.id)).toBeNull(); // not on their route
+    // The route itself carries the notes and what Done waits for, so the phone has them with no signal.
+    expect((await runStops(bid, todayLocal(), crew.id)).find((x) => x.visitId === visit.id)).toMatchObject({ notes: "Side gate sticks", needs: "the checklist and the client’s signature", checklist: { name: "Walk-through" } });
     const d = await stopDetail(crew, visit.id);
     expect(d).toMatchObject({ open: true, notes: "Side gate sticks", checklist: { name: "Walk-through", done: false }, signature: { required: true, signedBy: null } });
     expect(d!.checklist!.items.map((i) => i.id)).toEqual(["gate"]);
@@ -62,6 +65,9 @@ describe("app crew: a stop", () => {
     expect(today.entries).toHaveLength(1);
     expect(today.entries[0]).toMatchObject({ what: "Day clock" });
     expect(w.running).toBeNull();
+    expect(w.totals.visitMinutes).toBe(0);
+    expect(w.pace).toMatchObject({ done: 0, typical: null }); // their own stops, in words: never anyone else's
+    expect(w.pace.words).toMatch(/No timed stops/);
     expect((await myWeek(other)).running).not.toBeNull();
     await clockOut(other);
   }, 30_000);
