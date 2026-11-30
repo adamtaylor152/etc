@@ -1,6 +1,6 @@
 # Jobber audit: handover
 
-Written 2026-11-29, rewritten after review 27 and updated after reviews 28 to 30 the same day, for whoever picks this up next. The audit is [Jobber parity depth audit.md](Jobber%20parity%20depth%20audit.md). Check anything marked "then" before relying on it: several sessions merge to and deploy `main`.
+Written 2026-11-29, rewritten after review 27 and updated after reviews 28 to 31 (the last on 2026-11-30), for whoever picks this up next. The audit is [Jobber parity depth audit.md](Jobber%20parity%20depth%20audit.md). Check anything marked "then" before relying on it: several sessions merge to and deploy `main`.
 
 ## The goal, as given
 
@@ -12,7 +12,7 @@ On 2026-11-29 the owner also asked for: profit per property and staff pace from 
 
 - **Features:** the audit's recommendations are built, except QuickBooks/Xero sync. The audit lists that under "Later", only if the bookkeeper needs it after the CSV export.
 - **Redesign:** done across the app. No reviewer has scored it 10/10: review 27 gave 8.8 to 9.2 by area.
-- **Reviews:** 30 rounds. Every round has found real bugs, in old code and in the previous round's fixes, so none has come back clean. Review 30's fixes (209) have not been reviewed.
+- **Reviews:** 31 rounds. Every round has found real bugs, in old code and in the previous round's fixes, so none has come back clean; the findings are getting smaller (review 31: no High, payments 8.5). Review 31's fixes (213) have not been reviewed.
 - **Production then:** 20c7a3c (PR 211), deployed 2026-11-30 01:15 UTC after the owner's yes, with a database backup first (`/mnt/user/appdata/etc-crm-backup` on the server). Everything through 211 is live, including 209 (review 30's fixes: auto-pay charges from fresh data). Auto-pay was still off in the business's settings then. All migrations are applied: never edit an existing one. Road routing is on (`ROUTING_URL`, an OSRM container). Check what is live before saying so: other sessions deploy main too.
 
 | Review | 23 | 24 | 25 | 26 (design) | 27 |
@@ -31,6 +31,8 @@ Review 28 (196 and 197): billing code 8, field ops 7.5, no High. Every path revi
 Review 29 (202 and 203, both live): billing code 8, field ops 7, no High. Six of review 28's seven fixes held. It found a corrected resend booking twice ($70), a plan stop deferred to tomorrow duplicated by the next storm ($60), a one-time shovel booked after the plan's stop was done being promised and then left, "behind the crew" misfiring when the crew worked out of order, and three smaller faults. All fixed in 206. Three rounds running had found the same fault one path over, so the rule now lives in one place: `storms.ts`, under "ONE CLEARING" (one billed non-return clearing an address a round, and never two open storm stops on a job), and every creator, put-back, reopen and Done goes through it (`plansHit`/`planStops`, `waitingForSnow`, `addDay`, `inTheWay`, `doneCovers`, `stillCleared`). New work on storm stops must go through it too.
 
 Review 30 (206, live): billing code 7.5, field ops 8, no High. Review 29's fixes held. Two Medium, both money. (1) Auto-pay charged from a stale read: the flaky "charges exactly once" test was a real race. Two schedulers could charge one invoice twice, and one scheduler still charged a card after the client paid another way, turned auto-pay off or removed the card. Auto-pay was off in production (checked 2026-11-29), so nobody was charged. Fixed in 209: `chargeInvoice` locks the invoice, re-reads everything, claims the attempt, commits, then calls Stripe with `autopay:{invoiceId}:{n}`. (2) A plan client's one-time shovel dated today, booked while the plan's stop was open, made a second stop ($65): now it rides and the plan's stop comes off. Five smaller faults fixed with them.
+
+Review 31 (209, live; auto-pay first): payments code 8.5, billing 8, field ops 7.5, no High. The auto-pay engine held: with three schedulers, webhooks, e-Transfers, part payments, a Checkout payment and voids at once on 24 invoices it could not be made to charge twice, charge a wrong amount or lose a payment. Two Medium: "Mark as sent" scheduled a card charge with no email to the client, and a bounced invoice email was still charged (terms 14.4: the invoice is emailed before the charge); and a one-time shovel that took the plan's stop off was then moved to tomorrow by the route check, leaving the driveway with no stop that day. Fixed in 213 with three smaller faults: a card is charged only for an invoice whose email has status SENT to an address that hasn't bounced; open Checkout sessions are expired before the charge; a stop that took a plan's stop off inherits its place and is never deferred.
 
 ## Built on 2026-11-29 (189 to 195), then reviewed in round 27
 
@@ -51,8 +53,9 @@ Earlier the same day: 182 (a done visit keeps what it was priced with), 183 and 
 
 ## Not live yet
 
-- Nothing of this work, as of 20c7a3c. After that deploy the container was healthy, no migrations were pending, `/login`, `/book` and `/hub` answered and `/run` sent a signed-out visitor to sign in. The crew route was not checked on a phone (it needs a sign-in).
-- 209 has had no independent review. Have the auto-pay change reviewed before anyone turns auto-pay on.
+- 213 (review 31's fixes). No migration. Deploy when the owner says so, with a backup first.
+- Auto-pay: leave it off until 213 is live. Then try it on one real invoice before relying on it: the two new Stripe calls (list and expire Checkout sessions) are tested against mocks only.
+- After the 20c7a3c deploy the container was healthy and `/login`, `/book` and `/hub` answered. The crew route was not checked on a phone (it needs a sign-in).
 
 ## Waiting on the owner
 
@@ -64,6 +67,8 @@ Settled on 2026-11-29: efficiency wins over plan-first when a booking fits a rou
 4. Changing the Interac secret: the owner said "Not now".
 
 ## Known and left
+
+- When the plan's Done takes a one-time's stop off, the owner's notice says "add it to this visit before invoicing", but there is no control to add an extra to a done visit: he reopens the visit or adds the line on the invoice. A Checkout page opened in the instant between auto-pay's check and its charge is still not caught.
 
 - If the stop that carries an address's charge for a round is reopened and cancelled, a second stop that was saved with no charge stays uncharged until the owner reopens and redoes it.
 - A one-time shovel dated for a later day of a storm that is still going only joins it on the next depth change, so two stops are possible until then. A resend answered while the first booking's route check is still running says today on screen (the emails are right). Auto-pay turned off in a transaction not yet committed when a charge is claimed doesn't stop that one charge.
@@ -88,6 +93,6 @@ Settled on 2026-11-29: efficiency wins over plan-first when a booking fits a rou
 
 ## Next steps
 
-1. Independent review of 209, money first (auto-pay especially, before anyone turns it on). Stop the rounds when one finds no real defects.
+1. Independent review of 213, money first. Stop the rounds when one finds no real defects.
 2. The owner's answers above.
 3. When the owner says deploy: back up the database, deploy, check health and the crew route on a phone. Tell the other sessions before and after: they deploy main too.
