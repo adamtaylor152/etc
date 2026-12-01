@@ -143,7 +143,8 @@ async function rideAlong(tx: Tx, ev: SnowEvent, day: string, which: Prisma.Visit
     if (toDo.length && w.snowEventId === null && w.scheduledDate === null) continue;
     ride.push(w.id);
     for (const v of toDo.filter((v) => v.state === "SCHEDULED")) {
-      await tx.visit.updateMany({ where: { id: v.id, state: "SCHEDULED" }, data: { state: "CANCELLED" } });
+      // Someone set off there since it was read ("on my way" takes no storm lock): it stays, and this one rides beside it.
+      if (!(await tx.visit.updateMany({ where: { id: v.id, state: "SCHEDULED" }, data: { state: "CANCELLED" } })).count) continue;
       await logActivity(tx, { businessId: ev.businessId, type: "visit.cancelled", entityType: "Visit", entityId: v.id, actorType: "SYSTEM", clientId: v.job.clientId, jobId: v.jobId, snowEventId: ev.id, data: { coveredBy: w.id } });
       place.push({ of: v.id, to: w.id });
     }
@@ -154,7 +155,9 @@ async function rideAlong(tx: Tx, ev: SnowEvent, day: string, which: Prisma.Visit
   await tx.visit.updateMany({ where, data: { snowEventId: ev.id, scheduledDate: toDbDate(day) } });
   if (actorId) await alertAssigned(tx, ev.businessId, actorId, riders.map((r) => r.userId), day);
   // The address had a stop on that route and still has one: same people, same place in their day. Nobody is alerted.
+  // One the office already gave someone keeps them, and its own place: never on two routes.
   for (const p of place) {
+    if (await tx.visitAssignee.count({ where: { visitId: p.to } })) continue;
     const was = await tx.visit.findUniqueOrThrow({ where: { id: p.of }, select: { routeSort: true, assignees: { select: { userId: true } } } });
     await tx.visitAssignee.createMany({ skipDuplicates: true, data: was.assignees.map((a) => ({ visitId: p.to, userId: a.userId })) });
     if (was.routeSort != null) await tx.visit.updateMany({ where: { id: p.to, routeSort: null }, data: { routeSort: was.routeSort } });
@@ -199,7 +202,7 @@ export async function planDoneReplaces(tx: Tx, businessId: string, plan: { id: s
     const w = await tx.job.findFirst({ where: { id: jobId, businessId, closedAt: null, title: { startsWith: "Snow" }, visits: { every: { state: "CANCELLED" } } }, select: REPLACED });
     if (!w) continue;
     const add = await closeReplaced(tx, businessId, w, off.filter((o) => o.jobId === jobId).map((o) => o.id), { jobId: plan.jobId }); // no visit: nothing is carried
-    said.push(`That one-time job (#${w.number}) was closed as replaced by their plan.${add ? ` It had this on it: ${add.asked}. Nothing was added to the bill: the crew weren’t shown it on the plan’s stop. If it was done, add it to this visit before invoicing; if not, add a return visit.` : ""}`);
+    said.push(`That one-time job (#${w.number}) was closed as replaced by their plan.${add ? ` It had this on it: ${add.asked}. Nothing was added to the bill: the crew weren’t shown it on the plan’s stop. A plan’s visit takes no extra lines: if it was done, add it to their invoice by hand; if not, add a return visit.` : ""}`);
   }
   return said;
 }
@@ -332,7 +335,9 @@ export async function inTheWay(tx: Tx, v: Stop) {
  * job's stops there that nobody has reached, taken off the route (a second clearing, a second charge). `charged`: another
  * job's stop there already done this round and carrying the charge, so this one is saved as done with no charge of its own
  * (the stop done first keeps the charge, whichever was tapped first).
- * ponytail: no storm lock (every Done would wait on a storm starting); a stop added or done there at this very moment is not seen.
+ * Two Dones at one address at once: the second waits for the first (addressLock, taken before either visit's row) and
+ * then sees it. `off` is what this Done really took off: a stop someone reached meanwhile stays.
+ * ponytail: no storm lock (every Done would wait on a storm starting); a stop added there at this very moment is not seen.
  */
 export async function doneCovers(tx: Tx, v: { id: string; businessId: string; jobId: string; propertyId: string; pushNumber: number | null; snowEventId: string | null; isReturn: boolean; isRedo: boolean; job: { kind: string } }) {
   if (!v.snowEventId || v.isReturn || v.isRedo) return { off: [], charged: null };
@@ -341,10 +346,18 @@ export async function doneCovers(tx: Tx, v: { id: string; businessId: string; jo
   const done = await tx.visit.findMany({ where: { ...covers(ev.id, since), state: "COMPLETED", businessId: v.businessId, propertyId: v.propertyId, jobId: { not: v.jobId } }, orderBy: { completedAt: "asc" }, select: { id: true, pricedAs: true, job: { select: { kind: true, number: true } } } });
   const charged = done.find((o) => !(o.pricedAs as { coveredBy?: string } | null)?.coveredBy) ?? null; // not one that is itself saved with no charge
   const where = { businessId: v.businessId, snowEventId: v.snowEventId, propertyId: v.propertyId, jobId: { not: v.jobId }, isReturn: false, isRedo: false, state: { in: ["SCHEDULED", "EN_ROUTE"] satisfies VisitState[] } };
-  const off = await tx.visit.findMany({ where, select: { id: true, jobId: true, job: { select: { kind: true, clientId: true } } } });
-  await tx.visit.updateMany({ where: { ...where, id: { in: off.map((o) => o.id) } }, data: { state: "CANCELLED" } });
+  const off = [];
+  for (const o of await tx.visit.findMany({ where, select: { id: true, jobId: true, job: { select: { kind: true, clientId: true } } } })) {
+    if ((await tx.visit.updateMany({ where: { ...where, id: o.id }, data: { state: "CANCELLED" } })).count) off.push(o);
+  }
   for (const o of off) await logActivity(tx, { businessId: v.businessId, type: "visit.cancelled", entityType: "Visit", entityId: o.id, actorType: "SYSTEM", clientId: o.job.clientId, jobId: o.jobId, snowEventId: v.snowEventId, data: { coveredBy: v.id } });
   return { off, charged };
+}
+
+/** Every Done of a storm stop takes this first, before the visit's row: see doneCovers. */
+export async function addressLock(tx: Tx, visitId: string) {
+  const v = await tx.visit.findUnique({ where: { id: visitId }, select: { snowEventId: true, propertyId: true } });
+  if (v?.snowEventId) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`done:${v.snowEventId}:${v.propertyId}`}))`;
 }
 
 /**

@@ -172,13 +172,17 @@ export const tapCancel = (id: string) => stripe().paymentIntents.cancel(id);
 export const tapPi = (id: string) => stripe().paymentIntents.retrieve(id, { expand: ["latest_charge.balance_transaction"] });
 
 /**
- * Every Checkout page of the last day that pays this invoice: opened from its own pay page, or a "Pay all" that
- * includes it. (A session can be paid for 24 hours after it is made, so older ones can't be open.)
+ * Every Checkout page made since the invoice was (`since`) that pays it: opened from its own pay page, or a "Pay all"
+ * that includes it. Not only the last day's: a bank debit finished on Checkout days ago is "complete" and still
+ * clearing. `failed`: one whose payment didn't go through (the debit bounced), so nothing is on the way from it.
+ * ponytail: lists every session since the invoice was made; a filter by status if that ever gets long.
  */
-export async function checkoutsFor(invoiceId: string) {
-  const out: { id: string; status: string | null }[] = [];
-  for await (const s of stripe().checkout.sessions.list({ created: { gte: Math.floor(Date.now() / 1000) - 25 * 3600 }, limit: 100 })) {
-    if (s.metadata?.invoiceId === invoiceId || decodeAlloc(s.metadata?.alloc).some((a) => a.invoiceId === invoiceId)) out.push({ id: s.id, status: s.status });
+export async function checkoutsFor(invoiceId: string, since: Date) {
+  const out: { id: string; status: string | null; failed?: boolean }[] = [];
+  for await (const s of stripe().checkout.sessions.list({ created: { gte: Math.floor(since.getTime() / 1000) }, limit: 100, expand: ["data.payment_intent"] })) {
+    if (!(s.metadata?.invoiceId === invoiceId || decodeAlloc(s.metadata?.alloc).some((a) => a.invoiceId === invoiceId))) continue;
+    const pi = typeof s.payment_intent === "object" ? s.payment_intent?.status : null;
+    out.push({ id: s.id, status: s.status, failed: s.status === "complete" && s.payment_status === "unpaid" && (pi === "requires_payment_method" || pi === "canceled") });
   }
   return out;
 }

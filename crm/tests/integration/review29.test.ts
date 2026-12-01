@@ -221,9 +221,9 @@ describe("M3: a one-time shovel booked after the plan's stop was done this round
     expect(sent.map((m) => [m.template, m.to, m.dedupeKey])).toEqual([["booking.replaced", s.email, `job:${once.jobId}:replaced`], ["sms.booking_replaced", "+14035550100", `job:${once.jobId}:replaced:sms`]]);
     expect(sent[0].subject).toBe("Your one-time shovelling is covered by your plan");
     const w = await smsTemplates["sms.booking_replaced"]({ jobId: once.jobId! }) as { key: SmsKey; vars: Record<string, string> };
-    expect(smsText(w.key, null, w.vars)).toBe("Hi New, your one-time shovelling booking for 14 Elm St SW is now covered by your every-snowfall plan. We'll clear it as part of the plan, and you won't be charged for the one-time booking. - etc.");
+    expect(smsText(w.key, null, w.vars)).toBe("Hi New, your one-time shovelling booking for 14 Elm St SW is covered by your every-snowfall plan, so we've closed it. You won't be charged for the one-time booking. - etc.");
     const { renderMessage } = await import("@/server/email/outbox");
-    expect((await renderMessage({ template: "booking.replaced", props: { jobId: once.jobId! }, businessId: s.bid, to: s.email })).text).toContain("Your one-time snow shovelling booking for 14 Elm St SW is now covered by your every-snowfall plan. We’ll clear it as part of the plan, and you won’t be charged for the one-time booking.");
+    expect((await renderMessage({ template: "booking.replaced", props: { jobId: once.jobId! }, businessId: s.bid, to: s.email })).text).toContain("Your one-time snow shovelling booking for 14 Elm St SW is covered by your every-snowfall plan, so we’ve closed it. You won’t be charged for the one-time booking.");
     expect((await told(false)).sent.map((m) => m.template)).toEqual(["booking.replaced"]);
   });
 
