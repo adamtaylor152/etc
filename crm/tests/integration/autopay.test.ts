@@ -576,8 +576,10 @@ describe("auto-pay", () => {
       const t = await dueInvoice(pi === "processing" ? "debit1" : "debit2");
       await t.makeDue();
       await db.invoice.update({ where: { id: t.sent.id }, data: { createdAt: new Date(ago(72) * 1000) } }); // sent three days ago
-      const session = { id: `cs_debit_${t.sent.id}`, status: "complete", payment_status: "unpaid", created: ago(26), metadata: { invoiceId: t.sent.id }, payment_intent: { id: `pi_debit_${t.sent.id}`, status: pi } };
-      const list = vi.spyOn(stripe().checkout.sessions, "list").mockImplementation(((p: { created: { gte: number } }) => (async function* () {
+      // Paid from its own pay page, or by "Pay all" with another invoice (Stripe metadata `alloc`).
+      const session = { id: `cs_debit_${t.sent.id}`, status: "complete", payment_status: "unpaid", created: ago(26), metadata: pi === "processing" ? { alloc: `inv_other:1500,${t.sent.id}:5000` } : { invoiceId: t.sent.id }, payment_intent: { id: `pi_debit_${t.sent.id}`, status: pi } };
+      const list = vi.spyOn(stripe().checkout.sessions, "list").mockImplementation(((p: { created: { gte: number }; expand: string[] }) => (async function* () {
+        expect(p.expand).toEqual(["data.payment_intent"]); // without it payment_intent is only an id: a failed debit would hold the charge forever
         if (session.created >= p.created.gte) yield session;
       })()) as never);
       const s = fakeStripe(paid);

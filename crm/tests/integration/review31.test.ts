@@ -217,9 +217,13 @@ describe("Review 32: the plan's stop and a one-time shovel's at one address", ()
       const once = (await s.open()).find((v) => v.job.kind === "ONE_OFF")!;
       await transitionVisit(s.owner, once.id, "EN_ROUTE");
       if (oneTime === "IN_PROGRESS") await transitionVisit(s.owner, once.id, "IN_PROGRESS");
-      await Promise.allSettled([transitionVisit(s.owner, planStop.id, "COMPLETED"), transitionVisit(s.owner, once.id, "COMPLETED")]);
+      const done = await Promise.allSettled([transitionVisit(s.owner, planStop.id, "COMPLETED"), transitionVisit(s.owner, once.id, "COMPLETED")]);
       expect([3000, 3500]).toContain(await s.billed()); // one clearing, one charge: never $65
       const onceNow = await db.visit.findUniqueOrThrow({ where: { id: once.id } });
+      // Both on site: both Dones are saved (the second with no charge). On the way: the plan's Done first takes the
+      // one-time's stop off and its Done is refused, or the one-time's Done first and both are saved.
+      if (oneTime === "IN_PROGRESS") expect([done.map((d) => d.status), onceNow.state]).toEqual([["fulfilled", "fulfilled"], "COMPLETED"]);
+      else expect(onceNow.state === "CANCELLED" ? done.map((d) => d.status) : [onceNow.state, done.map((d) => d.status)]).toEqual(onceNow.state === "CANCELLED" ? ["fulfilled", "rejected"] : ["COMPLETED", ["fulfilled", "fulfilled"]]);
       if (onceNow.state === "COMPLETED") {
         expect((await s.notices()).map((x) => x.body).join(" ")).not.toMatch(/taken off the route/);
         expect(await db.activityEvent.count({ where: { type: "visit.cancelled", entityId: once.id } })).toBe(0);

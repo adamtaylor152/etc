@@ -155,7 +155,8 @@ async function rideAlong(tx: Tx, ev: SnowEvent, day: string, which: Prisma.Visit
   await tx.visit.updateMany({ where, data: { snowEventId: ev.id, scheduledDate: toDbDate(day) } });
   if (actorId) await alertAssigned(tx, ev.businessId, actorId, riders.map((r) => r.userId), day);
   // The address had a stop on that route and still has one: same people, same place in their day. Nobody is alerted.
-  // One the office already gave someone keeps them, and its own place: never on two routes.
+  // One the office already gave someone keeps them, and its own place: never on two routes. (Its row is locked by the
+  // update above, and the office's change of people locks it first too (moveVisit): one of the two waits for the other.)
   for (const p of place) {
     if (await tx.visitAssignee.count({ where: { visitId: p.to } })) continue;
     const was = await tx.visit.findUniqueOrThrow({ where: { id: p.of }, select: { routeSort: true, assignees: { select: { userId: true } } } });
@@ -354,10 +355,13 @@ export async function doneCovers(tx: Tx, v: { id: string; businessId: string; jo
   return { off, charged };
 }
 
-/** Every Done of a storm stop takes this first, before the visit's row: see doneCovers. */
+/**
+ * Every Done takes this first, before the visit's row: see doneCovers. By address only, not storm: a stop can join a
+ * storm between this read and its row lock, and must still wait for another Done there.
+ */
 export async function addressLock(tx: Tx, visitId: string) {
-  const v = await tx.visit.findUnique({ where: { id: visitId }, select: { snowEventId: true, propertyId: true } });
-  if (v?.snowEventId) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`done:${v.snowEventId}:${v.propertyId}`}))`;
+  const v = await tx.visit.findUnique({ where: { id: visitId }, select: { propertyId: true } });
+  if (v) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`done:${v.propertyId}`}))`;
 }
 
 /**
