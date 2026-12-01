@@ -1,6 +1,6 @@
 # Jobber audit: handover
 
-Written 2026-11-29, rewritten after review 27 and updated after reviews 28 to 31 (the last on 2026-11-30), for whoever picks this up next. The audit is [Jobber parity depth audit.md](Jobber%20parity%20depth%20audit.md). Check anything marked "then" before relying on it: several sessions merge to and deploy `main`.
+Written 2026-11-29, rewritten after review 27 and updated after reviews 28 to 32 (the last on 2026-12-01), for whoever picks this up next. The audit is [Jobber parity depth audit.md](Jobber%20parity%20depth%20audit.md). Check anything marked "then" before relying on it: several sessions merge to and deploy `main`.
 
 ## The goal, as given
 
@@ -12,8 +12,8 @@ On 2026-11-29 the owner also asked for: profit per property and staff pace from 
 
 - **Features:** the audit's recommendations are built, except QuickBooks/Xero sync. The audit lists that under "Later", only if the bookkeeper needs it after the CSV export.
 - **Redesign:** done across the app. No reviewer has scored it 10/10: review 27 gave 8.8 to 9.2 by area.
-- **Reviews:** 31 rounds. Every round has found real bugs, in old code and in the previous round's fixes, so none has come back clean; the findings are getting smaller (review 31: no High, payments 8.5). Review 31's fixes (213) have not been reviewed.
-- **Production then:** 50b6846 (PR 216), deployed 2026-11-30 11:30 UTC after the owner's yes, with a database backup first (`/mnt/user/appdata/etc-crm-backup` on the server). 216 only adds two things the phone app reads: each stop's notes on `/api/run`, and the week's pace and minutes on visits on `/api/app/time`. No migration. The phone app's crew side was rebuilt the same day to match the web route runner (etc-mobile PR 7: `src/route-logic.ts`, `run.ts`, `use-route.ts`). Before that: eb0385b (PR 214), deployed 2026-11-30 02:35 UTC. Everything through 214 is live, including 213 (review 31's fixes: a card is charged only after its invoice was emailed). Auto-pay was still off in the business's settings then. All migrations are applied: never edit an existing one. Road routing is on (`ROUTING_URL`, an OSRM container). Check what is live before saying so: other sessions deploy main too.
+- **Reviews:** 32 rounds. Every round has found real bugs, in old code and in the previous round's fixes, so none has come back clean (review 32: no High, payments 8, field ops 7, billing 6). Review 32's fixes (218) have not been independently reviewed; CodeRabbit's three rounds on 218 are addressed.
+- **Production then:** 408e572 (PR 218, review 32's fixes), deployed 2026-12-01 14:55 UTC after the owner's yes, with a database backup first (`/mnt/user/appdata/etc-crm-backup/etc-20261201T145435Z-pre-408e572.dump` on the server). No migration. Before that: 50b6846 (PR 216), deployed 2026-11-30 11:30 UTC. 216 only adds two things the phone app reads: each stop's notes on `/api/run`, and the week's pace and minutes on visits on `/api/app/time`. No migration. The phone app's crew side was rebuilt the same day to match the web route runner (etc-mobile PR 7: `src/route-logic.ts`, `run.ts`, `use-route.ts`). Before that: eb0385b (PR 214), deployed 2026-11-30 02:35 UTC. Everything through 214 is live, including 213 (review 31's fixes: a card is charged only after its invoice was emailed). Auto-pay was still off in the business's settings then. All migrations are applied: never edit an existing one. Road routing is on (`ROUTING_URL`, an OSRM container). Check what is live before saying so: other sessions deploy main too.
 
 | Review | 23 | 24 | 25 | 26 (design) | 27 |
 |---|---|---|---|---|---|
@@ -34,6 +34,8 @@ Review 30 (206, live): billing code 7.5, field ops 8, no High. Review 29's fixes
 
 Review 31 (209, live; auto-pay first): payments code 8.5, billing 8, field ops 7.5, no High. The auto-pay engine held: with three schedulers, webhooks, e-Transfers, part payments, a Checkout payment and voids at once on 24 invoices it could not be made to charge twice, charge a wrong amount or lose a payment. Two Medium: "Mark as sent" scheduled a card charge with no email to the client, and a bounced invoice email was still charged (terms 14.4: the invoice is emailed before the charge); and a one-time shovel that took the plan's stop off was then moved to tomorrow by the route check, leaving the driveway with no stop that day. Fixed in 213 with three smaller faults: a card is charged only for an invoice whose email has status SENT to an address that hasn't bounced; open Checkout sessions are expired before the charge; a stop that took a plan's stop off inherits its place and is never deferred.
 
+Review 32 (213, live): payments 8, field ops 7, billing 6, no High. Two Medium. (1) A Checkout paid by bank debit is "complete" but still clearing for days, and auto-pay only looked at the last 25 hours of Checkout pages, so it would then charge the card too: it now lists pages from the invoice's creation, holds the charge while a debit clears, and charges if the debit failed. Only possible if a delayed method is turned on in Stripe. (2) The plan's stop and a one-time shovel's at one address, both tapped Done at once, were both charged: every Done of a storm stop now takes an address lock (`addressLock` in `storms.ts`) before its visit's row. Smaller: a Stripe error while closing Checkout left a claim that later became a false "Check Stripe"; an office-assigned one-time stop got the plan stop's person too; "on my way" to the plan's stop mid-booking left it half taken over (CodeRabbit then found the storm path had the same race: `rideAlong` now locks the waiting stops first); three wordings. All fixed in 218.
+
 ## Built on 2026-11-29 (189 to 195), then reviewed in round 27
 
 - **189, owner decisions:** renewals per property; reopening an ended season plan drafts the missed instalments and emails nothing; pausing a plan takes its storm stop off the route (resuming puts it back); a done visit keeps the depth it was done at, and correcting it is its own action on the visit page.
@@ -53,8 +55,8 @@ Earlier the same day: 182 (a done visit keeps what it was priced with), 183 and 
 
 ## Not live yet
 
-- Nothing of this work, as of 50b6846 (after it: healthy, no migrations pending, `/login` and `/book` answered, `/run` sent a signed-out visitor to sign in, `/api/run` and `/api/app/time` answered 401 signed out; the new fields were not read signed in). After the eb0385b deploy the container was healthy, no migrations were pending, `/login`, `/book` and `/hub` answered and `/run` sent a signed-out visitor to sign in. The crew route was not checked on a phone (it needs a sign-in).
-- Auto-pay is off. Before relying on it, try it on one real invoice: the two Stripe calls 213 added (list and expire Checkout sessions) are tested against mocks only. 213 has had no independent review.
+- Nothing of this work, as of 408e572 (after it: healthy, no migrations pending and no errors in the startup log, `/login`, `/book` and `/hub` answered, `/run` sent a signed-out visitor to sign in, `/api/run` answered 401 signed out). After 50b6846: healthy, no migrations pending, `/login` and `/book` answered, `/run` sent a signed-out visitor to sign in, `/api/run` and `/api/app/time` answered 401 signed out; the new fields were not read signed in). After the eb0385b deploy the container was healthy, no migrations were pending, `/login`, `/book` and `/hub` answered and `/run` sent a signed-out visitor to sign in. The crew route was not checked on a phone (it needs a sign-in).
+- Auto-pay is off. Before relying on it, try it on one real invoice: the Stripe calls 213 and 218 added (list Checkout sessions since the invoice with their payments, expire them) are tested against mocks only. 218 has had no independent review.
 
 ## Waiting on the owner
 
@@ -92,6 +94,6 @@ Settled on 2026-11-29: efficiency wins over plan-first when a booking fits a rou
 
 ## Next steps
 
-1. Independent review of 213, money first. Stop the rounds when one finds no real defects.
+1. Independent review of 218, money first. Stop the rounds when one finds no real defects.
 2. The owner's answers above.
 3. When the owner says deploy: back up the database, deploy, check health and the crew route on a phone. Tell the other sessions before and after: they deploy main too.
