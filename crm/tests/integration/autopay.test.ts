@@ -607,6 +607,20 @@ describe("auto-pay", () => {
     expect(await notices(`autopay:`).then((n) => n.filter((m) => (m.props as { path: string }).path === `/invoices/${t.sent.id}`))).toEqual([]); // no "Check Stripe"
   });
 
+  it("Stripe keeps erroring while closing Checkout pages: after a day of tries the owner is told and the invoice is collected the usual way", async () => {
+    const t = await dueInvoice("cserr2");
+    await db.invoice.update({ where: { id: t.sent.id }, data: { autoPayOn: toDbDate(addDays(todayLocal(), -1)) } }); // due since yesterday
+    const down = fakeStripe(paid, [{ id: `cs_${t.sent.id}`, status: "open" }]);
+    down.deps.checkouts = async () => { throw new Error("Stripe: this key can't list Checkout sessions"); };
+    await runAutoPay(down.deps, new Date(), t.scope);
+    expect(down.calls).toHaveLength(0);
+    expect(await t.inv()).toMatchObject({ status: "AWAITING_PAYMENT", autoPayState: "FAILED", autoPayOn: null, autoPayAttempts: [] });
+    const [n] = await notices(`autopay:${t.sent.id}:check`);
+    expect((n.props as { title: string }).title).toContain("Check Stripe");
+    await runAutoPay(down.deps, new Date(Date.now() + 3_600_000), t.scope); // stopped: not tried again, not told twice
+    expect(await notices(`autopay:${t.sent.id}:check`)).toHaveLength(env.ownerEmails.length);
+  });
+
   it("no opt-in, no auto-pay: the invoice asks for payment as usual", async () => {
     const owner = await db.user.findFirstOrThrow({ where: { businessId: bid, role: "OWNER", active: true } });
     const id = `plain${Date.now().toString(36)}`;
