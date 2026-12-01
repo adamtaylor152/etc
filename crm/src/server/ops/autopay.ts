@@ -7,7 +7,7 @@
 // scheduler runs, a crash mid-charge, or the webhook racing the direct answer all end in one charge and one payment.
 import type { AutoPayAttempt, Client, Invoice } from "@/generated/prisma/client";
 import { AUTOPAY_TROUBLE, autoPayDecision, autoPayPending, autoPayReady, cardLabel, chargeOutcome, nextAttemptOn, type ChargeResult, type Decision } from "../billing/autopay";
-import { dateOnly, todayLocal, toDbDate } from "../dates";
+import { addDays, dateOnly, todayLocal, toDbDate } from "../dates";
 import { db, type Db, type Tx } from "../db";
 import { BOUNCED, bouncedTo } from "../email/bounce";
 import { enqueue, kickOutbox } from "../email/outbox";
@@ -212,9 +212,26 @@ async function chargeInvoice(invoiceId: string, today: string, deps: AutoPayDeps
   // Paid on a Checkout page (the webhook records that payment), or Stripe errored while we looked: this claim was never
   // sent to Stripe, so it is withdrawn, and the next run reads the invoice again (paid: nothing to do; part paid: the rest).
   const withdraw = () => db.autoPayAttempt.deleteMany({ where: { id: claim.a.id, status: "PENDING", stripePaymentIntentId: null } });
-  const clear = await checkoutsClosed(claim.inv, claim.recorded, deps).catch(async (e) => { await withdraw(); throw e; });
+  const clear = await checkoutsClosed(claim.inv, claim.recorded, deps).catch(async (e) => { await withdraw(); await stuckChecking(claim.inv, today, e); throw e; });
   if (!clear) return void (await withdraw());
   await settleAttempt(claim.a.id, await deps.charge(chargeArgs(claim.a, claim.inv, claim.customerId)), deps);
+}
+
+/**
+ * Stripe has errored on every check of the Checkout pages since the day before this invoice's charge date (a key
+ * without that permission, a rejected request): auto-pay stops for it and the owner is told, so it can't sit unpaid
+ * and unreminded. Nothing was ever sent to Stripe.
+ * ponytail: "a day" is read from the charge date, so hourly runs are assumed; a scheduler down a day gives up after one error.
+ */
+async function stuckChecking(inv: Pick<Invoice, "id" | "businessId" | "number" | "autoPayOn">, today: string, e: unknown) {
+  if (!inv.autoPayOn || dateOnly(inv.autoPayOn)! > addDays(today, -1)) return;
+  await db.$transaction(async (tx) => {
+    const won = await tx.invoice.updateMany({ where: { id: inv.id, autoPayState: { in: ["SCHEDULED", "RETRYING"] } }, data: { autoPayState: "FAILED", autoPayOn: null } });
+    if (!won.count) return;
+    await tellOwners(tx, inv.businessId, `autopay:${inv.id}:check`, `Check Stripe: auto-pay for invoice #${inv.number}`,
+      `Auto-pay couldn't check Stripe for open payment pages on invoice #${inv.number} for a day (${String((e as Error)?.message ?? e).slice(0, 200)}), so the card was not charged. Nothing more will be charged automatically for this invoice; collect it another way.`, `/invoices/${inv.id}`);
+  });
+  kickOutbox();
 }
 
 /** An attempt with no recorded answer (crash, timeout, Stripe still "processing"): ask Stripe, never guess. */

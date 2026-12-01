@@ -245,6 +245,19 @@ describe("Review 32: the plan's stop and a one-time shovel's at one address", ()
     expect(await s.onRoute(sam.id, planStop.propertyId)).toEqual([]); // one crew sent, not two
   });
 
+  it("a one-time stop given to someone since deactivated still gets the plan stop's person when it takes its place", async () => {
+    const s = await setup(), ann = await s.person("Ann", 51.0, 51.2), sam = await s.person("Sam", 51.0, 51.2);
+    const { ev } = await startNewStorm(s.owner, { forecastCm: 10 }, 10);
+    await s.book("Every snowfall");
+    const [planStop] = await s.open();
+    await db.visitAssignee.create({ data: { visitId: planStop.id, userId: sam.id } });
+    await createOneOffJob(s.owner, { clientId: planStop.job.clientId, propertyId: planStop.propertyId, title: "Snow shovelling", lines: [{ name: "Snow shovelling", quantity: 1, unitPriceCents: 3500 }], date: today, billingType: "PER_VISIT", assigneeIds: [ann.id] });
+    await db.user.update({ where: { id: ann.id }, data: { active: false } }); // Ann has left
+    await setStormDepth(s.owner, ev.id, 15);
+    expect((await s.open()).map((v) => v.job.kind)).toEqual(["ONE_OFF"]);
+    expect(await s.onRoute(sam.id, planStop.propertyId)).toHaveLength(1); // still on a working crew's route
+  });
+
   it("the plan's stop someone set off to while the one-time was being booked stays theirs: the one-time rides beside it and takes nothing from it", async () => {
     const s = await setup(), sam = await s.person("Sam", 51.0, 51.2);
     await startNewStorm(s.owner, { forecastCm: 10 }, 10);

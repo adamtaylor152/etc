@@ -163,7 +163,7 @@ async function rideAlong(tx: Tx, ev: SnowEvent, day: string, which: Prisma.Visit
   // One the office already gave someone keeps them, and its own place: never on two routes. (Its row is locked by the
   // update above, and the office's change of people locks it first too (moveVisit): one of the two waits for the other.)
   for (const p of place) {
-    if (await tx.visitAssignee.count({ where: { visitId: p.to } })) continue;
+    if (await tx.visitAssignee.count({ where: { visitId: p.to, user: { active: true } } })) continue; // someone who has left sends no crew
     const was = await tx.visit.findUniqueOrThrow({ where: { id: p.of }, select: { routeSort: true, assignees: { select: { userId: true } } } });
     await tx.visitAssignee.createMany({ skipDuplicates: true, data: was.assignees.map((a) => ({ visitId: p.to, userId: a.userId })) });
     if (was.routeSort != null) await tx.visit.updateMany({ where: { id: p.to, routeSort: null }, data: { routeSort: was.routeSort } });
