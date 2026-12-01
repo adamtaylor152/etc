@@ -129,7 +129,12 @@ const UNDATED = { snowEventId: null, scheduledDate: null };
  * `actorId`: whoever was already on one of those bookings is told it is today's.
  */
 async function rideAlong(tx: Tx, ev: SnowEvent, day: string, which: Prisma.VisitWhereInput, actorId?: string) {
-  const waiting = await tx.visit.findMany({ where: { AND: [waitingForSnow(ev.businessId, day), which] }, select: { id: true, propertyId: true, scheduledDate: true, snowEventId: true } });
+  const ids = (await tx.visit.findMany({ where: { AND: [waitingForSnow(ev.businessId, day), which] }, select: { id: true } })).map((w) => w.id);
+  if (!ids.length) return;
+  // Locked, then read again, before anything is decided: an "on my way" or the office's change of people on one of
+  // them waits for this, or is seen (it is then no longer waiting, and takes nothing).
+  await tx.$queryRaw`SELECT id FROM "Visit" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
+  const waiting = await tx.visit.findMany({ where: { AND: [waitingForSnow(ev.businessId, day), which, { id: { in: ids } }] }, select: { id: true, propertyId: true, scheduledDate: true, snowEventId: true } });
   if (!waiting.length) return;
   const there = await tx.visit.findMany({
     where: { snowEventId: ev.id, isReturn: false, isRedo: false, propertyId: { in: waiting.map((w) => w.propertyId) } },
