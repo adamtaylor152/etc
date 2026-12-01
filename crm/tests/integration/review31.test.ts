@@ -2,13 +2,16 @@
 // M2 the one-time that took the plan's stop off stays today (it is not "behind the crew": it has that stop's place);
 // L2 the plan's Done taking a one-time's stop off closes that job and tells the owner what was ordered on it (nothing is billed for it);
 // L3 carried cars go by how many, and a seasonal plan only includes what it lists.
+// Review 32 (at the end): two Dones at once, an assigned one-time riding, a plan stop set off to mid-booking.
+import pg from "pg";
 import { describe, expect, it, vi } from "vitest";
 import { carsPlanned, chargesForVisit } from "@/server/billing/charges";
 import { createBooking } from "@/server/booking/create";
 import type { Booking } from "@/server/booking/validate";
 import { addDays, todayLocal, toDbDate } from "@/server/dates";
 import { db } from "@/server/db";
-import { startNewStorm } from "@/server/ops/storms";
+import { createOneOffJob } from "@/server/ops/jobs";
+import { setStormDepth, startNewStorm, tookPlace } from "@/server/ops/storms";
 import { transitionVisit } from "@/server/ops/visits";
 import { onDay, routeVisits } from "@/server/routing";
 
@@ -108,7 +111,7 @@ describe("L2: the plan's Done takes a one-time shovel's stop off the route", () 
       title: "14 Elm St SW was on the route twice",
       body: "A one-time shovel’s stop there for the same round was taken off the route, so the address isn’t cleared and billed a second time. If it does need a second visit, add a return visit to this one. "
         + `That one-time job (#${number}) was closed as replaced by their plan. It had this on it: Ice melt, Clean off cars × 2. `
-        + "Nothing was added to the bill: the crew weren’t shown it on the plan’s stop. If it was done, add it to this visit before invoicing; if not, add a return visit.",
+        + "Nothing was added to the bill: the crew weren’t shown it on the plan’s stop. A plan’s visit takes no extra lines: if it was done, add it to their invoice by hand; if not, add a return visit.",
       path: `/visits/${planStop.id}`,
     }]);
     // The client hears once, by the message a storm's take-over already sends.
@@ -182,5 +185,105 @@ describe("L3: carried cars go by how many", () => {
     expect(stop.extras.map((e) => [e.serviceKey, e.quantity, e.unitPriceCents])).toEqual([["clean_off_cars", 3, 800]]);
     expect((await s.notices()).map((x) => x.body)).toEqual([expect.stringMatching(/Added to the plan’s visit for this storm only, at the price they booked it at: Clean off cars × 3\. Already part of their plan: Ice melt\.$/)]);
     expect(await s.doAll()).toBe(2400); // the season price covers the clearing and the ice melt; the cars are extra
+  });
+});
+
+// Review 32 (of 213).
+/** Freezes the next database statement matching `re` until release() (as in autopay.test.ts): a race at an exact point. */
+function freezeAt(re: RegExp) {
+  const proto = pg.Client.prototype as unknown as { query: (...args: unknown[]) => unknown };
+  const orig = proto.query;
+  let release!: () => void, arrived!: () => void;
+  const gate = new Promise<void>((r) => { release = r; }), reached = new Promise<void>((r) => { arrived = r; });
+  proto.query = function (this: unknown, ...args: unknown[]) {
+    const q = args[0] as string | { text?: string };
+    if (!re.test(typeof q === "string" ? q : q?.text ?? "")) return orig.apply(this, args);
+    proto.query = orig;
+    arrived();
+    return gate.then(() => orig.apply(this, args));
+  };
+  return { reached, release };
+}
+
+describe("Review 32: the plan's stop and a one-time shovel's at one address", () => {
+  for (const oneTime of ["IN_PROGRESS", "EN_ROUTE"] as const) {
+    it(`both Dones at the same moment (the one-time's crew ${oneTime === "IN_PROGRESS" ? "on site" : "on the way"}): one charge, and no notice of a stop taken off that was done`, async () => {
+      const s = await setup();
+      await startNewStorm(s.owner, { forecastCm: 10 }, 10);
+      await s.book("Every snowfall");
+      const [planStop] = await s.open();
+      await transitionVisit(s.owner, planStop.id, "IN_PROGRESS");
+      await s.book("One-time visit", { date: today }); // rides beside the plan's stop someone is at
+      const once = (await s.open()).find((v) => v.job.kind === "ONE_OFF")!;
+      await transitionVisit(s.owner, once.id, "EN_ROUTE");
+      if (oneTime === "IN_PROGRESS") await transitionVisit(s.owner, once.id, "IN_PROGRESS");
+      const done = await Promise.allSettled([transitionVisit(s.owner, planStop.id, "COMPLETED"), transitionVisit(s.owner, once.id, "COMPLETED")]);
+      expect([3000, 3500]).toContain(await s.billed()); // one clearing, one charge: never $65
+      const onceNow = await db.visit.findUniqueOrThrow({ where: { id: once.id } });
+      // Both on site: both Dones are saved (the second with no charge). On the way: the plan's Done first takes the
+      // one-time's stop off and its Done is refused, or the one-time's Done first and both are saved.
+      const planNow = await db.visit.findUniqueOrThrow({ where: { id: planStop.id } });
+      expect(planNow.state).toBe("COMPLETED");
+      if (oneTime === "IN_PROGRESS") expect([done.map((d) => d.status), onceNow.state]).toEqual([["fulfilled", "fulfilled"], "COMPLETED"]);
+      else expect(onceNow.state === "CANCELLED" ? done.map((d) => d.status) : [onceNow.state, done.map((d) => d.status)]).toEqual(onceNow.state === "CANCELLED" ? ["fulfilled", "rejected"] : ["COMPLETED", ["fulfilled", "fulfilled"]]);
+      if (onceNow.state === "COMPLETED") {
+        expect((await s.notices()).map((x) => x.body).join(" ")).not.toMatch(/taken off the route/);
+        expect(await db.activityEvent.count({ where: { type: "visit.cancelled", entityId: once.id } })).toBe(0);
+      }
+    });
+  }
+
+  it("a one-time stop the office already gave someone keeps only that person when it takes the plan's stop", async () => {
+    const s = await setup(), ann = await s.person("Ann", 51.0, 51.2), sam = await s.person("Sam", 51.0, 51.2);
+    const { ev } = await startNewStorm(s.owner, { forecastCm: 10 }, 10);
+    await s.book("Every snowfall");
+    const [planStop] = await s.open();
+    await db.visitAssignee.create({ data: { visitId: planStop.id, userId: sam.id } });
+    await createOneOffJob(s.owner, { clientId: planStop.job.clientId, propertyId: planStop.propertyId, title: "Snow shovelling", lines: [{ name: "Snow shovelling", quantity: 1, unitPriceCents: 3500 }], date: today, billingType: "PER_VISIT", assigneeIds: [ann.id] });
+    await setStormDepth(s.owner, ev.id, 15);
+    expect((await s.open()).map((v) => [v.job.kind, v.assignees.map((a) => a.userId)])).toEqual([["ONE_OFF", [ann.id]]]);
+    expect(await s.onRoute(sam.id, planStop.propertyId)).toEqual([]); // one crew sent, not two
+  });
+
+  it("the plan's stop someone set off to while the one-time was being booked stays theirs: the one-time rides beside it and takes nothing from it", async () => {
+    const s = await setup(), sam = await s.person("Sam", 51.0, 51.2);
+    await startNewStorm(s.owner, { forecastCm: 10 }, 10);
+    await s.book("Every snowfall");
+    const [planStop] = await s.open();
+    await db.visitAssignee.create({ data: { visitId: planStop.id, userId: sam.id } });
+    // The booking is stopped just before it takes the plan's stop off; Sam taps "on my way" there; the booking carries on.
+    const gate = freezeAt(/UPDATE "public"\."Visit" SET "state"/);
+    const booking = s.book("One-time visit", { date: today });
+    await gate.reached;
+    await transitionVisit(s.owner, planStop.id, "EN_ROUTE");
+    gate.release();
+    await booking;
+    expect((await db.visit.findUniqueOrThrow({ where: { id: planStop.id } })).state).toBe("EN_ROUTE");
+    const once = (await s.open()).find((v) => v.job.kind === "ONE_OFF")!; // on a route by auto-insert, as any booking for today
+    expect(await db.activityEvent.count({ where: { type: "visit.cancelled", entityId: planStop.id } })).toBe(0);
+    expect(await tookPlace(once.id)).toBe(false);
+  });
+
+  it("someone sets off to the one-time stop just as a storm takes the plan's stop for it: the storm waits, and the stop it hands over is the one they're on", async () => {
+    const s = await setup(), sam = await s.person("Sam", 51.0, 51.2);
+    const { ev } = await startNewStorm(s.owner, { forecastCm: 10 }, 10);
+    await s.book("Every snowfall");
+    const [planStop] = await s.open();
+    await db.visitAssignee.create({ data: { visitId: planStop.id, userId: sam.id } });
+    // A one-time shovel for today still waiting for snow (as one booked before this storm, by someone not yet out).
+    const job = await db.job.create({ data: { businessId: s.bid, number: 2000 + n++, clientId: planStop.job.clientId, propertyId: planStop.propertyId, kind: "ONE_OFF", title: "Snow shovelling", billingType: "PER_VISIT", invoiceSchedule: "AFTER_EACH_VISIT", lineItems: { create: [{ name: "Snow shovelling", quantity: 1, unitPriceCents: 3500, totalCents: 3500 }] } } });
+    const once = await db.visit.create({ data: { businessId: s.bid, jobId: job.id, propertyId: planStop.propertyId, scheduledDate: toDbDate(today) } });
+    // The storm is stopped once it has read who is waiting (looking at what is at those addresses); "on my way" to the
+    // one-time is tapped; the storm carries on.
+    const gate = freezeAt(/"snowEventId" = \$1 AND "public"\."Visit"\."isReturn" = \$2 AND "public"\."Visit"\."isRedo" = \$3 AND "public"\."Visit"\."propertyId" IN/);
+    const depth = setStormDepth(s.owner, ev.id, 15);
+    expect(await Promise.race([gate.reached.then(() => "stopped"), depth.then(() => "ran through")])).toBe("stopped");
+    const onMyWay = transitionVisit(s.owner, once.id, "EN_ROUTE");
+    await new Promise((r) => setTimeout(r, 300)); // it reaches the database (the old code: and is saved)
+    gate.release();
+    await Promise.all([depth, onMyWay]);
+    // One stop at the address, on this storm, with the plan stop's person, and someone on the way to it.
+    expect(await db.visit.findUniqueOrThrow({ where: { id: once.id }, include: { assignees: true } })).toMatchObject({ state: "EN_ROUTE", snowEventId: ev.id, assignees: [expect.objectContaining({ userId: sam.id })] });
+    expect((await db.visit.findUniqueOrThrow({ where: { id: planStop.id } })).state).toBe("CANCELLED");
   });
 });

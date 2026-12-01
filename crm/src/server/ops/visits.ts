@@ -18,7 +18,7 @@ import { getSettings } from "../settings";
 import { assertTransition, OPEN_VISIT, skipNotice, TransitionError } from "../status/visit";
 import { alertAssigned, withAssignAlert, type Assigned } from "./assign-alerts";
 import { returnVisitPrice } from "../snow/tiers";
-import { doneCovers, inTheWay, planDoneReplaces, planTakesOver, STOP, stormLock } from "./storms";
+import { addressLock, doneCovers, inTheWay, planDoneReplaces, planTakesOver, STOP, stormLock } from "./storms";
 
 /** Of these visits, the ones a person skipped (and nobody has put back since), not a storm's depth. */
 export async function skippedByPerson(tx: Pick<typeof db, "activityEvent">, ids: string[]) {
@@ -49,6 +49,7 @@ export async function transitionVisit(user: Actor, visitId: string, to: VisitSta
 function transitionTx(user: Actor, visitId: string, to: VisitState, extra: TransitionExtra) {
   return db.$transaction(async (tx) => {
     if (to === "CANCELLED" || to === "SCHEDULED") await stormLock(tx, user.businessId); // before the visit's row (planTakesOver and inTheWay, below)
+    if (to === "COMPLETED") await addressLock(tx, visitId); // before the visit's row: two Dones at one address (doneCovers)
     await tx.$queryRaw`SELECT id FROM "Visit" WHERE id = ${visitId} FOR NO KEY UPDATE`; // two people at once (Done and Skip): the second sees the first
     const v = await tx.visit.findFirstOrThrow({
       where: { id: visitId, businessId: user.businessId },
@@ -421,10 +422,12 @@ export async function moveVisit(user: Actor, visitId: string, when: VisitSlot | 
     if (userIds) {
       await db.visit.findFirstOrThrow({ where: { id: visitId, businessId: user.businessId } });
       const ok = await db.user.findMany({ where: { id: { in: userIds }, businessId: user.businessId }, select: { id: true } });
-      await db.$transaction([
-        db.visitAssignee.deleteMany({ where: { visitId } }),
-        db.visitAssignee.createMany({ data: ok.map((u) => ({ visitId, userId: u.id })) }),
-      ]);
+      await db.$transaction(async (tx) => {
+        // The visit's row first: a storm handing it another stop's people (rideAlong) waits for this, or this for it.
+        await tx.$queryRaw`SELECT id FROM "Visit" WHERE id = ${visitId} FOR UPDATE`;
+        await tx.visitAssignee.deleteMany({ where: { visitId } });
+        await tx.visitAssignee.createMany({ data: ok.map((u) => ({ visitId, userId: u.id })) });
+      });
     }
     return emailed;
   });

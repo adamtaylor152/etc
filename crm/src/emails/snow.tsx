@@ -41,7 +41,7 @@ export function BookingReplaced({ name, address, site, phone }: { name: string; 
         <td className="px" style={{ padding: "32px 40px 26px" }}>
           <Eyebrow>Heads up</Eyebrow>
           <H1>Hi {firstName(name)}, your plan has this one</H1>
-          <Intro><P>Your one-time snow shovelling booking for {address} is now covered by your every-snowfall plan. We&rsquo;ll clear it as part of the plan, and you won&rsquo;t be charged for the one-time booking.</P></Intro>
+          <Intro><P>Your one-time snow shovelling booking for {address} is covered by your every-snowfall plan, so we&rsquo;ve closed it. You won&rsquo;t be charged for the one-time booking.</P></Intro>
         </td>
       </tr>
       <Footer site={site} phone={phone} reason="You're getting this because you booked a job with etc." />

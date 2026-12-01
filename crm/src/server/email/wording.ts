@@ -88,7 +88,7 @@ export const SMS_META = {
   "sms.price_change": { group: "Booking", label: "Bigger driveway price", trigger: "You change the driveway size on a snow job and ask the client to confirm.", vars: ["address", "price", "link"], required: [LINK, FROM], sample: { ...SAMPLE, price: "$60 per snowfall" },
     text: "Hi {{first_name}}, we checked {{address}}: it's bigger than a standard driveway, so it's {{price}}. OK it or cancel (no charge): {{link}} - etc." },
   "sms.booking_replaced": { group: "Booking", label: "One-time shovel covered by their plan", trigger: "A storm starts and a client's every-snowfall plan takes the visit their one-time shovelling booking was waiting for.", vars: ["address"], required: [FROM], sample: SAMPLE,
-    text: "Hi {{first_name}}, your one-time shovelling booking for {{address}} is now covered by your every-snowfall plan. We'll clear it as part of the plan, and you won't be charged for the one-time booking. - etc." },
+    text: "Hi {{first_name}}, your one-time shovelling booking for {{address}} is covered by your every-snowfall plan, so we've closed it. You won't be charged for the one-time booking. - etc." },
   "sms.review_request": { group: "Other", label: "Review request", trigger: "After a client's first job of the season.", vars: ["link"], required: [LINK, FROM], sample: SAMPLE,
     text: "Hi {{first_name}}, thanks for choosing etc.! How did we do? {{link}} - etc." },
   "sms.referral_thanks": { group: "Other", label: "Referral thank-you", trigger: "Someone they referred becomes a client.", vars: ["amount"], required: [FROM], sample: { ...SAMPLE, amount: "$10" },

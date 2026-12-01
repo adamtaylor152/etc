@@ -158,11 +158,11 @@ async function emailedFirst(tx: Tx, inv: Invoice & { client: Client }): Promise<
  * `recorded`: the Checkout payments the claimed balance already counts (a part payment made earlier).
  * ponytail: a page opened in the instant between this and the charge is not seen; the extra would become account credit, as before.
  */
-async function checkoutsClosed(invoiceId: string, recorded: string[], deps: AutoPayDeps) {
+async function checkoutsClosed(inv: Pick<Invoice, "id" | "createdAt">, recorded: string[], deps: AutoPayDeps) {
   let clear = true;
-  for (const s of await deps.checkouts(invoiceId)) {
+  for (const s of await deps.checkouts(inv.id, inv.createdAt)) {
     const status = s.status === "open" ? await deps.expire(s.id) : s.status;
-    if (status !== "expired" && !recorded.includes(s.id)) clear = false;
+    if (status !== "expired" && !recorded.includes(s.id) && !s.failed) clear = false;
   }
   return clear;
 }
@@ -198,7 +198,7 @@ async function chargeInvoice(invoiceId: string, today: string, deps: AutoPayDeps
       if (told !== "yes") {
         await tellOwners(tx, inv.businessId, `autopay:${inv.id}:not-emailed`, `Card not charged: ${clientName(c)}, invoice #${inv.number}`,
           `${cardLabel(c) ?? "The saved card"} was not charged ${money(balanceCents)} for invoice #${inv.number}: the invoice email to ${clientName(c)} ${told === "bounced" ? "bounced" : "was never sent"}, and a card is only charged after its invoice has been emailed. `
-          + `${told === "bounced" ? "Fix their email address and send" : "Send"} the invoice again. They pay this one the usual way; auto-pay stays on for their next invoices.`, `/invoices/${inv.id}`);
+          + (told === "bounced" ? "Fix their email address and send the invoice again. They pay this one the usual way; their next invoices are charged automatically once the address is fixed." : "Send the invoice again. They pay this one the usual way; auto-pay stays on for their next invoices."), `/invoices/${inv.id}`);
       }
       return null;
     }
@@ -209,12 +209,11 @@ async function chargeInvoice(invoiceId: string, today: string, deps: AutoPayDeps
   });
   kickOutbox();
   if (!claim) return;
-  if (!(await checkoutsClosed(invoiceId, claim.recorded, deps))) {
-    // Paid on a Checkout page a moment ago: the webhook records that payment. This claim was never sent to Stripe, so
-    // it is withdrawn, and the next run reads the invoice again (paid: nothing to do; part paid: the rest).
-    await db.autoPayAttempt.deleteMany({ where: { id: claim.a.id, status: "PENDING", stripePaymentIntentId: null } });
-    return;
-  }
+  // Paid on a Checkout page (the webhook records that payment), or Stripe errored while we looked: this claim was never
+  // sent to Stripe, so it is withdrawn, and the next run reads the invoice again (paid: nothing to do; part paid: the rest).
+  const withdraw = () => db.autoPayAttempt.deleteMany({ where: { id: claim.a.id, status: "PENDING", stripePaymentIntentId: null } });
+  const clear = await checkoutsClosed(claim.inv, claim.recorded, deps).catch(async (e) => { await withdraw(); throw e; });
+  if (!clear) return void (await withdraw());
   await settleAttempt(claim.a.id, await deps.charge(chargeArgs(claim.a, claim.inv, claim.customerId)), deps);
 }
 
@@ -230,7 +229,7 @@ async function reconcile(a: AutoPayAttempt & { invoice: Invoice & { client: Clie
   });
   if (same) {
     // A Checkout was paid meanwhile and isn't on the invoice yet: not now. Once it is, the balance differs and a person looks (below).
-    if (!(await checkoutsClosed(a.invoiceId, same.recorded, deps))) return;
+    if (!(await checkoutsClosed(a.invoice, same.recorded, deps))) return;
     return settleAttempt(a.id, await deps.charge(chargeArgs(a, a.invoice, same.customerId)), deps);
   }
   await stopForOwner(a, "unknown", "No answer from Stripe", "we never got an answer. Look for the payment in Stripe before collecting it another way.");

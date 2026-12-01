@@ -3,7 +3,7 @@
 // card is declined, and handed to the owner when the tries run out. The key below only makes stripeEnabled() true.
 import pg from "pg";
 import Stripe from "stripe";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/stripe/webhook/route";
 import type { Prisma } from "@/generated/prisma/client";
 import type { ChargeResult } from "@/server/billing/autopay";
@@ -14,6 +14,7 @@ import { env } from "@/server/env";
 import { cardDetached, runAutoPay, setAutoPay, settleAttempt, type AutoPayDeps } from "@/server/ops/autopay";
 import { createCustomInvoice, markSent, recordPayment, sendInvoice } from "@/server/ops/invoices";
 import { parseSettings } from "@/server/settings";
+import { checkoutsFor, expireCheckout, stripe } from "@/server/stripe";
 
 type Args = Parameters<AutoPayDeps["charge"]>[0];
 const declined: ChargeResult = { piId: null, status: null, error: { type: "StripeCardError", code: "card_declined", declineCode: "insufficient_funds", message: "Your card has insufficient funds." } };
@@ -566,6 +567,44 @@ describe("auto-pay", () => {
     await runAutoPay(later.deps, new Date(Date.now() + 11 * 60_000), t.scope);
     expect(later.calls).toHaveLength(0);
     expect((await t.inv()).autoPayAttempts.map((a) => a.status)).toEqual(["PENDING"]); // kept: Stripe may have heard the first request
+  });
+
+  // Review 32. The real Stripe listing (stripe.ts checkoutsFor), with Stripe's list answering as Stripe does: by `created`.
+  it("a bank debit paid on Checkout days ago, still clearing: the card is not charged on top of it; one that failed doesn't hold it back", async () => {
+    const ago = (h: number) => Math.floor(Date.now() / 1000) - h * 3600;
+    for (const pi of ["processing", "requires_payment_method"] as const) {
+      const t = await dueInvoice(pi === "processing" ? "debit1" : "debit2");
+      await t.makeDue();
+      await db.invoice.update({ where: { id: t.sent.id }, data: { createdAt: new Date(ago(72) * 1000) } }); // sent three days ago
+      // Paid from its own pay page, or by "Pay all" with another invoice (Stripe metadata `alloc`).
+      const session = { id: `cs_debit_${t.sent.id}`, status: "complete", payment_status: "unpaid", created: ago(26), metadata: pi === "processing" ? { alloc: `inv_other:1500,${t.sent.id}:5000` } : { invoiceId: t.sent.id }, payment_intent: { id: `pi_debit_${t.sent.id}`, status: pi } };
+      const list = vi.spyOn(stripe().checkout.sessions, "list").mockImplementation(((p: { created: { gte: number }; expand: string[] }) => (async function* () {
+        expect(p.expand).toEqual(["data.payment_intent"]); // without it payment_intent is only an id: a failed debit would hold the charge forever
+        if (session.created >= p.created.gte) yield session;
+      })()) as never);
+      const s = fakeStripe(paid);
+      await runAutoPay({ ...s.deps, checkouts: checkoutsFor, expire: expireCheckout }, new Date(), t.scope);
+      list.mockRestore();
+      // Still clearing: the client has paid, the money just isn't here yet. Failed: nothing was paid, so the card is.
+      expect(s.calls.map((c) => c.amountCents)).toEqual(pi === "processing" ? [] : [5000]);
+      expect((await t.inv()).autoPayAttempts.map((a) => a.status)).toEqual(pi === "processing" ? [] : ["SUCCEEDED"]);
+    }
+  });
+
+  it("Stripe errors while closing Checkout pages: nothing was charged, so the claim is withdrawn and the next run charges what's left", async () => {
+    const t = await dueInvoice("cserr");
+    await t.makeDue();
+    const down = fakeStripe(paid, [{ id: `cs_${t.sent.id}`, status: "open" }]);
+    down.deps.expire = async () => { throw new Error("Stripe: too many requests"); };
+    await runAutoPay(down.deps, new Date(), t.scope);
+    expect(down.calls).toHaveLength(0);
+    // Before the next run, the client pays part by e-Transfer.
+    await recordPayment(t.owner, { invoiceId: t.sent.id, method: "ETRANSFER", amountCents: 2000 });
+    const up = fakeStripe(paid);
+    await runAutoPay(up.deps, new Date(Date.now() + 11 * 60_000), t.scope);
+    expect(up.calls.map((c) => c.amountCents)).toEqual([3000]);
+    expect(await t.inv()).toMatchObject({ status: "PAID", autoPayState: "PAID" });
+    expect(await notices(`autopay:`).then((n) => n.filter((m) => (m.props as { path: string }).path === `/invoices/${t.sent.id}`))).toEqual([]); // no "Check Stripe"
   });
 
   it("no opt-in, no auto-pay: the invoice asks for payment as usual", async () => {
