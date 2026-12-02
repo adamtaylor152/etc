@@ -1,4 +1,4 @@
-// Public feed for etccrew.ca: tuition progress (invoiced total + jobs done over time) and the "Our work"
+// Public feed for etccrew.ca: tuition progress (invoiced total + jobs booked over time) and the "Our work"
 // before/after gallery (only photos an owner marked "show on website" with the client's OK).
 // No names or street addresses: captions are community + month.
 import { businessId, db } from "@/server/db";
@@ -12,11 +12,12 @@ export async function GET(req: Request) {
   const origin = req.headers.get("origin");
   const cors: Record<string, string> = origin && env.publicOrigins.includes(origin) ? { "Access-Control-Allow-Origin": origin, Vary: "Origin" } : {};
   const bid = await businessId();
-  const [invoices, visits, photos] = await Promise.all([
+  const [invoices, jobs, photos] = await Promise.all([
     // Every invoice counts from the moment it's created; void and written-off ones drop out. Deposit invoices
     // are counted too: the job invoice already subtracts the paid deposit, so nothing is counted twice.
     db.invoice.findMany({ where: { businessId: bid, status: { notIn: ["VOID", "BAD_DEBT"] } }, select: { createdAt: true, totalCents: true }, orderBy: { createdAt: "asc" } }),
-    db.visit.findMany({ where: { businessId: bid, state: "COMPLETED" }, select: { completedAt: true }, orderBy: { completedAt: "asc" } }),
+    // Booked = still open, or closed after real work. A job closed with every visit cancelled/skipped never happened.
+    db.job.findMany({ where: { businessId: bid, OR: [{ closedAt: null }, { visits: { some: { state: "COMPLETED" } } }] }, select: { createdAt: true } }),
     db.attachment.findMany({
       where: { businessId: bid, showcase: true, showcaseConsentAt: { not: null }, deletedAt: null, kind: { in: ["BEFORE", "AFTER"] }, visitId: { not: null } },
       include: { visit: { include: { property: { include: { community: true } }, job: true } } }, orderBy: { createdAt: "desc" },
@@ -26,7 +27,7 @@ export async function GET(req: Request) {
   const points = new Map<string, { amount: number; jobs: number }>();
   let sum = 0;
   for (const i of invoices) { sum += i.totalCents; points.set(day(i.createdAt), { amount: Math.round(sum / 100), jobs: 0 }); }
-  const progress = [...points].map(([date, v]) => ({ date, amount: v.amount, jobs: visits.filter((x) => x.completedAt && day(x.completedAt) <= date).length })).slice(-60);
+  const progress = [...points].map(([date, v]) => ({ date, amount: v.amount, jobs: jobs.filter((j) => day(j.createdAt) <= date).length })).slice(-60);
   // Before/after pairs per visit.
   const byVisit = new Map<string, { before?: string; after?: string; caption: string }>();
   for (const a of photos) {
@@ -37,5 +38,5 @@ export async function GET(req: Request) {
     byVisit.set(v.id, e);
   }
   const work = [...byVisit.values()].filter((w) => w.before && w.after).slice(0, 12);
-  return Response.json({ progress, jobsDone: visits.length, work }, { headers: { ...cors, "Cache-Control": "public, max-age=60" } });
+  return Response.json({ progress, jobsBooked: jobs.length, work }, { headers: { ...cors, "Cache-Control": "public, max-age=60" } });
 }

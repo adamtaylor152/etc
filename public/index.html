@@ -732,7 +732,7 @@
           </div>
           <div class="fund-meta">
             <span id="fund-pct">0% there</span>
-            <span id="fund-jobs">0 jobs done</span>
+            <span id="fund-jobs">0 jobs booked</span>
           </div>
           <p class="fund-note">This isn't a donation page — it's a scoreboard. Every job you book moves the bar. We update it by hand as the money goes into Silas's school savings.</p>
         </div>
@@ -953,7 +953,7 @@
 <script>
   // ===== UPDATE THIS BY HAND =====
   // Add one line each time you put money into the tuition fund.
-  // amount = total saved so far (not the deposit). jobs = total jobs done so far.
+  // amount = total saved so far (not the deposit). jobs = total jobs booked so far.
   const GOAL = 80000;
   const PROGRESS = [
     // { date: "2026-12-15", amount: 420, jobs: 12 },
@@ -967,14 +967,15 @@
   // ===============================
 
   const fmt = n => "$" + Math.round(n).toLocaleString("en-CA");
-  function renderFund(PROGRESS) {
-    const last = PROGRESS[PROGRESS.length - 1] || { amount: 0, jobs: 0 };
+  function renderFund(PROGRESS, jobsBooked) {
+    const last = { amount: 0, jobs: 0, ...PROGRESS[PROGRESS.length - 1] };
+    if (jobsBooked != null) last.jobs = jobsBooked; // CRM total, not just jobs up to the last invoice
     const pct = Math.min(100, last.amount / GOAL * 100);
 
     document.getElementById("fund-raised").textContent = fmt(last.amount);
     document.getElementById("fund-goal").textContent = fmt(GOAL);
     document.getElementById("fund-pct").textContent = (pct < 1 && pct > 0 ? pct.toFixed(1) : Math.floor(pct)) + "% there";
-    document.getElementById("fund-jobs").textContent = last.jobs + (last.jobs === 1 ? " job" : " jobs") + " done";
+    document.getElementById("fund-jobs").textContent = last.jobs + (last.jobs === 1 ? " job" : " jobs") + " booked";
     document.getElementById("fund-bar").setAttribute("aria-valuenow", pct.toFixed(1));
     requestAnimationFrame(() => document.getElementById("fund-fill").style.width = Math.max(pct, last.amount ? 1 : 0) + "%");
 
@@ -1041,7 +1042,7 @@
   renderWork(WORK);
 
   // When the etc. CRM is connected (config.js sets ETC_BOOKING_URL), the tuition tracker and "Our work" come
-  // from it automatically: invoice totals, jobs done, and before/after photos marked "show on website".
+  // from it automatically: invoice totals, jobs booked, and before/after photos marked "show on website".
   // The hand-edited PROGRESS / WORK above stay as the fallback.
   (async () => {
     if (!window.ETC_BOOKING_URL) return;
@@ -1049,7 +1050,7 @@
       const r = await fetch(new URL(window.ETC_BOOKING_URL).origin + "/api/public/site");
       if (!r.ok) return;
       const d = await r.json();
-      if (d.progress && d.progress.length) renderFund(d.progress);
+      if ((d.progress && d.progress.length) || d.jobsBooked) renderFund(d.progress && d.progress.length ? d.progress : PROGRESS, d.jobsBooked);
       if (d.work && d.work.length) renderWork([...d.work, ...WORK]);
     } catch { /* CRM down: keep the hand-edited numbers */ }
   })();
