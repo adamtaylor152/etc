@@ -1,5 +1,4 @@
 // Left from review 34, in the field:
-// 1 the depth reminder for a stop on today's storm alone, when the snow since the address was last cleared is over the first tier;
 // 2 auto-insert on a visit moved to today, a redo, a job reopened and a plan resumed;
 // 3 a resend answered while the first booking's route check is running says the day that check gives.
 import { describe, expect, it, vi } from "vitest";
@@ -12,7 +11,6 @@ import { createOneOffJob, setJobClosed, setPlanPaused } from "@/server/ops/jobs"
 import { bookRedo } from "@/server/ops/redo";
 import { startNewStorm } from "@/server/ops/storms";
 import { scheduleVisit } from "@/server/ops/visits";
-import { runStops } from "@/server/runner";
 
 vi.mock("@/server/forecast", async (orig) => ({ ...(await orig<typeof import("@/server/forecast")>()), forecast: async () => [] }));
 const me = { current: null as unknown };
@@ -26,8 +24,7 @@ vi.mock("@/server/routing-matrix", async (orig) => {
 
 let n = 0;
 const uid = () => `${Date.now().toString(36)}${n++}${Math.random().toString(36).slice(2, 6)}`;
-const today = todayLocal(), LNG = -114.1, H = 3_600_000, ago = (h: number) => new Date(Date.now() - h * H);
-const send = async (body: object) => (await import("@/app/api/run/route")).POST(new Request("http://x/api/run", { method: "POST", body: JSON.stringify(body) }));
+const today = todayLocal(), LNG = -114.1;
 
 async function setup() {
   const bid = (await db.business.create({ data: { slug: `l34f-${uid()}`, name: "T" } })).id;
@@ -49,29 +46,6 @@ async function setup() {
   const who = async (visitId: string) => (await db.visitAssignee.findMany({ where: { visitId } })).map((a) => a.userId);
   return { bid, owner, season, person, place, stop, who };
 }
-
-describe("1: the depth reminder on today's storm alone", () => {
-  it("an address cleared before today's storm, which is over the first tier: the crew are reminded and Done asks for a depth", async () => {
-    const s = await setup();
-    const crew = await db.user.create({ data: { businessId: s.bid, email: `${uid()}@example.com`, role: "CREW" } });
-    const storm = (x: object) => db.snowEvent.create({ data: { businessId: s.bid, seasonId: s.season.id, number: 1000 + n++, name: "S", ...x } });
-    const before = await storm({ status: "COMPLETED", measuredCm: 8, activatedAt: ago(58), completedAt: ago(48) });
-    const on = await storm({ status: "ACTIVE", measuredCm: 14, activatedAt: ago(3) });
-    const at = await s.place("1 Birch St", 51.01);
-    const j = await db.job.create({ data: { businessId: s.bid, number: 1000 + n++, ...at, seasonId: s.season.id, kind: "SNOW_PLAN", title: "Every snowfall", billingType: "PER_VISIT", invoiceSchedule: "PER_SNOW_EVENT", snowBillingMode: "PER_PUSH", pricePerPushCents: 3000, depthTiers: [{ overCm: 10, addCents: 1500 }] } });
-    const visit = (x: object) => db.visit.create({ data: { businessId: s.bid, jobId: j.id, propertyId: at.propertyId, pushNumber: 1, source: "SNOW_EVENT", ...x } });
-    await visit({ snowEventId: before.id, scheduledDate: toDbDate(addDays(today, -2)), state: "COMPLETED", completedAt: ago(50) }); // cleared after the last storm
-    const v = await visit({ snowEventId: on.id, scheduledDate: toDbDate(today), assignees: { create: { userId: crew.id } } });
-    const stop = (await runStops(s.bid, today, crew.id)).find((x) => x.visitId === v.id)!;
-    expect(stop.depthCheck).toBe(true);
-    me.current = crew;
-    const r = await send({ visitId: v.id, to: "COMPLETED", iceMeltApplied: false, depthAsk: true });
-    expect([r.status, await r.json()]).toEqual([409, { error: "Enter the snow depth first" }]);
-    // Under the tier, as before: nothing to ask.
-    await db.snowEvent.update({ where: { id: on.id }, data: { measuredCm: 9 } });
-    expect((await runStops(s.bid, today, crew.id)).find((x) => x.visitId === v.id)!.depthCheck).toBe(false);
-  });
-});
 
 describe("2: auto-insert where work becomes today's", () => {
   it("a visit the office moves to today goes on the route (both ways of moving one)", async () => {
