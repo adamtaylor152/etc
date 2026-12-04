@@ -69,7 +69,7 @@ async function sentToday(tag: string) {
 }
 
 describe("Review 34: stuckChecking", () => {
-  it("an invoice sent after the day's last auto-pay run: ONE Stripe hiccup on its first-ever check stops auto-pay for good", async () => {
+  it("an invoice sent after the day's last auto-pay run: one Stripe hiccup on its first-ever check doesn't stop auto-pay: the next run charges", async () => {
     const t = await sentToday("late");
     const tomorrow = addDays(todayLocal(), 1);
     expect((await t.inv()).autoPayState).toBe("SCHEDULED"); // charge date today; sent at, say, 20:30, after the last run (19:xx)
@@ -85,7 +85,7 @@ describe("Review 34: stuckChecking", () => {
     expect(await t.checkNotices()).toEqual([]);
   });
 
-  it("held for a bank debit that was clearing (218): the debit fails, then ONE Stripe hiccup stops auto-pay for good", async () => {
+  it("held for a bank debit that was clearing (218): the debit fails, then one Stripe hiccup: the next run still charges", async () => {
     const t = await sentToday("held");
     const tomorrow = addDays(todayLocal(), 1);
     // The charge day: a Checkout bank debit for it is still clearing, so the card is not charged on top (held).
@@ -102,7 +102,7 @@ describe("Review 34: stuckChecking", () => {
     expect(await t.inv()).toMatchObject({ status: "PAID", autoPayState: "PAID" });
   });
 
-  it("two schedulers: one errors and stops the invoice while the other is charging it; the owner is told the card was NOT charged, and it was", async () => {
+  it("two schedulers: one has errored for a day while the other is charging it: no card-not-charged notice", async () => {
     const t = await sentToday("race");
     const at = morningOf(addDays(todayLocal(), 1));
     await db.invoice.update({ where: { id: t.id }, data: { autoPayCheckErrorAt: new Date(at.getTime() - 25 * 3_600_000) } }); // erroring for a day
