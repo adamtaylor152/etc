@@ -30,6 +30,7 @@ import { textStopped } from "./calls";
 import { callById } from "./call-summary";
 import { SIZES, currentCharge } from "./drive-size";
 import { pausePlan, updatePlan } from "./jobs";
+import { autoInsert } from "./auto-insert";
 import { draftFrom, noteAssistant, officeFromAssistant } from "./softphone";
 import { bookRedo, REDO_HOURS, redoRefusal } from "./redo";
 import { snowAnswer, snowWeek, snowWords, spokenDay } from "./snow-answer";
@@ -689,6 +690,7 @@ export const tools: Record<string, Tool> = {
       const pause = action === "pause";
       if (!!plan.planPausedAt === pause) return { ok: true, where, say: `It's already ${pause ? "paused" : "running"}; nothing changed.` };
       await db.$transaction((tx) => pausePlan(tx, plan, pause, { clientId: c.id }, { via: "assistant" }));
+      if (!pause) await autoInsert(bid, plan.id, null); // its storm stop put back: onto a route that's out
       return done(`${pause ? "paused" : "restarted"} their snow plan`, pause ? "Paused: we won't come until they ask us to start again. Nothing is charged while it's paused." : "Running again from the next snowfall.");
     }
     // Ending it: a season paid up front, or a crew already on the way, is the office's to sort out.
