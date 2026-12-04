@@ -7,7 +7,7 @@
 // scheduler runs, a crash mid-charge, or the webhook racing the direct answer all end in one charge and one payment.
 import type { AutoPayAttempt, Client, Invoice } from "@/generated/prisma/client";
 import { AUTOPAY_TROUBLE, autoPayDecision, autoPayPending, autoPayReady, cardLabel, chargeOutcome, nextAttemptOn, type ChargeResult, type Decision } from "../billing/autopay";
-import { addDays, dateOnly, todayLocal, toDbDate } from "../dates";
+import { dateOnly, todayLocal, toDbDate } from "../dates";
 import { db, type Db, type Tx } from "../db";
 import { BOUNCED, bouncedTo } from "../email/bounce";
 import { enqueue, kickOutbox } from "../email/outbox";
@@ -102,6 +102,7 @@ export type AutoPayDeps = { charge: typeof chargeSavedCard; fee: typeof stripeFe
 const real: AutoPayDeps = { charge: chargeSavedCard, fee: stripeFee, retrieve: retrievePi, cancel: cancelPi, checkouts: checkoutsFor, expire: expireCheckout };
 
 const STALE_MS = 10 * 60_000; // an attempt with no answer after this long gets looked at again
+const DAY_MS = 24 * 3_600_000;
 const REPEATABLE_MS = 23 * 3_600_000; // Stripe remembers an idempotency key for 24 hours: only repeat a request inside that
 const BATCH = 25; // per hourly run; the rest wait an hour
 
@@ -178,7 +179,7 @@ export async function runAutoPay(deps: AutoPayDeps = real, now = new Date(), whe
     where: { ...where, status: "AWAITING_PAYMENT", autoPayState: { in: ["SCHEDULED", "RETRYING"] }, autoPayOn: { lte: toDbDate(today) }, payments: { none: { refundedCents: { gt: 0 } } } },
     select: { id: true }, orderBy: [{ autoPayOn: "asc" }, { number: "asc" }], take: BATCH,
   });
-  for (const inv of due) await chargeInvoice(inv.id, today, deps).catch((e) => console.error(`auto-pay failed (invoice ${inv.id})`, e));
+  for (const inv of due) await chargeInvoice(inv.id, today, deps, now).catch((e) => console.error(`auto-pay failed (invoice ${inv.id})`, e));
 }
 
 /**
@@ -188,7 +189,7 @@ export async function runAutoPay(deps: AutoPayDeps = real, now = new Date(), whe
  * is held. If the process dies after the claim, the attempt stays PENDING (so nothing new is started) and reconcile
  * repeats the same request, with the same idempotency key, on a later run.
  */
-async function chargeInvoice(invoiceId: string, today: string, deps: AutoPayDeps) {
+async function chargeInvoice(invoiceId: string, today: string, deps: AutoPayDeps, now: Date) {
   const claim = await db.$transaction(async (tx) => {
     const { inv, balanceCents, d, told, recorded } = await decide(tx, invoiceId, today);
     if (d.do === "wait") return null;
@@ -212,26 +213,34 @@ async function chargeInvoice(invoiceId: string, today: string, deps: AutoPayDeps
   // Paid on a Checkout page (the webhook records that payment), or Stripe errored while we looked: this claim was never
   // sent to Stripe, so it is withdrawn, and the next run reads the invoice again (paid: nothing to do; part paid: the rest).
   const withdraw = () => db.autoPayAttempt.deleteMany({ where: { id: claim.a.id, status: "PENDING", stripePaymentIntentId: null } });
-  const clear = await checkoutsClosed(claim.inv, claim.recorded, deps).catch(async (e) => { await withdraw(); await stuckChecking(claim.inv, today, e); throw e; });
+  const clear = await checkoutsClosed(claim.inv, claim.recorded, deps).catch(async (e) => { await withdraw(); await stuckChecking(claim.inv, now, e); throw e; });
+  if (claim.inv.autoPayCheckErrorAt) await db.invoice.updateMany({ where: { id: claim.inv.id }, data: { autoPayCheckErrorAt: null } }); // a good check: errors start over
   if (!clear) return void (await withdraw());
   await settleAttempt(claim.a.id, await deps.charge(chargeArgs(claim.a, claim.inv, claim.customerId)), deps);
 }
 
 /**
- * Stripe has errored on every check of the Checkout pages since the day before this invoice's charge date (a key
- * without that permission, a rejected request): auto-pay stops for it and the owner is told, so it can't sit unpaid
- * and unreminded. Nothing was ever sent to Stripe.
- * ponytail: "a day" is read from the charge date, so hourly runs are assumed; a scheduler down a day gives up after one error.
+ * Stripe errored while checking the Checkout pages (nothing was sent to Stripe). The first error is noted; once every
+ * check for a whole day has errored (a key without that permission, a rejected request), auto-pay stops for this invoice
+ * and the owner is told, so it can't sit unpaid and unreminded. A good check in between starts over (chargeInvoice).
+ * Under the invoice's lock, and only while nothing is in flight: another scheduler may be charging it right now.
  */
-async function stuckChecking(inv: Pick<Invoice, "id" | "businessId" | "number" | "autoPayOn">, today: string, e: unknown) {
-  if (!inv.autoPayOn || dateOnly(inv.autoPayOn)! > addDays(today, -1)) return;
-  await db.$transaction(async (tx) => {
-    const won = await tx.invoice.updateMany({ where: { id: inv.id, autoPayState: { in: ["SCHEDULED", "RETRYING"] } }, data: { autoPayState: "FAILED", autoPayOn: null } });
-    if (!won.count) return;
+async function stuckChecking(inv: Pick<Invoice, "id" | "businessId" | "number">, now: Date, e: unknown) {
+  const told = await db.$transaction(async (tx) => {
+    const [row] = await tx.$queryRaw<{ since: Date | null }[]>`SELECT "autoPayCheckErrorAt" AS since FROM "Invoice" WHERE id = ${inv.id} FOR UPDATE`;
+    if (!row) return false;
+    if (!row.since) return void (await tx.invoice.update({ where: { id: inv.id }, data: { autoPayCheckErrorAt: now } })), false;
+    if (now.getTime() - row.since.getTime() < DAY_MS) return false;
+    const won = await tx.invoice.updateMany({
+      where: { id: inv.id, status: "AWAITING_PAYMENT", autoPayState: { in: ["SCHEDULED", "RETRYING"] }, autoPayAttempts: { none: { status: "PENDING" } } },
+      data: { autoPayState: "FAILED", autoPayOn: null, autoPayCheckErrorAt: null },
+    });
+    if (!won.count) return false;
     await tellOwners(tx, inv.businessId, `autopay:${inv.id}:check`, `Check Stripe: auto-pay for invoice #${inv.number}`,
-      `Auto-pay couldn't check Stripe for open payment pages on invoice #${inv.number} for a day (${String((e as Error)?.message ?? e).slice(0, 200)}), so the card was not charged. Nothing more will be charged automatically for this invoice; collect it another way.`, `/invoices/${inv.id}`);
+      `Auto-pay couldn't check Stripe for open payment pages on invoice #${inv.number} for a day (${String((e as Error)?.message ?? e).slice(0, 200)}), so the card was not charged. Nothing more will be charged automatically for this invoice: look in Stripe for a payment on it, then collect it another way.`, `/invoices/${inv.id}`);
+    return true;
   });
-  kickOutbox();
+  if (told) kickOutbox();
 }
 
 /** An attempt with no recorded answer (crash, timeout, Stripe still "processing"): ask Stripe, never guess. */

@@ -978,6 +978,7 @@ model Invoice {
   allowPartial       Boolean     @default(false) // client may pay part of the balance online
   autoPayState       AutoPayState? // set when sent to a client with auto-pay on; null = pay the usual way
   autoPayOn          DateTime?   @db.Date // next day the saved card is charged (first try or retry)
+  autoPayCheckErrorAt DateTime? // auto-pay's first Stripe error while checking Checkout pages, since the last good check
   autoPayAttempts    AutoPayAttempt[]
 }
 
