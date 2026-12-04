@@ -208,9 +208,21 @@ export async function planDoneReplaces(tx: Tx, businessId: string, plan: { id: s
     const w = await tx.job.findFirst({ where: { id: jobId, businessId, closedAt: null, title: { startsWith: "Snow" }, visits: { every: { state: "CANCELLED" } } }, select: REPLACED });
     if (!w) continue;
     const add = await closeReplaced(tx, businessId, w, off.filter((o) => o.jobId === jobId).map((o) => o.id), { jobId: plan.jobId }); // no visit: nothing is carried
-    said.push(`That one-time job (#${w.number}) was closed as replaced by their plan.${add ? ` It had this on it: ${add.asked}. Nothing was added to the bill: the crew weren’t shown it on the plan’s stop. A plan’s visit takes no extra lines: if it was done, add it to their invoice by hand; if not, add a return visit.` : ""}`);
+    said.push(`That one-time job (#${w.number}) was closed as replaced by their plan.${add ? ` It had this on it: ${add.asked}. Nothing was added to the bill: the crew weren’t shown it on the plan’s stop. If it was done, add it with “Add what they booked” on this visit before it’s invoiced; if not, add a return visit.` : ""}`);
   }
   return said;
+}
+/** The one-time shovels a plan visit's Done closed as replaced (planDoneReplaces): their stops came off for it (doneCovers). */
+export async function replacedBy(tx: Tx | typeof db, businessId: string, visitId: string) {
+  const off = await tx.activityEvent.findMany({ where: { businessId, type: "visit.cancelled", data: { path: ["coveredBy"], equals: visitId } }, select: { entityId: true } });
+  return tx.job.findMany({ where: { businessId, kind: "ONE_OFF", closeReason: "Replaced by their every-snowfall plan", visits: { some: { id: { in: off.map((e) => e.entityId) } } } }, select: REPLACED });
+}
+/**
+ * The owner says what those had on them was done: it goes on the plan's visit as carryAddOns puts it on one before the
+ * work (at the price they booked it at, less what the plan has, never twice). The caller locks the visit and re-prices it.
+ */
+export async function carryReplaced(tx: Tx, businessId: string, plan: { id: string; jobId: string }) {
+  for (const w of await replacedBy(tx, businessId, plan.id)) await carryAddOns(tx, businessId, w, { jobId: plan.jobId, visitId: plan.id });
 }
 const REPLACED = { id: true, number: true, clientId: true, propertyId: true, lineItems: { orderBy: { sortOrder: "asc" } }, visits: { select: { id: true, extras: true } }, property: { select: { formatted: true } } } satisfies Prisma.JobSelect;
 type Replaced = Prisma.JobGetPayload<{ select: typeof REPLACED }>;
