@@ -16,7 +16,8 @@
 // The route's order (routing.ts) is community first, then "do first" addresses, then each stop's own number. So the
 // place is chosen among the person's stops in the new stop's community, and saved as that visit's own number
 // (Visit.routeSort, a "this day only" order): communities stay together and the standing route isn't rewritten.
-// Every path that books such work calls autoInsert() after its own transaction; it never fails the booking.
+// Every path that books such work, or makes a visit today's (moved to today, a redo, a job reopened, a plan resumed), calls
+// autoInsert() after its own transaction; it never fails the booking. ponytail: repeating visits and renewals don't.
 import { addDays, toDbDate, todayLocal } from "../dates";
 import { db, type Tx } from "../db";
 import { enqueue, kickOutbox } from "../email/outbox";
@@ -35,14 +36,15 @@ const key = (v: RouteVisit) => v.routeSort ?? v.property.routeSort ?? Infinity; 
 
 /** In the transaction that moves a client's booking to tomorrow: whatever must say that day, or the move doesn't happen. */
 type Defer = (tx: Tx, day: string) => Promise<unknown>;
-/** A job's new work (or just `visitId`, an extra visit on a job that had some). Returns the day a visit was moved to because
+/** A job's new work (or just `visitId`, an extra visit on a job that had some; null: the job's visits as they stand, put
+ *  back or moved to today, with no storm joined). Returns the day a visit was moved to because
  *  its address is behind the crew (tomorrow), else null: whoever tells the client when must say that day. `defer`: the
  *  client booked it (not the office), so behind the crew is tomorrow. */
-export async function autoInsert(businessId: string, jobId: string, visitId?: string, defer?: Defer): Promise<string | null> {
+export async function autoInsert(businessId: string, jobId: string, visitId?: string | null, defer?: Defer): Promise<string | null> {
   let moved: string | null = null;
   try {
     if (!(await getSettings(db, businessId)).autoInsert) return null;
-    if (!visitId) await db.$transaction((tx) => joinStorm(tx, businessId, jobId));
+    if (visitId === undefined) await db.$transaction((tx) => joinStorm(tx, businessId, jobId));
     const today = todayLocal();
     const { visits } = await routeVisits(businessId, { jobId, state: "SCHEDULED", AND: [onDay(today)], ...(visitId ? { id: visitId } : {}) }); // a held job's are off the route
     for (const v of visits) if (!v.assignees.length && !v.job.closedAt) moved = (await insert(businessId, v.id, today, defer)) ?? moved;

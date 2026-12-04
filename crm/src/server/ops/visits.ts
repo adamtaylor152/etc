@@ -273,7 +273,14 @@ const visitSnap = (user: Actor, visitId: string) => async (): Promise<Assigned |
 
 export async function scheduleVisit(user: Actor, visitId: string, date: string | null) {
   await withAssignAlert(user, visitSnap(user, visitId), () => scheduleTx(user, visitId, date));
+  await toRoute(user, visitId, date);
   kickOutbox();
+}
+
+/** Moved to today by the office: onto a route that's out (auto-insert.ts), as if it had been booked for today. */
+async function toRoute(user: Actor, visitId: string, date: string | null) {
+  const v = date === todayLocal() && await db.visit.findFirst({ where: { id: visitId, businessId: user.businessId }, select: { jobId: true } });
+  if (v) await autoInsert(user.businessId, v.jobId, visitId);
 }
 
 async function scheduleTx(user: Actor, visitId: string, date: string | null, notify = true) {
@@ -431,6 +438,7 @@ export async function moveVisit(user: Actor, visitId: string, when: VisitSlot | 
     }
     return emailed;
   });
+  if (when && !userIds) await toRoute(user, visitId, when.date); // people picked by hand stay as picked
   kickOutbox();
   /** How the client was told about the new time by this change, if they were. */
   return { notified: emailed ? ("email" as const) : null };

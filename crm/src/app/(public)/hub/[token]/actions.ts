@@ -16,6 +16,7 @@ import { clientName } from "@/server/queries";
 import { logActivity, nextNumber } from "@/server/records";
 import { SIZES } from "@/server/ops/drive-size";
 import { pausePlan, renewPlan, updatePlan } from "@/server/ops/jobs";
+import { autoInsert } from "@/server/ops/auto-insert";
 import { addVisitExtra, removeVisitExtra } from "@/server/ops/visits";
 import { TransitionError } from "@/server/status/visit";
 import { peekToken } from "@/server/tokens";
@@ -43,6 +44,7 @@ export async function hubPausePlan(f: FormData) {
   if (!job) redirect(`/hub/${token}`);
   const pause = f.get("pause") === "1";
   await db.$transaction((tx) => pausePlan(tx, job, pause, { clientId: client.id }));
+  if (!pause) await autoInsert(client.businessId, job.id, null); // its storm stop put back: onto a route that's out
   await tellOwners(client.businessId, `${client.firstName} ${pause ? "paused" : "resumed"} their snow plan`, `${client.firstName} ${client.lastName} ${pause ? "paused" : "resumed"} every-snowfall service from their client page.`, `/jobs/${job.id}`);
   redirect(`/hub/${token}?plan=${pause ? "paused" : "resumed"}`);
 }

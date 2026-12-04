@@ -24,11 +24,11 @@ export async function depthReminders(businessId: string, visits: Stop[], now = n
     db.visit.groupBy({ by: ["propertyId"], _max: { completedAt: true }, where: { businessId, propertyId: { in: stops.map((v) => v.propertyId) }, id: { notIn: stops.map((v) => v.id) }, state: "COMPLETED", isReturn: false, completedAt: { lt: now }, OR: [{ snowEventId: { not: null } }, { job: snowJob }] } }),
     getSettings(db, businessId),
   ]);
-  const snow = storms.map((s) => ({ id: s.id, on: s.status === "ACTIVE", activatedAt: s.activatedAt!, endedAt: s.snowEndedAt ?? s.completedAt, cm: s.measuredCm ?? s.forecastCm, log: readLog(s.snowLog) }));
+  const snow = storms.map((s) => ({ activatedAt: s.activatedAt!, endedAt: s.snowEndedAt ?? s.completedAt, cm: s.measuredCm ?? s.forecastCm, log: readLog(s.snowLog) }));
   const usual = parseTiers(settings.depthTiers)[0]?.overCm ?? null; // a job with no deep-snow prices of its own: the business's first depth is still "a large snowfall"
   for (const v of stops) {
     const since = snowSinceCleared(snow, cleared.find((c) => c.propertyId === v.propertyId)?._max.completedAt ?? null, now);
-    if (depthCheck(since, { firstTierCm: parseTiers(v.job.depthTiers)[0]?.overCm ?? usual, inStormNow: snow.some((s) => s.id === v.snowEventId && s.on) })) out.set(v.id, since.cm);
+    if (depthCheck(since, { firstTierCm: parseTiers(v.job.depthTiers)[0]?.overCm ?? usual })) out.set(v.id, since.cm);
   }
   return out;
 }

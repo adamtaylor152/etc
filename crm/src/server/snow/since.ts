@@ -25,9 +25,9 @@ export function snowSinceCleared(storms: StormSnow[], clearedAt: Date | null, no
 
 /**
  * Whether a stop gets the reminder: clearly more than one ordinary snowfall. Either the snow spans more than one 24-hour
- * period with no service; or the stop isn't on a storm that's going (so it has no storm depth to be priced by) and the
- * snow is past the first deep-snow depth. A stop on today's storm alone is priced by that storm's depth, as it always was.
+ * period with no service, or it is past the first deep-snow depth. Depth is per visit (owner, 2026-12-04): a stop on
+ * today's storm alone is asked too when that storm is past the tier, and the depth the crew enter prices that visit.
  */
-export function depthCheck(since: { cm: number; periods: number }, o: { firstTierCm: number | null; inStormNow: boolean }) {
-  return since.cm >= 1 && (since.periods >= 2 || (!o.inStormNow && o.firstTierCm != null && since.cm > o.firstTierCm));
+export function depthCheck(since: { cm: number; periods: number }, o: { firstTierCm: number | null }) {
+  return since.cm >= 1 && (since.periods >= 2 || (o.firstTierCm != null && since.cm > o.firstTierCm));
 }

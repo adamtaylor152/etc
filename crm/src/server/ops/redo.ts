@@ -12,6 +12,7 @@ import { getSettings } from "../settings";
 import { TransitionError } from "../status/visit";
 import { windowHint } from "../windows";
 import { alertAssigned } from "./assign-alerts";
+import { autoInsert } from "./auto-insert";
 
 /** A redo that is booked and not done yet. */
 export const OPEN_REDO = ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"];
@@ -88,6 +89,7 @@ export async function bookRedo(i: RedoInput) {
     await alertAssigned(tx, i.businessId, i.by === "staff" ? i.userId : null, people, i.date);
     return { redo, when };
   });
+  if (i.date === todayLocal()) await autoInsert(i.businessId, made.redo.jobId, made.redo.id); // nobody on it yet: onto a route that's out
   kickOutbox();
   return made;
 }

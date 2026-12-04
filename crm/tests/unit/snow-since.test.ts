@@ -23,13 +23,12 @@ it("cleared since a storm ended: that storm is over for it; cleared during one: 
   expect(snowSinceCleared([storm(40, null, 15, log)], ago(3), now)).toEqual({ cm: 1, periods: 0 });
 });
 
-it("asks for a depth after more than one 24-hour period without service, or a deep fall the stop has no storm to take a depth from", () => {
-  const ask = (cm: number, periods: number, firstTierCm: number | null, inStormNow: boolean) => depthCheck({ cm, periods }, { firstTierCm, inStormNow });
-  expect(ask(20, 3, null, true)).toBe(true);
-  expect(ask(6, 2, 10, true)).toBe(true);
-  expect(ask(12, 1, 10, true)).toBe(false); // today's storm: its own depth prices the stop, as it always has
-  expect(ask(12, 1, 10, false)).toBe(true); // booked after it fell
-  expect(ask(10, 1, 10, false)).toBe(false); // on the threshold is the lower band
-  expect(ask(12, 1, null, false)).toBe(false);
-  expect(ask(0, 2, 10, false)).toBe(false);
+it("asks for a depth after more than one 24-hour period without service, or a fall past the first deep-snow depth", () => {
+  const ask = (cm: number, periods: number, firstTierCm: number | null) => depthCheck({ cm, periods }, { firstTierCm });
+  expect(ask(20, 3, null)).toBe(true);
+  expect(ask(6, 2, 10)).toBe(true);
+  expect(ask(12, 1, 10)).toBe(true); // today's storm alone or booked after it fell: depth is per visit
+  expect(ask(10, 1, 10)).toBe(false); // on the threshold is the lower band
+  expect(ask(12, 1, null)).toBe(false);
+  expect(ask(0, 2, 10)).toBe(false);
 });
