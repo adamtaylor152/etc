@@ -1,6 +1,6 @@
 # Jobber audit: handover
 
-Written 2026-11-29, rewritten after review 27 and updated after reviews 28 to 33 (the last on 2026-12-01), for whoever picks this up next. The audit is [Jobber parity depth audit.md](Jobber%20parity%20depth%20audit.md). Check anything marked "then" before relying on it: several sessions merge to and deploy `main`.
+Written 2026-11-29, rewritten after review 27 and updated after reviews 28 to 34 (the last on 2026-12-04), for whoever picks this up next. The audit is [Jobber parity depth audit.md](Jobber%20parity%20depth%20audit.md). Check anything marked "then" before relying on it: several sessions merge to and deploy `main`.
 
 ## The goal, as given
 
@@ -12,7 +12,7 @@ On 2026-11-29 the owner also asked for: profit per property and staff pace from 
 
 - **Features:** the audit's recommendations are built, except QuickBooks/Xero sync. The audit lists that under "Later", only if the bookkeeper needs it after the CSV export.
 - **Redesign:** done across the app. No reviewer has scored it 10/10: review 27 gave 8.8 to 9.2 by area.
-- **Reviews:** 33 rounds. Every round has found real bugs, in old code and in the previous round's fixes, so none has come back clean (review 33: no High, payments 8, billing 8.5, field ops 7.5). Review 33's fixes (220) have not been independently reviewed; CodeRabbit skipped 220 (its free limit).
+- **Reviews:** 34 rounds. Every round has found real bugs, in old code and in the previous round's fixes, so none has come back clean (review 34: no High, payments 8, billing 8.5, field ops 8). Review 34's fixes and the leftovers built with them (the PR after 222) have not been independently reviewed.
 - **Production then:** 17e08ff (PR 220, review 33's fixes), deployed 2026-12-01 15:52 UTC after the owner's yes, with a database backup first (`/mnt/user/appdata/etc-crm-backup/etc-20261201T155057Z-pre-17e08ff.dump` on the server). No migration. Before that: 408e572 (PR 218, review 32's fixes), deployed 2026-12-01 14:55 UTC, backup first. Before that: 50b6846 (PR 216), deployed 2026-11-30 11:30 UTC. 216 only adds two things the phone app reads: each stop's notes on `/api/run`, and the week's pace and minutes on visits on `/api/app/time`. No migration. The phone app's crew side was rebuilt the same day to match the web route runner (etc-mobile PR 7: `src/route-logic.ts`, `run.ts`, `use-route.ts`). Before that: eb0385b (PR 214), deployed 2026-11-30 02:35 UTC. Everything through 214 is live, including 213 (review 31's fixes: a card is charged only after its invoice was emailed). Auto-pay was still off in the business's settings then. All migrations are applied: never edit an existing one. Road routing is on (`ROUTING_URL`, an OSRM container). Check what is live before saying so: other sessions deploy main too.
 
 | Review | 23 | 24 | 25 | 26 (design) | 27 |
@@ -37,6 +37,10 @@ Review 31 (209, live; auto-pay first): payments code 8.5, billing 8, field ops 7
 Review 32 (213, live): payments 8, field ops 7, billing 6, no High. Two Medium. (1) A Checkout paid by bank debit is "complete" but still clearing for days, and auto-pay only looked at the last 25 hours of Checkout pages, so it would then charge the card too: it now lists pages from the invoice's creation, holds the charge while a debit clears, and charges if the debit failed. Only possible if a delayed method is turned on in Stripe. (2) The plan's stop and a one-time shovel's at one address, both tapped Done at once, were both charged: every Done of a storm stop now takes an address lock (`addressLock` in `storms.ts`) before its visit's row. Smaller: a Stripe error while closing Checkout left a claim that later became a false "Check Stripe"; an office-assigned one-time stop got the plan stop's person too; "on my way" to the plan's stop mid-booking left it half taken over (CodeRabbit then found the storm path had the same race: `rideAlong` now locks the waiting stops first); three wordings. All fixed in 218.
 
 Review 33 (218, live): payments 8, billing 8.5, field ops 7.5, no High. 218's two main fixes held (the address-lock test fails 3 runs out of 3 without the lock). One Medium: 218 withdraws the claim when Stripe errors while closing Checkout pages, so an error that never goes away (a key without that permission, a rejected request) left the invoice scheduled for ever with no charge, no notice and no reminders. Now, once the invoice has been due since the day before and the check still errors, auto-pay stops for it and the owners get "Check Stripe" (`stuckChecking` in `autopay.ts`). One Low: a one-time stop taking the plan's place kept a deactivated assignee, so no working crew had it; `rideAlong` now counts only active people. Both fixed in 220.
+
+Review 34 (220, live): payments 8, billing 8.5, field ops 8, no High. The engine held again (no double charge, no wrong amount, no Stripe call under a lock). One Medium: 220 read "a day of errors" from the charge date, so one passing Stripe error on an invoice first checked after its date (sent after the day's last run, or held for a clearing bank debit) stopped auto-pay for it for good. Now the first error is kept on the invoice (`autoPayCheckErrorAt`, a new column), a good check clears it, and auto-pay gives up only after a whole day of errors. One Low: that stop could tell the owner "not charged, collect it another way" while another scheduler was charging it; it now locks the invoice and stops only an unpaid invoice with nothing in flight.
+
+Built with review 34's fixes, from "Known and left": "Add what they booked" on a done plan visit adds the extras of the one-time shovels its Done replaced (refused once the visit is on an invoice); when the stop carrying an address's charge for a round is cancelled or skipped, the other stop done there that round carries it (`chargeMoves`, under ONE CLEARING); the size check keeps a hand-added extra-sidewalk line; a hand-linked invoice can be moved to another of the client's jobs or unlinked; auto-insert also runs when a visit is moved to today, a redo is booked, a job is reopened or a plan resumed; a resend answered while the first booking's route check runs waits for it (up to 20 s) and says the same day as the emails.
 
 ## Built on 2026-11-29 (189 to 195), then reviewed in round 27
 
@@ -66,21 +70,19 @@ Settled on 2026-11-29: efficiency wins over plan-first when a booking fits a rou
 
 1. Looking at the crew route on a real phone after the 09f05af deploy.
 2. The booking confirmation email says Silas will "reach out shortly to lock it in"; the page says "we'll be there as soon as we can", and nothing reaches out automatically. Which is true?
-3. A stop on today's storm alone gets no depth reminder, even over a tier. A job closed after a Done was tapped is saved and billed; a visit or storm cancelled after the tap is refused and the owner is told. Worth a look.
+3. A stop on today's storm alone gets no depth reminder, even over a tier: that storm's own depth prices it. Asking would mean a depth at every stop of a deep storm; left as it is unless the owner wants it. A job closed after a Done was tapped is saved and billed; a visit or storm cancelled after the tap is refused and the owner is told. Worth a look.
 4. Changing the Interac secret: the owner said "Not now".
 
 ## Known and left
 
-- When the plan's Done takes a one-time's stop off, the owner's notice says "add it to this visit before invoicing", but there is no control to add an extra to a done visit: he reopens the visit or adds the line on the invoice. A Checkout page opened in the instant between auto-pay's check and its charge is still not caught.
+- A one-time's extra sidewalk isn't added by "Add what they booked" (the plan has its own line). A Checkout page opened in the instant between auto-pay's check and its charge is still not caught.
 
-- If the stop that carries an address's charge for a round is reopened and cancelled, a second stop that was saved with no charge stays uncharged until the owner reopens and redoes it.
-- A one-time shovel dated for a later day of a storm that is still going only joins it on the next depth change, so two stops are possible until then. A resend answered while the first booking's route check is still running says today on screen (the emails are right). Auto-pay turned off in a transaction not yet committed when a charge is claimed doesn't stop that one charge.
+- A one-time shovel dated for a later day of a storm that is still going only joins it on the next depth change, so two stops are possible until then. A resend whose first booking ends as "waits for the next snowfall" doesn't say so on screen (the emails do). Auto-pay turned off in a transaction not yet committed when a charge is claimed doesn't stop that one charge.
 
 - The phone app (its own repo, etc-mobile) drops refused updates without a word, shows the driveway size as a sentence instead of buttons, and doesn't send the "already arrived" flag for a late "on my way" (only the 10-minute rule covers it). An assessment and its task are two items in its agenda.
 - Offline: opening a route for the first time needs signal. An offline reload under the service worker was never checked, nor a real phone.
-- Auto-insert isn't wired to: moving a visit to today, redos, repeating visits, renewals, resuming a plan, reopening a job. Route order is community-first, so the slot is chosen among that person's stops in the same community.
+- Auto-insert isn't wired to repeating visits, renewals, or a client moving their own visit. Route order is community-first, so the slot is chosen among that person's stops in the same community.
 - Profit: a shared stop costs each person's rate for the full time; a seasonal plan ended mid-season still spreads its full price; most rows are costed from time on site, since timers are rarely run.
-- An owner's size check removes an extra-sidewalk line added by hand when its box isn't ticked. A linked invoice can't be moved to another job.
 
 ## How to work on it
 
@@ -96,6 +98,6 @@ Settled on 2026-11-29: efficiency wins over plan-first when a booking fits a rou
 
 ## Next steps
 
-1. Independent review of 220, money first. Stop the rounds when one finds no real defects.
+1. Independent review of the PR after 222 (review 34's fixes and the leftovers), money first. Stop the rounds when one finds no real defects.
 2. The owner's answers above.
 3. When the owner says deploy: back up the database, deploy, check health and the crew route on a phone. Tell the other sessions before and after: they deploy main too.

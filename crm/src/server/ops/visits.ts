@@ -18,7 +18,7 @@ import { getSettings } from "../settings";
 import { assertTransition, OPEN_VISIT, skipNotice, TransitionError } from "../status/visit";
 import { alertAssigned, withAssignAlert, type Assigned } from "./assign-alerts";
 import { returnVisitPrice } from "../snow/tiers";
-import { addressLock, doneCovers, inTheWay, planDoneReplaces, planTakesOver, STOP, stormLock } from "./storms";
+import { addressLock, carryReplaced, chargeMoves, doneCovers, inTheWay, planDoneReplaces, planTakesOver, STOP, stormLock } from "./storms";
 
 /** Of these visits, the ones a person skipped (and nobody has put back since), not a storm's depth. */
 export async function skippedByPerson(tx: Pick<typeof db, "activityEvent">, ids: string[]) {
@@ -48,8 +48,10 @@ export async function transitionVisit(user: Actor, visitId: string, to: VisitSta
 
 function transitionTx(user: Actor, visitId: string, to: VisitState, extra: TransitionExtra) {
   return db.$transaction(async (tx) => {
+    // Address first, then storm, then the visit's row. Two Dones at one address (doneCovers); a cancel or skip moving the
+    // charge (chargeMoves) and a Done there: the second waits and sees what the first did.
+    if (to === "COMPLETED" || to === "CANCELLED" || to === "SKIPPED") await addressLock(tx, visitId);
     if (to === "CANCELLED" || to === "SCHEDULED") await stormLock(tx, user.businessId); // before the visit's row (planTakesOver and inTheWay, below)
-    if (to === "COMPLETED") await addressLock(tx, visitId); // before the visit's row: two Dones at one address (doneCovers)
     await tx.$queryRaw`SELECT id FROM "Visit" WHERE id = ${visitId} FOR NO KEY UPDATE`; // two people at once (Done and Skip): the second sees the first
     const v = await tx.visit.findFirstOrThrow({
       where: { id: visitId, businessId: user.businessId },
@@ -97,6 +99,8 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     if ((to === "COMPLETED" || to === "SKIPPED" || to === "CANCELLED") && v.isRedo && v.redoReopenedJob && !(await tx.visit.count({ where: { jobId: v.jobId, state: { in: ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"] } } }))) await tx.job.update({ where: { id: v.jobId }, data: { closedAt: now } });
     // A one-time shovel's stop that covered the driveway in a storm: their every-snowfall plan takes it.
     if (to === "CANCELLED" && v.snowEventId && v.job.kind === "ONE_OFF" && !v.isReturn && !v.isRedo) await planTakesOver(tx, user.businessId, v.propertyId);
+    // It carried its address's charge for the round: another stop done there, saved with no charge, carries it now.
+    if ((to === "CANCELLED" || to === "SKIPPED") && v.snowEventId) await chargeMoves(tx, visitId);
     // This push carried the once-per-storm charge and is no longer done: the charge moves to another completed push.
     if ((to === "SCHEDULED" || to === "CANCELLED") && v.snowEventId && v.charges.some((c) => !c.invoiceLineItemId && c.name.startsWith(STORM_CHARGE))) await rebuildStormCharges(tx, v.snowEventId, v.jobId);
 
@@ -273,7 +277,14 @@ const visitSnap = (user: Actor, visitId: string) => async (): Promise<Assigned |
 
 export async function scheduleVisit(user: Actor, visitId: string, date: string | null) {
   await withAssignAlert(user, visitSnap(user, visitId), () => scheduleTx(user, visitId, date));
+  await toRoute(user, visitId, date);
   kickOutbox();
+}
+
+/** Moved to today by the office: onto a route that's out (auto-insert.ts), as if it had been booked for today. */
+async function toRoute(user: Actor, visitId: string, date: string | null) {
+  const v = date === todayLocal() && await db.visit.findFirst({ where: { id: visitId, businessId: user.businessId }, select: { jobId: true } });
+  if (v) await autoInsert(user.businessId, v.jobId, visitId);
 }
 
 async function scheduleTx(user: Actor, visitId: string, date: string | null, notify = true) {
@@ -359,6 +370,21 @@ export async function setVisitDepth(user: Actor, visitId: string, cm: number) {
   });
 }
 
+/** What a one-time shovel this plan's done visit replaced had on it was done after all: it goes on this visit's charge. */
+export async function addReplacedExtras(user: Actor, visitId: string) {
+  await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Visit" WHERE id = ${visitId} FOR NO KEY UPDATE`; // an invoice run at this moment waits, or is seen
+    const v = await tx.visit.findFirst({ where: { id: visitId, businessId: user.businessId }, include: { job: true, charges: { include: { invoiceLineItem: { select: { invoice: { select: { number: true } } } } } } } });
+    if (v?.state !== "COMPLETED" || v.job.kind !== "SNOW_PLAN") throw new TransitionError("Only a plan's done visit takes these");
+    const on = v.charges.find((c) => c.invoiceLineItem)?.invoiceLineItem;
+    if (on) throw new TransitionError(`This visit is already on invoice #${on.invoice.number}: add the line on the invoice`);
+    if ((v.pricedAs as PricedAs | null)?.coveredBy) throw new TransitionError("This visit carries no charge (the address’s charge is on another visit): add the line on that visit’s invoice");
+    await carryReplaced(tx, user.businessId, v);
+    await rebuildCharges(tx, visitId);
+    await logActivity(tx, { businessId: user.businessId, type: "visit.lines_changed", entityType: "Visit", entityId: visitId, actorType: "USER", actorUserId: user.id, clientId: v.job.clientId, jobId: v.jobId, data: { addedBooked: true } });
+  });
+}
+
 /** How much ice melt went down on a visit (bags; decimals fine). Reporting only: the charge stays flat per visit. */
 export async function setIceMeltBags(user: Actor, visitId: string, bags: number | null) {
   const { count } = await db.visit.updateMany({ where: { id: visitId, businessId: user.businessId, state: "COMPLETED", iceMeltApplied: true }, data: { iceMeltBags: bags } });
@@ -431,6 +457,7 @@ export async function moveVisit(user: Actor, visitId: string, when: VisitSlot | 
     }
     return emailed;
   });
+  if (when && !userIds) await toRoute(user, visitId, when.date); // people picked by hand stay as picked
   kickOutbox();
   /** How the client was told about the new time by this change, if they were. */
   return { notified: emailed ? ("email" as const) : null };

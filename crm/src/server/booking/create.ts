@@ -69,6 +69,8 @@ export async function seasonFor(tx: Tx, businessId: string, day: string) {
 const RESEND_MS = 10 * 60_000;
 /** The booking's emails wait this long at most for the route to be looked at (createBooking lets them go as soon as it has been). */
 const ROUTE_CHECK_MS = 2 * 60_000;
+/** How long a resend waits for the first booking's route check before it answers anyway. */
+const ROUTE_CHECK_WAIT_MS = 20_000;
 
 export async function createBooking(b: Booking, meta: BookingMeta) {
   const { businessId } = meta;
@@ -282,8 +284,11 @@ export async function createBooking(b: Booking, meta: BookingMeta) {
     return { requestId: request.id, number, clientId: client.id, clientCreated, jobId, replaced, uploadUrl: uploadToken ? `${env.appUrl}/u/${uploadToken}` : null, twin: false };
   });
   // The same booking sent again: the first one stands, and may still be having its route looked at. Its emails are that
-  // one's to let go (they may yet be changed to say tomorrow), and this answer says the day its visit has now.
+  // one's to let go (they may yet be changed to say tomorrow), and this answer says the day its visit has once they are:
+  // held emails mean the first one's route check is still running. ponytail: polled, and not past ROUTE_CHECK_WAIT_MS.
   if (result.twin) {
+    const held = { businessId, entityType: "Request", entityId: result.requestId, template: { in: ["booking.confirmation", "owner.new_booking"] }, status: "QUEUED" as const };
+    for (const end = Date.now() + ROUTE_CHECK_WAIT_MS; Date.now() < end && await db.emailMessage.count({ where: { ...held, nextAttemptAt: { gt: new Date() } } });) await new Promise((r) => setTimeout(r, 200));
     const v = result.jobId ? await db.visit.findFirst({ where: { jobId: result.jobId, state: "SCHEDULED", isRedo: false, isReturn: false, scheduledDate: { gt: toDbDate(today) } }, orderBy: { createdAt: "desc" }, select: { id: true, scheduledDate: true } }) : null;
     const behind = v && await db.activityEvent.count({ where: { entityType: "Visit", entityId: v.id, type: "visit.behind_crew" } });
     return { ...result, tomorrow: behind ? dateOnly(v.scheduledDate) : null, waits: false };

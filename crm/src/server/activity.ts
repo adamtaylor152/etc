@@ -35,7 +35,7 @@ export const EVENT_TITLE: Record<string, string> = {
   "visit.en_route": "On the way", "visit.in_progress": "Arrived", "visit.completed": "Visit completed", "visit.checklist_done": "Checklist completed", "visit.skipped": "Visit skipped",
   "visit.extra_added": "Client added an extra to a visit", "visit.extra_removed": "Client removed an extra from a visit",
   "visit.scheduled": "Visit reopened", "visit.cancelled": "Visit cancelled", "visit.scheduled_for": "Visit rescheduled",
-  "invoice.created": "Invoice created", "invoice.sent": "Invoice sent", "invoice.edited": "Invoice edited", "invoice.linked": "Invoice linked to a job", "invoice.voided": "Invoice voided",
+  "invoice.created": "Invoice created", "invoice.sent": "Invoice sent", "invoice.edited": "Invoice edited", "invoice.linked": "Invoice linked to a job", "invoice.unlinked": "Invoice unlinked from its job", "invoice.voided": "Invoice voided",
   "payment.received": "Payment received", "payment.matched": "Payment matched", "payment.deleted": "Payment removed",
   "invoice.late_fee": "Late fee added", "payment.refunded": "Payment refunded", "payment.credit_added": "Account credit added", "payment.credit_removed": "Account credit removed",
   "card.saved": "Card saved", "card.removed": "Card removed", "autopay.on": "Auto-pay turned on", "autopay.off": "Auto-pay turned off", "autopay.failed": "Automatic payment failed",

@@ -194,6 +194,7 @@ export async function updatePlan(by: Actor | { businessId: string; clientId: str
 export async function setPlanPaused(user: Actor, jobId: string, paused: boolean) {
   const job = await db.job.findFirstOrThrow({ where: { id: jobId, businessId: user.businessId, kind: "SNOW_PLAN" } });
   await db.$transaction((tx) => pausePlan(tx, job, paused, { userId: user.id }));
+  if (!paused) await autoInsert(user.businessId, jobId, null); // its storm stop put back: onto a route that's out
 }
 
 /**
@@ -262,6 +263,7 @@ export async function setJobClosed(user: Actor, jobId: string, closed: boolean, 
     await logActivity(tx, { businessId: user.businessId, type: closed ? "job.closed" : "job.reopened", entityType: "Job", entityId: jobId, actorType: "USER", actorUserId: user.id, clientId: job.clientId, jobId, data });
   });
   if (!closed && job.kind === "RECURRING") await generateRecurringVisits(user.businessId, jobId); // days that came into view while it was closed
+  if (!closed) await autoInsert(user.businessId, jobId, null); // what came back for today: onto a route that's out
   return { drafts };
 }
 

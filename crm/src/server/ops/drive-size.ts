@@ -50,6 +50,9 @@ export function currentCharge(lines: { name: string; unitPriceCents: number }[])
   return { base: lines.find((l) => isBase(l.name))?.unitPriceCents ?? 0, walk: lines.find((l) => isWalk(l.name))?.unitPriceCents ?? 0 };
 }
 
+/** The size check's extra-sidewalk box: ticked when the address has one, or a job there charges one (one added by hand). */
+export const walkTicked = (p: { extraWalk: boolean; jobs: { lineItems: { name: string; unitPriceCents: number }[] }[] }) => p.extraWalk || p.jobs.some((j) => currentCharge(j.lineItems).walk > 0);
+
 /** What a visit of this snow job charges on top of currentCharge (ice melt, cars, the owner's own lines): the same sum billing does, and in words. Pure, unit-tested. */
 export function addOns(job: Omit<Parameters<typeof chargesForVisit>[0], "lineItems"> & { lineItems: { name: string; quantity: unknown; unitPriceCents: number }[] }, iceMeltCents: number) {
   const rest = job.lineItems.filter((l) => !isBase(l.name) && !isWalk(l.name)).map((l) => ({ ...l, quantity: Number(l.quantity), perVisit: true }));
@@ -118,7 +121,8 @@ export async function confirmSize(user: Actor, propertyId: string, size: DriveSi
         out.push("quote");
         continue;
       }
-      const next = crew ? { base: priced.base, walk: now.walk } : priced;
+      // The extra sidewalk ticked: a line the job has already (added by hand, or at an older price) stays as it is.
+      const next = { base: priced.base, walk: crew || (extraWalk && now.walk) ? now.walk : priced.walk };
       const more = next.base + next.walk > now.base + now.walk, bigger = crew && SIZE_ORDER.indexOf(size) > SIZE_ORDER.indexOf(crew.booked);
       if (crew && bigger !== more) { out.push("applied"); continue; } // a price of its own already past what the price book would say
       if (!more) { await applyCharge(tx, job, size as "STANDARD" | "LARGE", next); out.push("applied"); continue; }

@@ -612,12 +612,15 @@ describe("auto-pay", () => {
     await db.invoice.update({ where: { id: t.sent.id }, data: { autoPayOn: toDbDate(addDays(todayLocal(), -1)) } }); // due since yesterday
     const down = fakeStripe(paid, [{ id: `cs_${t.sent.id}`, status: "open" }]);
     down.deps.checkouts = async () => { throw new Error("Stripe: this key can't list Checkout sessions"); };
-    await runAutoPay(down.deps, new Date(), t.scope);
+    await runAutoPay(down.deps, new Date(), t.scope); // one error is not a day of them (review 34)
+    expect(await t.inv()).toMatchObject({ autoPayState: "SCHEDULED", autoPayAttempts: [] });
+    expect(await notices(`autopay:${t.sent.id}:check`)).toHaveLength(0);
+    await runAutoPay(down.deps, new Date(Date.now() + 25 * 3_600_000), t.scope); // still erroring a day later
     expect(down.calls).toHaveLength(0);
     expect(await t.inv()).toMatchObject({ status: "AWAITING_PAYMENT", autoPayState: "FAILED", autoPayOn: null, autoPayAttempts: [] });
     const [n] = await notices(`autopay:${t.sent.id}:check`);
     expect((n.props as { title: string }).title).toContain("Check Stripe");
-    await runAutoPay(down.deps, new Date(Date.now() + 3_600_000), t.scope); // stopped: not tried again, not told twice
+    await runAutoPay(down.deps, new Date(Date.now() + 26 * 3_600_000), t.scope); // stopped: not tried again, not told twice
     expect(await notices(`autopay:${t.sent.id}:check`)).toHaveLength(env.ownerEmails.length);
   });
 
