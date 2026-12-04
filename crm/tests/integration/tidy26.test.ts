@@ -46,7 +46,7 @@ describe("a push added by hand", () => {
 });
 
 describe("a custom invoice with no job", () => {
-  it("can be linked to one of the client's jobs, once, and no money moves", async () => {
+  it("can be linked to one of the client's jobs, and no money moves", async () => {
     const bid = await businessId();
     const owner = await db.user.findFirstOrThrow({ where: { businessId: bid, role: "OWNER", active: true } });
     const mk = async () => {
@@ -64,10 +64,10 @@ describe("a custom invoice with no job", () => {
     expect(after).toMatchObject({ jobId: mine.job.id, status: before.status, subtotalCents: before.subtotalCents, totalCents: 8000, amountPaidCents: 0 });
     expect(after.lineItems.map((l) => [l.jobId, l.totalCents])).toEqual([[mine.job.id, 8000]]);
     expect(await db.activityEvent.count({ where: { entityId: inv.id, type: "invoice.linked", jobId: mine.job.id } })).toBe(1);
-    // Only while it has no job.
+    // Linked by hand: it can be moved to another of the client's jobs (left34-billing.test.ts).
     const second = await db.job.create({ data: { businessId: bid, number: 900000 + Math.floor(Math.random() * 1e8), clientId: mine.client.id, propertyId: mine.job.propertyId, kind: "ONE_OFF", title: "Other", billingType: "FIXED_PRICE", invoiceSchedule: "ON_COMPLETION" } });
-    await expect(linkInvoiceToJob(owner, inv.id, second.id)).rejects.toThrow("already belongs to a job");
-    expect((await db.invoice.findUniqueOrThrow({ where: { id: inv.id } })).jobId).toBe(mine.job.id);
+    await linkInvoiceToJob(owner, inv.id, second.id);
+    expect((await db.invoice.findUniqueOrThrow({ where: { id: inv.id } })).jobId).toBe(second.id);
   });
 });
 

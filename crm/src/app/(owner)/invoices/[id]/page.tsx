@@ -16,7 +16,7 @@ import { RecordPanel } from "@/components/record-panel";
 import { Badge, Button, ButtonLink, Card, Dl, Field, Input, Notice, btn, inputCls, type Tone } from "@/components/ui";
 import { refundableCents, refundRoute } from "@/server/billing/adjustments";
 import { REFUND_KEPT_LINE, TERMS_LABEL, invoiceView } from "@/server/billing/invoice";
-import { billingEmailFor, invoiceLinkable, refundToSettle } from "@/server/ops/invoices";
+import { billingEmailFor, invoiceLinkable, linkedByHand, refundToSettle } from "@/server/ops/invoices";
 import { invoiceSignable } from "@/server/ops/signatures";
 import { MAX_ATTEMPTS, autoPayPending, cardLabel } from "@/server/billing/autopay";
 import { declineWords } from "@/server/billing/decline-words";
@@ -78,8 +78,9 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
   const fields = { id: inv.id, back: here };
   const canPay = open && balance > 0;
   const due = dateOnly(inv.dueOn);
-  // Made by hand with no job: it can be matched to one of the client's jobs afterwards.
-  const jobs = invoiceLinkable(inv) ? await db.job.findMany({ where: { clientId: inv.clientId, businessId: bid }, orderBy: { number: "desc" }, select: { id: true, number: true, title: true }, take: 50 }) : [];
+  // Made by hand: it can be matched to one of the client's jobs afterwards, moved to another, or unlinked.
+  const movable = invoiceLinkable(inv, await linkedByHand(db, inv.id));
+  const jobs = movable ? await db.job.findMany({ where: { clientId: inv.clientId, businessId: bid, ...(inv.jobId ? { NOT: { id: inv.jobId } } : {}) }, orderBy: { number: "desc" }, select: { id: true, number: true, title: true }, take: 50 }) : [];
   const dated = inv.lineItems.some((l) => l.serviceDate); // no empty Date column on invoices without service dates
 
   // Everything that isn't the next step lives under More.
@@ -307,22 +308,23 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
               ["Reminders", inv.remindersSent ? `${inv.remindersSent} sent` : null],
               ["Void reason", inv.voidReason],
             ]} />
-            {jobs.length > 0 && (
+            {movable && (jobs.length > 0 || inv.job) && (
               <details className="mt-3 border-t border-line-soft pt-3 text-sm">
-                <summary className="inline-flex min-h-8 cursor-pointer items-center font-semibold text-blue hover:text-blue-deep max-sm:min-h-11">Link to a job</summary>
-                {/* A button per job, so the question it asks can name the job: linking can't be undone. */}
+                <summary className="inline-flex min-h-8 cursor-pointer items-center font-semibold text-blue hover:text-blue-deep max-sm:min-h-11">{inv.job ? "Move to another job" : "Link to a job"}</summary>
+                {/* A button per job, so the question it asks can name the job. */}
                 <form action={invoiceLinkJob} className="mt-1">
                   {hidden}
                   <ul className="divide-y divide-line-soft">
                     {jobs.map((j) => (
                       <li key={j.id} className="flex items-center justify-between gap-3 py-1.5">
                         <span className="min-w-0 font-medium">#{j.number} {j.title}</span>
-                        <ConfirmButton name="jobId" value={j.id} aria-label={`Link to job #${j.number} ${j.title}`} message={`Link invoice #${inv.number} to job #${j.number} ${j.title}? It can’t be moved to another job afterwards.`} className={btn("secondary", "shrink-0")}>Link</ConfirmButton>
+                        <ConfirmButton name="jobId" value={j.id} aria-label={`${inv.job ? "Move" : "Link"} to job #${j.number} ${j.title}`} message={`${inv.job ? "Move" : "Link"} invoice #${inv.number} to job #${j.number} ${j.title}?`} className={btn("secondary", "shrink-0")}>{inv.job ? "Move" : "Link"}</ConfirmButton>
                       </li>
                     ))}
                   </ul>
+                  {inv.job && <ConfirmButton name="jobId" value="" message={`Unlink invoice #${inv.number} from job #${inv.job.number}?`} className={btn("secondary", "mt-2")}>Unlink from job #{inv.job.number}</ConfirmButton>}
                 </form>
-                <p className="mt-2 max-w-[70ch] text-xs text-ink-soft">The invoice then shows on that job and counts as its billing. Nothing on the invoice changes, and it can’t be moved to another job afterwards.</p>
+                <p className="mt-2 max-w-[70ch] text-xs text-ink-soft">The invoice then shows on that job and counts as its billing. Nothing on the invoice changes. You can move it to another of the client’s jobs, or unlink it, later.</p>
               </details>
             )}
           </Card>

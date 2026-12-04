@@ -662,22 +662,26 @@ export async function setBadDebt(user: Actor, invoiceId: string, bad: boolean) {
   });
 }
 
-/** A hand-made invoice with no job can be matched to one (see linkInvoiceToJob). One that bills visits already says which jobs. */
-export const invoiceLinkable = (inv: { jobId: string | null; kind: string; status: string; lineItems: { jobId: string | null; visitId: string | null }[] }) =>
-  !inv.jobId && inv.kind === "STANDARD" && inv.status !== "VOID" && inv.lineItems.every((l) => !l.jobId && !l.visitId);
+/**
+ * A hand-made invoice with no job can be matched to one, and one matched by hand (`byHand`: linkedByHand) moved to another
+ * or unlinked (see linkInvoiceToJob). One that bills visits already says which jobs; one made for its job stays with it.
+ */
+export const invoiceLinkable = (inv: { jobId: string | null; kind: string; status: string; lineItems: { jobId: string | null; visitId: string | null }[] }, byHand: boolean) =>
+  (!inv.jobId || byHand) && inv.kind === "STANDARD" && inv.status !== "VOID" && inv.lineItems.every((l) => !l.visitId && (!l.jobId || l.jobId === inv.jobId));
+/** Was this invoice matched to a job by hand (linkInvoiceToJob)? */
+export const linkedByHand = async (tx: Db, invoiceId: string) => (await tx.activityEvent.count({ where: { entityType: "Invoice", entityId: invoiceId, type: "invoice.linked" } })) > 0;
 
-/** Match a custom invoice made with no job to one of its client's jobs. Only the link changes: no line, total or payment. */
-export async function linkInvoiceToJob(user: Actor, invoiceId: string, jobId: string) {
+/** Match a custom invoice to one of its client's jobs, move it to another, or unlink it (null). Only the link changes: no line, total or payment. */
+export async function linkInvoiceToJob(user: Actor, invoiceId: string, jobId: string | null) {
   await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${invoiceId} FOR NO KEY UPDATE`; // two tabs: the second sees the first
     const inv = await tx.invoice.findFirstOrThrow({ where: { id: invoiceId, businessId: user.businessId }, include: { lineItems: true } });
-    if (inv.jobId) throw new TransitionError("This invoice already belongs to a job");
-    if (!invoiceLinkable(inv)) throw new TransitionError("Only an invoice made by hand, with no job, can be linked to one");
-    const job = await tx.job.findFirst({ where: { id: jobId, clientId: inv.clientId, businessId: user.businessId } });
-    if (!job) throw new TransitionError("That job isn't this client's", "jobId");
-    const { count } = await tx.invoice.updateMany({ where: { id: inv.id, jobId: null }, data: { jobId: job.id } }); // two tabs: the second finds it linked
-    if (!count) throw new TransitionError("This invoice already belongs to a job");
-    await tx.invoiceLineItem.updateMany({ where: { invoiceId: inv.id, jobId: null }, data: { jobId: job.id } });
-    await logActivity(tx, { businessId: user.businessId, type: "invoice.linked", entityType: "Invoice", entityId: inv.id, actorType: "USER", actorUserId: user.id ?? undefined, clientId: inv.clientId, jobId: job.id });
+    if (!invoiceLinkable(inv, await linkedByHand(tx, inv.id))) throw new TransitionError(inv.jobId ? "This invoice was made for its job: it can't be moved to another" : "Only an invoice made by hand, with no job, can be linked to one");
+    if (inv.jobId === jobId) return;
+    if (jobId && !(await tx.job.findFirst({ where: { id: jobId, clientId: inv.clientId, businessId: user.businessId } }))) throw new TransitionError("That job isn't this client's", "jobId");
+    await tx.invoice.update({ where: { id: inv.id }, data: { jobId } });
+    await tx.invoiceLineItem.updateMany({ where: { invoiceId: inv.id }, data: { jobId } }); // every line is the invoice's job's, or no job's (invoiceLinkable)
+    await logActivity(tx, { businessId: user.businessId, type: jobId ? "invoice.linked" : "invoice.unlinked", entityType: "Invoice", entityId: inv.id, actorType: "USER", actorUserId: user.id ?? undefined, clientId: inv.clientId, jobId: jobId ?? inv.jobId ?? undefined, data: inv.jobId ? { from: inv.jobId } : {} });
   });
 }
 

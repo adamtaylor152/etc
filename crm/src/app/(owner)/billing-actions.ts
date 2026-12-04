@@ -40,10 +40,10 @@ export async function invoiceCreate(f: FormData) {
   redirect(`/invoices/${inv.id}`);
 }
 
-/** Match a hand-made invoice with no job to one of the client's jobs (id, jobId). */
+/** Match a hand-made invoice to one of the client's jobs, or move it to another (id, jobId); no jobId = unlink it. */
 export async function invoiceLinkJob(f: FormData) {
   const user = await requireOwner();
-  await guard(f, () => linkInvoiceToJob(user, str(f, "id"), str(f, "jobId")));
+  await guard(f, () => linkInvoiceToJob(user, str(f, "id"), str(f, "jobId") || null));
   revalidatePath("/", "layout");
   redirect(back(f));
 }
