@@ -214,7 +214,7 @@ async function chargeInvoice(invoiceId: string, today: string, deps: AutoPayDeps
   // sent to Stripe, so it is withdrawn, and the next run reads the invoice again (paid: nothing to do; part paid: the rest).
   const withdraw = () => db.autoPayAttempt.deleteMany({ where: { id: claim.a.id, status: "PENDING", stripePaymentIntentId: null } });
   const clear = await checkoutsClosed(claim.inv, claim.recorded, deps).catch(async (e) => { await withdraw(); await stuckChecking(claim.inv, now, e); throw e; });
-  if (claim.inv.autoPayCheckErrorAt) await db.invoice.updateMany({ where: { id: claim.inv.id }, data: { autoPayCheckErrorAt: null } }); // a good check: errors start over
+  await db.invoice.updateMany({ where: { id: claim.inv.id, autoPayCheckErrorAt: { not: null } }, data: { autoPayCheckErrorAt: null } }); // a good check: errors start over (as stored: another run may have noted one)
   if (!clear) return void (await withdraw());
   await settleAttempt(claim.a.id, await deps.charge(chargeArgs(claim.a, claim.inv, claim.customerId)), deps);
 }

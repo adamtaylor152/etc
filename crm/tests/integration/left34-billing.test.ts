@@ -3,6 +3,7 @@
 // 2 the stop carrying an address's charge for a round reopened and cancelled: the charge moves to the other done stop there;
 // 3 an owner's size check keeps an extra-sidewalk line added by hand on the job;
 // 4 an invoice linked to a job by hand can be moved to another of the client's jobs, or unlinked.
+import pg from "pg";
 import { describe, expect, it, vi } from "vitest";
 import { createBooking } from "@/server/booking/create";
 import type { Booking } from "@/server/booking/validate";
@@ -63,6 +64,13 @@ describe("1: what a replaced one-time shovel had on it, added to the plan's done
     expect(await s.charges(s.planStop.id)).toEqual([["Clean off cars", 1600], ["Ice melt", 500], ["Snow clearing (per push)", 3000]]);
   });
 
+  it("goes by what the visit was priced with: ice melt turned on for the plan after the visit is still added (CodeRabbit, 223)", async () => {
+    const s = await replaced();
+    await db.job.update({ where: { id: s.planStop.jobId }, data: { iceMelt: true } }); // from the next visit on, not this done one
+    await addReplacedExtras(s.owner, s.planStop.id);
+    expect(await s.charges(s.planStop.id)).toEqual([["Clean off cars", 1600], ["Ice melt", 500], ["Snow clearing (per push)", 3000]]);
+  });
+
   it("refused once the visit is on an invoice: add the line on the invoice", async () => {
     const s = await replaced();
     await invoiceUnbilled(s.owner, { clientId: s.planStop.job.clientId, visitId: s.planStop.id });
@@ -89,6 +97,26 @@ describe("2: the stop carrying an address's charge for a round is reopened and c
     await transitionVisit(s.owner, planStop.id, "CANCELLED");
     expect(await s.charges(once.id)).toEqual([["Snow shovelling (one-time)", 3500]]);
     expect((await db.visitCharge.findMany({ where: { businessId: s.bid } })).length).toBe(1); // one clearing, one charge
+  });
+});
+
+describe("2b: a cancel that can move the charge waits for a Done at that address (CodeRabbit, 223)", () => {
+  it("cancelling a storm stop takes the address lock first", async () => {
+    const s = await setup();
+    await startNewStorm(s.owner, { forecastCm: 10 }, 10);
+    await s.book("Every snowfall");
+    const [stop] = await s.open();
+    const held = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await held.connect();
+    await held.query("SELECT pg_advisory_lock(hashtext($1))", [`done:${stop.propertyId}`]); // a Done there, mid-way
+    let finished = false;
+    const cancel = transitionVisit(s.owner, stop.id, "CANCELLED").then(() => { finished = true; });
+    await new Promise((r) => setTimeout(r, 600));
+    expect(finished).toBe(false);
+    await held.query("SELECT pg_advisory_unlock(hashtext($1))", [`done:${stop.propertyId}`]);
+    await cancel;
+    await held.end();
+    expect(finished).toBe(true);
   });
 });
 

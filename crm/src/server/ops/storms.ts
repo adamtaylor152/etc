@@ -260,7 +260,10 @@ async function carryAddOns(tx: Tx, businessId: string, w: Replaced, to?: { jobId
     ...w.visits.flatMap((v) => v.extras.map((e) => ({ serviceKey: e.serviceKey as string | null, name: e.name, quantity: e.quantity, unitPriceCents: e.unitPriceCents }))),
   ].filter((a, i, all) => !a.serviceKey || all.findIndex((o) => o.serviceKey === a.serviceKey) === i);
   if (!asked.length) return null;
-  const plan = to?.visitId ? await tx.job.findUnique({ where: { id: to.jobId }, select: { iceMelt: true, lineItems: { select: { name: true, quantity: true } } } }) : null;
+  // What the plan's visit already bills: as it was priced when done (pricedAs), else the plan as it stands.
+  const snap = to?.visitId ? (await tx.visit.findUnique({ where: { id: to.visitId }, select: { pricedAs: true } }))?.pricedAs as PricedAs | null | undefined : null;
+  const plan = !to?.visitId ? null : snap && typeof snap === "object" && Array.isArray(snap.lineItems) ? { iceMelt: snap.iceMelt, lineItems: snap.lineItems }
+    : await tx.job.findUnique({ where: { id: to.jobId }, select: { iceMelt: true, lineItems: { select: { name: true, quantity: true } } } });
   const onVisit = to?.visitId ? (await tx.visitExtra.findMany({ where: { visitId: to.visitId }, select: { serviceKey: true } })).map((e) => e.serviceKey) : [];
   // Of each thing asked for: how much the plan already has, and whether the rest can go on its visit.
   const rows = asked.map((a) => {

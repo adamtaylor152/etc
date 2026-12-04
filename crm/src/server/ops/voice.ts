@@ -691,7 +691,8 @@ export const tools: Record<string, Tool> = {
       if (!!plan.planPausedAt === pause) return { ok: true, where, say: `It's already ${pause ? "paused" : "running"}; nothing changed.` };
       await db.$transaction((tx) => pausePlan(tx, plan, pause, { clientId: c.id }, { via: "assistant" }));
       if (!pause) await autoInsert(bid, plan.id, null); // its storm stop put back: onto a route that's out
-      return done(`${pause ? "paused" : "restarted"} their snow plan`, pause ? "Paused: we won't come until they ask us to start again. Nothing is charged while it's paused." : "Running again from the next snowfall.");
+      const now = !pause && await db.visit.count({ where: { jobId: plan.id, state: "SCHEDULED", snowEvent: { status: "ACTIVE" } } });
+      return done(`${pause ? "paused" : "restarted"} their snow plan`, pause ? "Paused: we won't come until they ask us to start again. Nothing is charged while it's paused." : now ? "Running again, and back on the list for the snow that's on the ground now." : "Running again from the next snowfall.");
     }
     // Ending it: a season paid up front, or a crew already on the way, is the office's to sort out.
     if (plan.snowBillingMode === "SEASONAL") return { error: "A season-price plan is ended by the office. Call request_callback with the details." };
