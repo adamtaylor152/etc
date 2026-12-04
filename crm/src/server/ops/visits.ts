@@ -18,7 +18,7 @@ import { getSettings } from "../settings";
 import { assertTransition, OPEN_VISIT, skipNotice, TransitionError } from "../status/visit";
 import { alertAssigned, withAssignAlert, type Assigned } from "./assign-alerts";
 import { returnVisitPrice } from "../snow/tiers";
-import { addressLock, carryReplaced, doneCovers, inTheWay, planDoneReplaces, planTakesOver, STOP, stormLock } from "./storms";
+import { addressLock, carryReplaced, chargeMoves, doneCovers, inTheWay, planDoneReplaces, planTakesOver, STOP, stormLock } from "./storms";
 
 /** Of these visits, the ones a person skipped (and nobody has put back since), not a storm's depth. */
 export async function skippedByPerson(tx: Pick<typeof db, "activityEvent">, ids: string[]) {
@@ -97,6 +97,8 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     if ((to === "COMPLETED" || to === "SKIPPED" || to === "CANCELLED") && v.isRedo && v.redoReopenedJob && !(await tx.visit.count({ where: { jobId: v.jobId, state: { in: ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"] } } }))) await tx.job.update({ where: { id: v.jobId }, data: { closedAt: now } });
     // A one-time shovel's stop that covered the driveway in a storm: their every-snowfall plan takes it.
     if (to === "CANCELLED" && v.snowEventId && v.job.kind === "ONE_OFF" && !v.isReturn && !v.isRedo) await planTakesOver(tx, user.businessId, v.propertyId);
+    // It carried its address's charge for the round: another stop done there, saved with no charge, carries it now.
+    if ((to === "CANCELLED" || to === "SKIPPED") && v.snowEventId) await chargeMoves(tx, visitId);
     // This push carried the once-per-storm charge and is no longer done: the charge moves to another completed push.
     if ((to === "SCHEDULED" || to === "CANCELLED") && v.snowEventId && v.charges.some((c) => !c.invoiceLineItemId && c.name.startsWith(STORM_CHARGE))) await rebuildStormCharges(tx, v.snowEventId, v.jobId);
 

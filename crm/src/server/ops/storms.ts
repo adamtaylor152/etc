@@ -16,6 +16,7 @@ import { OPEN_VISIT, TransitionError } from "../status/visit";
 import { CARS_KEY, carsOn, ICE_MELT, isCars, WALK_PREFIX } from "../billing/charges";
 import { invoiceUnbilled } from "./invoices";
 import { alertAssigned } from "./assign-alerts";
+import { asJson, rebuildCharges, type PricedAs } from "./visit-charges";
 
 type Actor = { id: string; businessId: string };
 type Storm = SnowEvent & { season: { defaultTriggerCm: number } };
@@ -30,7 +31,8 @@ type Storm = SnowEvent & { season: { defaultTriggerCm: number } };
  * Who goes by it: plansHit and planStops (start, a new depth, a push, joinStorm, planTakesOver), rideAlong (the same,
  * for one-time shovels), addDay, inTheWay (putBack: a plan resumed, a job reopened; visits.ts: a stop reopened by hand),
  * doneCovers (visits.ts: every Done, so a late one too: what comes off the route, and whether it is charged; planDoneReplaces:
- * the one-time job whose stop the plan's Done took off), stillCleared (booking/create.ts: what a client is told).
+ * the one-time job whose stop the plan's Done took off), chargeMoves (visits.ts: the stop carrying the charge cancelled or
+ * skipped), stillCleared (booking/create.ts: what a client is told).
  * auto-insert.ts only re-dates a stop (tomorrow): it stays its storm's, and the next storm takes it over here. Never one
  * that took a plan's stop off today's route (tookPlace): that address keeps its stop today.
  */
@@ -370,6 +372,25 @@ export async function doneCovers(tx: Tx, v: { id: string; businessId: string; jo
   }
   for (const o of off) await logActivity(tx, { businessId: v.businessId, type: "visit.cancelled", entityType: "Visit", entityId: o.id, actorType: "SYSTEM", clientId: o.job.clientId, jobId: o.jobId, snowEventId: v.snowEventId, data: { coveredBy: v.id } });
   return { off, charged };
+}
+
+/**
+ * Rule 1 when the stop carrying an address's charge for a round is cancelled or skipped (reopened first): the stops done
+ * there that were saved with no charge because of it (doneCovers `charged`) aren't left with none. The first done of them
+ * carries it now, priced as it was done; any others point at that one. A stop reopened and done again needs nothing: its
+ * Done sees those as uncharged, and charges itself.
+ */
+export async function chargeMoves(tx: Tx, visitId: string) {
+  const where = { state: "COMPLETED" as const, pricedAs: { path: ["coveredBy"], equals: visitId } };
+  const ids = (await tx.visit.findMany({ where, select: { id: true } })).map((v) => v.id);
+  if (!ids.length) return;
+  await tx.$queryRaw`SELECT id FROM "Visit" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR NO KEY UPDATE`; // a reopen of one of them waits, or is seen
+  const [to, ...rest] = await tx.visit.findMany({ where: { ...where, id: { in: ids } }, orderBy: { completedAt: "asc" }, select: { id: true, pricedAs: true } });
+  if (!to) return;
+  for (const v of [to, ...rest]) {
+    await tx.visit.update({ where: { id: v.id }, data: { pricedAs: asJson({ ...(v.pricedAs as PricedAs), coveredBy: v === to ? undefined : to.id }) } });
+  }
+  await rebuildCharges(tx, to.id);
 }
 
 /**
