@@ -18,7 +18,7 @@ import { getSettings } from "../settings";
 import { assertTransition, OPEN_VISIT, skipNotice, TransitionError } from "../status/visit";
 import { alertAssigned, withAssignAlert, type Assigned } from "./assign-alerts";
 import { returnVisitPrice } from "../snow/tiers";
-import { addressLock, doneCovers, inTheWay, planDoneReplaces, planTakesOver, STOP, stormLock } from "./storms";
+import { addressLock, carryReplaced, chargeMoves, doneCovers, inTheWay, planDoneReplaces, planTakesOver, STOP, stormLock } from "./storms";
 
 /** Of these visits, the ones a person skipped (and nobody has put back since), not a storm's depth. */
 export async function skippedByPerson(tx: Pick<typeof db, "activityEvent">, ids: string[]) {
@@ -97,6 +97,8 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     if ((to === "COMPLETED" || to === "SKIPPED" || to === "CANCELLED") && v.isRedo && v.redoReopenedJob && !(await tx.visit.count({ where: { jobId: v.jobId, state: { in: ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS"] } } }))) await tx.job.update({ where: { id: v.jobId }, data: { closedAt: now } });
     // A one-time shovel's stop that covered the driveway in a storm: their every-snowfall plan takes it.
     if (to === "CANCELLED" && v.snowEventId && v.job.kind === "ONE_OFF" && !v.isReturn && !v.isRedo) await planTakesOver(tx, user.businessId, v.propertyId);
+    // It carried its address's charge for the round: another stop done there, saved with no charge, carries it now.
+    if ((to === "CANCELLED" || to === "SKIPPED") && v.snowEventId) await chargeMoves(tx, visitId);
     // This push carried the once-per-storm charge and is no longer done: the charge moves to another completed push.
     if ((to === "SCHEDULED" || to === "CANCELLED") && v.snowEventId && v.charges.some((c) => !c.invoiceLineItemId && c.name.startsWith(STORM_CHARGE))) await rebuildStormCharges(tx, v.snowEventId, v.jobId);
 
@@ -363,6 +365,21 @@ export async function setVisitDepth(user: Actor, visitId: string, cm: number) {
     await tx.visit.update({ where: { id: visitId }, data: { depthCm: cm, pricedAs: asJson({ ...was, depthCm: cm }) } });
     await rebuildCharges(tx, visitId);
     await logActivity(tx, { businessId: user.businessId, type: "visit.depth_corrected", entityType: "Visit", entityId: visitId, actorType: "USER", actorUserId: user.id, clientId: v.job.clientId, jobId: v.jobId, snowEventId: v.snowEventId ?? undefined, data: { cm, was: was.depthCm ?? null } });
+  });
+}
+
+/** What a one-time shovel this plan's done visit replaced had on it was done after all: it goes on this visit's charge. */
+export async function addReplacedExtras(user: Actor, visitId: string) {
+  await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Visit" WHERE id = ${visitId} FOR NO KEY UPDATE`; // an invoice run at this moment waits, or is seen
+    const v = await tx.visit.findFirst({ where: { id: visitId, businessId: user.businessId }, include: { job: true, charges: { include: { invoiceLineItem: { select: { invoice: { select: { number: true } } } } } } } });
+    if (v?.state !== "COMPLETED" || v.job.kind !== "SNOW_PLAN") throw new TransitionError("Only a plan's done visit takes these");
+    const on = v.charges.find((c) => c.invoiceLineItem)?.invoiceLineItem;
+    if (on) throw new TransitionError(`This visit is already on invoice #${on.invoice.number}: add the line on the invoice`);
+    if ((v.pricedAs as PricedAs | null)?.coveredBy) throw new TransitionError("This visit carries no charge (the address’s charge is on another visit): add the line on that visit’s invoice");
+    await carryReplaced(tx, user.businessId, v);
+    await rebuildCharges(tx, visitId);
+    await logActivity(tx, { businessId: user.businessId, type: "visit.lines_changed", entityType: "Visit", entityId: visitId, actorType: "USER", actorUserId: user.id, clientId: v.job.clientId, jobId: v.jobId, data: { addedBooked: true } });
   });
 }
 

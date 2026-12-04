@@ -31,12 +31,13 @@ import { LineItems } from "@/components/line-items";
 import { visitLinesSet } from "../../recurring-actions";
 import { paymentRecord } from "../../billing-actions";
 import { depthReminders } from "@/server/ops/depth-check";
-import { visitDepth, visitIceMeltBags, visitRedo, visitReturn, visitTransition } from "../../work-actions";
+import { visitAddBooked, visitDepth, visitIceMeltBags, visitRedo, visitReturn, visitTransition } from "../../work-actions";
 import type { PricedAs } from "@/server/ops/visit-charges";
 import { isSnowVisit, onSiteMinutes, usualByProperty, usualKey } from "@/server/ops/visit-times";
 import { getSettings } from "@/server/settings";
 import { SKIP_LABEL, skipLabel } from "@/server/status/visit";
 import { returnVisitPrice } from "@/server/snow/tiers";
+import { replacedBy } from "@/server/ops/storms";
 
 // The reasons the office can pick here ("below the trigger depth" is set by the storm tools, not by hand).
 const SKIP = (["ALREADY_CLEARED", "BLOCKED_BY_CAR", "NO_ACCESS", "CLIENT_CANCELLED", "WEATHER", "OTHER"] as const).map((k) => [k, SKIP_LABEL[k]] as const);
@@ -113,6 +114,8 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
   const signed = v.state === "COMPLETED" && (await db.signature.count({ where: { visitId: v.id } })) > 0;
   const signature = <SignatureCard where={{ visitId: v.id }} signHref={`/sign/visit/${v.id}`} title={v.job.requireSignature ? "Client signature (needed before Done)" : "Client signature"} />;
   const hasNotes = v.property.accessNotes || v.property.gateCode || v.property.hazards || v.property.petNotes || v.job.instructions || v.instructions || siteFacts(v.property);
+  // One-time shovels this plan visit's Done replaced: what was booked on them can go on this visit's charge until it's invoiced.
+  const replaced = v.state === "COMPLETED" && v.job.kind === "SNOW_PLAN" && !v.charges.some((c) => c.invoiceLineItemId) ? await replacedBy(db, bid, v.id) : [];
   const justDone = !!v.completedAt && new Date().getTime() - v.completedAt.getTime() < 5 * 60_000; // the "all done" email hasn't gone yet
   return (
     <div className="mx-auto max-w-3xl lg:max-w-6xl">
@@ -317,6 +320,14 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
                 </div>
                 <p className="mt-1.5 max-w-[60ch] text-xs text-ink-soft">This clearing is priced by the depth it was done at. Changing the storm’s depth later doesn’t re-price it; correcting it here does, until it’s on an invoice.</p>
               </KeepForm>
+            )}
+            {sp.done === "booked" && <div className="mt-3"><Notice tone="good">Added to this visit’s charges.</Notice></div>}
+            {replaced.length > 0 && (
+              <form action={visitAddBooked} className="mt-3 space-y-2 rounded-lg bg-tint p-3">
+                <input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={here} />
+                <p className="text-sm">One-time job {replaced.map((j) => `#${j.number}`).join(", ")} was closed as replaced by this visit. If what was booked on it (ice melt, cars) was done, add it to this visit’s charges, at the price it was booked at.</p>
+                <Button variant="secondary" className="min-h-11!">Add what they booked</Button>
+              </form>
             )}
             {v.state === "COMPLETED" && v.iceMeltApplied && (
               <form action={visitIceMeltBags} className="mt-3 flex items-end gap-2">

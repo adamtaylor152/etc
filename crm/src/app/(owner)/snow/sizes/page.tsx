@@ -7,7 +7,7 @@ import { btn, Badge, Button, ButtonLink, Card, Empty, Notice, figure } from "@/c
 import { DetailHeader } from "@/components/detail-header";
 import { ExternalLink, MapPinOff } from "lucide-react";
 import { businessId, db } from "@/server/db";
-import { currentCharge, SIZES, snowCharge, snowPrices, type Pending } from "@/server/ops/drive-size";
+import { currentCharge, SIZES, snowCharge, snowPrices, walkTicked, type Pending } from "@/server/ops/drive-size";
 import { cad } from "@/server/money";
 import { clientName } from "@/server/queries";
 import { sizeAgreed, sizeConfirm } from "./actions";
@@ -87,7 +87,7 @@ export default async function SizeCheck({ searchParams }: PageProps<"/snow/sizes
                           })}
                         </div>
                       </fieldset>
-                      <label className="mt-2 flex min-h-11 items-center gap-3 px-3"><input type="checkbox" name="extraWalk" defaultChecked={pend?.extraWalk ?? p.extraWalk} className="size-4.5" /><span className="flex-1">Extra sidewalk (corner lot / long walk)</span><span className="tabular-nums text-ink-soft">+{cad(prices.walk)}</span></label>
+                      <label className="mt-2 flex min-h-11 items-center gap-3 px-3"><input type="checkbox" name="extraWalk" defaultChecked={pend?.extraWalk ?? walkTicked(p)} className="size-4.5" /><span className="flex-1">Extra sidewalk (corner lot / long walk)</span><span className="tabular-nums text-ink-soft">+{cad(prices.walk)}</span></label>
                       <Button variant="secondary" className="mt-3 w-full sm:w-auto">Confirm size</Button>
                     </form>
                   </div>

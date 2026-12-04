@@ -111,7 +111,7 @@ describe("L2: the plan's Done takes a one-time shovel's stop off the route", () 
       title: "14 Elm St SW was on the route twice",
       body: "A one-time shovel’s stop there for the same round was taken off the route, so the address isn’t cleared and billed a second time. If it does need a second visit, add a return visit to this one. "
         + `That one-time job (#${number}) was closed as replaced by their plan. It had this on it: Ice melt, Clean off cars × 2. `
-        + "Nothing was added to the bill: the crew weren’t shown it on the plan’s stop. A plan’s visit takes no extra lines: if it was done, add it to their invoice by hand; if not, add a return visit.",
+        + "Nothing was added to the bill: the crew weren’t shown it on the plan’s stop. If it was done, add it with “Add what they booked” on this visit before it’s invoiced; if not, add a return visit.",
       path: `/visits/${planStop.id}`,
     }]);
     // The client hears once, by the message a storm's take-over already sends.
