@@ -23,6 +23,7 @@ export const TOKEN_RULES: Record<TokenPurpose, { ttlMs: number; maxUses: number 
   REVIEW: { ttlMs: 60 * DAY, maxUses: null },
   VISIT_CONFIRM: { ttlMs: 14 * DAY, maxUses: null },
   PRICE_CHANGE: { ttlMs: 30 * DAY, maxUses: null },
+  MESSAGE_VIEW: { ttlMs: 180 * DAY, maxUses: null },
   APP_CODE: { ttlMs: 10 * MINUTE, maxUses: 1 },
 };
 

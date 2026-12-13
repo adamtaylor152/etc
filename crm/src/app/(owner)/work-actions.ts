@@ -8,6 +8,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { SkipReason, VisitState } from "@/generated/prisma/client";
 import { requireOwner } from "@/server/auth";
+import { sendJobMessage } from "@/server/ops/job-messages";
+import { JOB_MESSAGES } from "@/server/email/sms-templates";
 import { bookRedo } from "@/server/ops/redo";
 import { addReplacedExtras, addReturnVisit, addVisit, deleteVisit, scheduleVisit, setIceMeltBags, setVisitDepth, transitionVisit } from "@/server/ops/visits";
 import { createSnowPlan, renewalCandidates, renewalSeason, setJobClosed, setPlanPaused, updatePlan, type PlanBilling } from "@/server/ops/jobs";
@@ -45,6 +47,13 @@ async function run(f: FormData, fn: () => Promise<unknown>, done?: string | (() 
 // ---------- visits ----------
 const STATES = ["SCHEDULED", "EN_ROUTE", "IN_PROGRESS", "COMPLETED", "SKIPPED", "CANCELLED"] as const;
 const REASONS = ["ALREADY_CLEARED", "BLOCKED_BY_CAR", "NO_ACCESS", "BELOW_TRIGGER", "CLIENT_CANCELLED", "WEATHER", "OTHER"] as const;
+
+/** Job › Client messages: one of the job's emails again, or a text with a link to it. */
+export async function jobMessageSend(f: FormData) {
+  const user = await requireOwner();
+  const via = str(f, "via") === "SMS" ? "SMS" : "EMAIL";
+  await run(f, () => sendJobMessage(user, { jobId: str(f, "jobId"), visitId: str(f, "visitId"), kind: z.enum(JOB_MESSAGES).parse(str(f, "kind")), via }), via === "SMS" ? "text" : "email");
+}
 
 export async function visitTransition(f: FormData) {
   const user = await requireOwner();

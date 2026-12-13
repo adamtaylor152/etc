@@ -42,6 +42,7 @@ export const EVENT_TITLE: Record<string, string> = {
   "visit.return_added": "Return visit added", "visit.auto_routed": "Added to the route automatically", "visit.behind_crew": "Behind the crew: booked for tomorrow", "visit.taken_over": "Taken over by the next storm", "booking.corrected": "Booking corrected", "visit.redo_booked": "Free redo booked", "visit.rescheduled_by_client": "Client moved the visit",
   "storm.created": "Storm created", "storm.started": "Storm started", "storm.depth": "Snow depth updated", "storm.push": "Another round added to the storm", "storm.finished": "Storm finished", "storm.cancelled": "Storm cancelled",
   "job.price_change_sent": "New price sent to the client", "job.price_accepted": "Client accepted the new price", "job.price_declined": "Client declined the new price",
+  "message.resent": "Message sent to the client",
   "client.unsubscribed": "Unsubscribed from marketing emails", "client.merged": "Duplicate client merged in", "client.imported": "Clients imported",
 };
 /** What an event is called on screen. One the list above does not know yet is put into words ("visit.return_added" -> "Visit return added"): the key itself is never shown. Pure, unit-tested. */
