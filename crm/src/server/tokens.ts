@@ -51,8 +51,8 @@ export async function mintToken(db: Db, businessId: string, purpose: TokenPurpos
 }
 
 /** The raw child link for (parent, purpose, refs): an HMAC with the signing secret, so the database alone can't produce it. Pure, unit-tested. */
-export const childRaw = (secret: string, parentId: string, purpose: TokenPurpose, refs: Refs) =>
-  createHmac("sha256", secret).update(`link:${parentId}:${purpose}:${JSON.stringify(refs)}`).digest("base64url");
+export const childRaw = (secret: string, parentId: string, purpose: TokenPurpose, refs: Refs, n = 0) =>
+  createHmac("sha256", secret).update(`link:${parentId}:${purpose}:${JSON.stringify(refs)}${n ? `:${n}` : ""}`).digest("base64url");
 
 /**
  * A link a page hands out under the link it was opened with (the hub's quote, invoice and report links; a quote's
@@ -62,18 +62,21 @@ export const childRaw = (secret: string, parentId: string, purpose: TokenPurpose
  */
 export async function childToken(db: Db, parent: Pick<LinkToken, "id" | "businessId" | "expiresAt">, purpose: TokenPurpose, refs: Refs, now = new Date()) {
   const expiresAt = new Date(Math.min(now.getTime() + TOKEN_RULES[purpose].ttlMs, parent.expiresAt.getTime()));
-  const fresh = async (raw: string) => {
+  const secret = configuredSecret();
+  if (!secret) {
+    const raw = newRawToken();
     await db.linkToken.create({ data: { businessId: parent.businessId, purpose, tokenHash: sha256(raw), expiresAt, maxUses: TOKEN_RULES[purpose].maxUses, parentId: parent.id, ...refs } });
     return raw;
-  };
-  const secret = configuredSecret();
-  if (!secret) return fresh(newRawToken());
-  const raw = childRaw(secret, parent.id, purpose, refs), tokenHash = sha256(raw);
-  const row = await db.linkToken.findUnique({ where: { tokenHash } });
-  if (row) return checkToken(row, [purpose], now) ? fresh(newRawToken()) : raw; // revoked or run out: a fresh one, still within the parent's life
-  // skipDuplicates: two views at once both find nothing and both insert; the second is a no-op.
-  await db.linkToken.createMany({ data: [{ businessId: parent.businessId, purpose, tokenHash, expiresAt, maxUses: TOKEN_RULES[purpose].maxUses, parentId: parent.id, ...refs }], skipDuplicates: true });
-  return raw;
+  }
+  // One that was revoked or ran out is followed by the next in line, reused in its turn. Ends: each turn passes a row that exists.
+  for (let n = 0; ; n++) {
+    const raw = childRaw(secret, parent.id, purpose, refs, n), tokenHash = sha256(raw);
+    const row = await db.linkToken.findUnique({ where: { tokenHash } });
+    if (row && checkToken(row, [purpose], now)) continue;
+    // skipDuplicates: two views at once both find nothing and both insert; the second is a no-op.
+    if (!row) await db.linkToken.createMany({ data: [{ businessId: parent.businessId, purpose, tokenHash, expiresAt, maxUses: TOKEN_RULES[purpose].maxUses, parentId: parent.id, ...refs }], skipDuplicates: true });
+    return raw;
+  }
 }
 
 /** Revoke links and every link handed out under them, all the way down (a hub's quote's deposit link), so none outlives a revoked hub link. */

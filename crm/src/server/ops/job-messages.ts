@@ -7,7 +7,7 @@ import { JOB_MESSAGES, type JobMessageKind } from "../email/sms-templates";
 import { EMAIL_META } from "../email/wording";
 import { env } from "../env";
 import { smsEnabled } from "../sms";
-import { skipNotice, TransitionError } from "../status/visit";
+import { messageStands, skipNotice, TransitionError } from "../status/visit";
 import { peekToken } from "../tokens";
 import { logActivity } from "../records";
 import { visitInvoice } from "./visit-invoice";
@@ -24,14 +24,6 @@ export function messagesFor(v: V, plan: boolean, today = todayLocal()): JobMessa
   if (v.state !== "SCHEDULED" || !day || day < today) return [];
   if (v.snowEventId) return day === today ? ["storm.heads_up"] : [];
   return plan ? [] : ["visit.scheduled", "visit.reminder"];
-}
-
-/** Whether a link texted earlier still has an email to show: the visit may have been reopened, cancelled or lost its day since. */
-function stillShows(kind: JobMessageKind, v: V) {
-  if (v.state === "CANCELLED") return false;
-  if (kind === "visit.done") return v.state === "COMPLETED";
-  if (kind === "visit.skipped") return v.state === "SKIPPED" && !!skipNotice(v.skipReason);
-  return kind === "visit.on_my_way" || kind === "storm.heads_up" || !!v.scheduledDate;
 }
 
 /** The confirmation is made from what was booked, which only the first one's row has. */
@@ -70,9 +62,11 @@ export async function sendJobMessage(user: Actor, i: { jobId: string; kind: JobM
 
     // A double click, even one either side of the minute in the key. A corrected address or number is a new recipient.
     const to = (i.via === "SMS" ? c.phone : c.email)?.trim() ?? "";
-    const key = `resend:${i.via}:${i.kind}:${ref.entityId}:${to}:`;
-    if (await tx.emailMessage.count({ where: { businessId, dedupeKey: { startsWith: key }, createdAt: { gte: new Date(Date.now() - 60_000) } } })) return;
-    const dedupeKey = key + Math.floor(Date.now() / 60_000);
+    // Read from the history, which also has the sends that let a waiting email go. One at a time, so two at once can't both find nothing.
+    const key = `resend:${i.via}:${i.kind}:${ref.entityId}:${to}:`, reason = `${EMAIL_META[i.kind].label}, ${i.via === "SMS" ? "link by text" : "by email"}`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+    if (await tx.activityEvent.count({ where: { businessId, type: "message.resent", entityId: ref.entityId, at: { gte: new Date(Date.now() - 60_000) }, AND: [{ data: { path: ["reason"], equals: reason } }, { data: { path: ["to"], equals: to } }] } })) return;
+    const dedupeKey = key + Date.now();
 
     if (i.via === "SMS") {
       if (!smsEnabled()) throw new TransitionError("Texting isn't set up yet (Telnyx key missing)");
@@ -83,13 +77,13 @@ export async function sendJobMessage(user: Actor, i: { jobId: string; kind: JobM
       // The first one hasn't gone yet ("all done" is held 5 minutes for photos): that one goes now, so they don't get two.
       // A booking's is held until its route has been looked at, so it keeps its time.
       const waiting = { businessId, template: i.kind, entityId: ref.entityId, to, status: "QUEUED" as const };
-      const held = booking ? await tx.emailMessage.count({ where: waiting }) : (await tx.emailMessage.updateMany({ where: waiting, data: { nextAttemptAt: new Date() } })).count;
+      const held = booking ? await tx.emailMessage.count({ where: waiting }) : (await tx.emailMessage.updateMany({ where: waiting, data: { nextAttemptAt: new Date(), priority: 3 } })).count;
       if (!held) {
         const props = booking ? first!.props : i.kind === "visit.done" ? { visitId: v.id, invoiceId: (await visitInvoice(tx, businessId, v))?.id ?? null } : { visitId: v.id };
         await enqueue(tx, { businessId, template: i.kind, to, replyTo: env.helpEmail, priority: 3, props: props as never, dedupeKey, clientId: c.id, ...ref });
       }
     }
-    await logActivity(tx, { businessId, type: "message.resent", ...ref, actorType: "USER", actorUserId: user.id, clientId: c.id, jobId: job.id, data: { reason: `${EMAIL_META[i.kind].label}, ${i.via === "SMS" ? "link by text" : "by email"}` } });
+    await logActivity(tx, { businessId, type: "message.resent", ...ref, actorType: "USER", actorUserId: user.id, clientId: c.id, jobId: job.id, data: { reason, to } });
   });
   kickOutbox();
 }
@@ -106,7 +100,7 @@ export async function viewMessage(raw: string) {
     props = m.props;
   } else {
     const v = visitId ? await db.visit.findFirst({ where: { id: visitId, businessId }, include: { job: { select: { client: { select: { email: true } } } } } }) : null;
-    if (!v || !stillShows(kind, v)) return null;
+    if (!v || !messageStands(kind, v)) return null;
     props = { visitId: v.id }; // "all done" works out its invoice now
     to = v.job.client.email;
   }

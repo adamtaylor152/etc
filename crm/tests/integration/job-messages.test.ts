@@ -5,7 +5,9 @@ import { db } from "@/server/db";
 import { renderSms } from "@/server/email/sms-templates";
 import { jobMessages, messagesFor, sendJobMessage, viewMessage } from "@/server/ops/job-messages";
 import { transitionVisit } from "@/server/ops/visits";
-import { mintToken, revokeTokens } from "@/server/tokens";
+import { childToken, mintToken, revokeTokens } from "@/server/tokens";
+import { sendOne } from "@/server/email/outbox";
+import { messageStands } from "@/server/status/visit";
 
 const tag = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const today = todayLocal();
@@ -60,6 +62,11 @@ describe("sending one again", () => {
     const now = await s.mail("visit.done");
     expect(now).toHaveLength(1);
     expect(+now[0].nextAttemptAt).toBeLessThanOrEqual(Date.now());
+    expect(now[0].priority).toBe(3);
+    await db.emailMessage.update({ where: { id: held.id }, data: { status: "SENDING" } });
+    await s.send("visit.done"); // a second click while it goes out
+    expect(await s.mail("visit.done")).toHaveLength(1);
+    await db.activityEvent.updateMany({ where: { businessId: s.businessId, type: "message.resent" }, data: { at: new Date(Date.now() - 120_000) } });
     await db.emailMessage.update({ where: { id: held.id }, data: { status: "SENT", sentAt: new Date() } });
     await s.send("visit.done");
     const inv = await db.invoice.findFirstOrThrow({ where: { businessId: s.businessId } });
@@ -108,9 +115,57 @@ describe("the link by text", () => {
   it("another kind of link doesn't open it, and nobody is texted who hasn't agreed", async () => {
     const s = await setup({ smsOptIn: false });
     expect(await viewMessage(await mintToken(db, s.businessId, "VISIT_REPORT", { visitId: s.visit.id }))).toBeNull();
+    vi.stubEnv("TELNYX_API_KEY", ""); // whatever .env has
     await expect(s.send("visit.scheduled", "SMS")).rejects.toThrow("Texting isn't set up");
     texting();
     await expect(s.send("visit.scheduled", "SMS")).rejects.toThrow("hasn't agreed to texts");
     expect(await db.activityEvent.count({ where: { businessId: s.businessId, type: "message.resent" } })).toBe(0);
+  });
+});
+
+describe("what changes in between", () => {
+  it("two clicks at once send one", async () => {
+    const s = await setup();
+    await Promise.all([s.send("visit.scheduled"), s.send("visit.scheduled"), s.send("visit.scheduled")]);
+    expect(await s.mail("visit.scheduled")).toHaveLength(1);
+  });
+
+  it("reopening takes back what was sent by hand and hasn't gone, without emailing an invoice they already have", async () => {
+    texting();
+    const s = await setup();
+    await transitionVisit(s.owner, s.visit.id, "EN_ROUTE");
+    await s.send("visit.on_my_way", "SMS");
+    const omw = (await s.mail("sms.email_link"))[0];
+    await transitionVisit(s.owner, s.visit.id, "SCHEDULED");
+    expect(await s.mail("sms.email_link")).toHaveLength(0);
+    await db.emailMessage.create({ data: { ...omw, cc: [], props: omw.props as object, status: "SENDING" } }); // it was being tried at that moment
+    await sendOne(omw);
+    expect((await s.mail("sms.email_link"))[0]).toMatchObject({ status: "SUPPRESSED" });
+
+    await transitionVisit(s.owner, s.visit.id, "COMPLETED");
+    await db.emailMessage.updateMany({ where: { businessId: s.businessId, template: "visit.done" }, data: { status: "SENT", sentAt: new Date() } });
+    await s.send("visit.done");
+    expect(await s.mail("visit.done")).toHaveLength(2);
+    await db.visitCharge.updateMany({ where: { visitId: s.visit.id }, data: { invoiceLineItemId: null } });
+    await transitionVisit(s.owner, s.visit.id, "SCHEDULED");
+    expect(await s.mail("visit.done")).toMatchObject([{ status: "SENT" }]);
+    expect(await s.mail("invoice.sent")).toHaveLength(0);
+  });
+
+  it("an on-our-way link outlives the arrival, not a reopen", () => {
+    const v = { skipReason: null, scheduledDate: toDbDate(today) };
+    expect(["EN_ROUTE", "IN_PROGRESS", "COMPLETED", "SCHEDULED", "SKIPPED", "CANCELLED"].map((state) => messageStands("visit.on_my_way", { ...v, state }))).toEqual([true, true, true, false, false, false]);
+  });
+
+  it("a link inside the page that ran out before the page did is replaced once, not on every view", async () => {
+    vi.stubEnv("MEDIA_SIGNING_SECRET", "test-secret-test-secret-test-secret");
+    const s = await setup();
+    await mintToken(db, s.businessId, "MESSAGE_VIEW", { visitId: s.visit.id });
+    const parent = await db.linkToken.findFirstOrThrow({ where: { businessId: s.businessId } }), later = new Date(Date.now() + 20 * 864e5);
+    const get = (now?: Date) => childToken(db, parent, "VISIT_CONFIRM", { visitId: s.visit.id }, now);
+    const first = await get(), second = await get(later);
+    expect(second).not.toBe(first);
+    expect(await get(later)).toBe(second);
+    expect(await db.linkToken.count({ where: { parentId: parent.id } })).toBe(2);
   });
 });

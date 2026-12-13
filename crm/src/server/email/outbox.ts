@@ -12,6 +12,7 @@ import { clip, sendSms, smsEnabled, smsFrom, toE164 } from "../sms";
 import { logoPath } from "../media";
 import { pushAlongside, sendPush } from "../push";
 import { parseSettings } from "../settings";
+import { messageStands } from "../status/visit";
 import { mailStore, type Mail } from "@/emails/ui";
 import { queueOnce } from "./queue";
 import { renderSms, type smsTemplates, type SmsTemplateName } from "./sms-templates";
@@ -100,7 +101,18 @@ export async function attachmentsFor(m: Pick<EmailMessage, "template" | "props" 
   }
 }
 
-async function sendOne(m: EmailMessage) {
+/** Sent by hand from a job, and not true any more: its visit was reopened or cancelled between tries. */
+async function overtaken(m: EmailMessage) {
+  if (!m.dedupeKey?.startsWith("resend:") || m.entityType !== "Visit" || !m.entityId) return false;
+  const v = await db.visit.findUnique({ where: { id: m.entityId }, select: { state: true, skipReason: true, scheduledDate: true } });
+  return !v || !messageStands(m.template === "sms.email_link" ? (m.props as { kind: string }).kind : m.template, v);
+}
+
+export async function sendOne(m: EmailMessage) {
+  if (await overtaken(m)) {
+    await db.emailMessage.update({ where: { id: m.id }, data: { status: "SUPPRESSED", lastError: "the visit changed before this was sent" } });
+    return;
+  }
   if (m.template.startsWith("sms.")) return sendText(m);
   if (m.template.startsWith("push.")) return sendPush(m, MAX_ATTEMPTS);
   const tx = mailer();
