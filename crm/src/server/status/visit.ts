@@ -42,6 +42,15 @@ export function skipNotice(reason: string | null | undefined, on?: readonly stri
   return n && (!on || on.includes(reason!)) ? n : null;
 }
 
+/** Whether a message about a visit, sent by hand earlier (ops/job-messages.ts), is still true of it: it may have been reopened, cancelled or lost its day since. Pure, unit-tested. */
+export function messageStands(kind: string, v: { state: string; skipReason: string | null; scheduledDate: Date | null }) {
+  if (v.state === "CANCELLED") return false;
+  if (kind === "visit.done") return v.state === "COMPLETED";
+  if (kind === "visit.skipped") return v.state === "SKIPPED" && !!skipNotice(v.skipReason);
+  if (kind === "visit.on_my_way") return v.state !== "SCHEDULED" && v.state !== "SKIPPED"; // a link opened after they got there still shows
+  return kind === "storm.heads_up" || !!v.scheduledDate;
+}
+
 /** A refusal in plain words. `field`: the form field it is about. `confirm`: it goes ahead if they say yes to this. */
 export class TransitionError extends Error {
   constructor(message: string, readonly field?: string, readonly confirm?: string) { super(message); }

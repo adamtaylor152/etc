@@ -3,7 +3,7 @@
 import { BOUNCED, markBounced, permanentRejection } from "./bounce";
 import { render, toPlainText } from "@react-email/render";
 import nodemailer, { type Transporter } from "nodemailer";
-import type { EmailMessage, Prisma } from "@/generated/prisma/client";
+import type { EmailMessage, LinkToken, Prisma } from "@/generated/prisma/client";
 import type { RecordLink } from "../conversations";
 import { db, type Db } from "../db";
 import { env } from "../env";
@@ -12,6 +12,7 @@ import { clip, sendSms, smsEnabled, smsFrom, toE164 } from "../sms";
 import { logoPath } from "../media";
 import { pushAlongside, sendPush } from "../push";
 import { parseSettings } from "../settings";
+import { messageStands } from "../status/visit";
 import { mailStore, type Mail } from "@/emails/ui";
 import { queueOnce } from "./queue";
 import { renderSms, type smsTemplates, type SmsTemplateName } from "./sms-templates";
@@ -63,12 +64,12 @@ function mailer() {
 /**
  * Settings › Messages is applied here, for every template: the logo and colour always, and for client emails the owner's
  * own subject, opening and closing. `subject` is null unless the owner set one: it needs the same {{variables}} as the
- * body, so it is worked out now rather than when the email was queued.
+ * body, so it is worked out now rather than when the email was queued. `view`: it is being shown as a web page, under this link.
  */
-export async function renderMessage(m: Pick<EmailMessage, "template" | "props" | "businessId" | "to">) {
+export async function renderMessage(m: Pick<EmailMessage, "template" | "props" | "businessId" | "to">, view?: LinkToken) {
   const t = templates[m.template as TemplateName];
   if (!t) throw new Error(`unknown template ${m.template}`);
-  const el = await (t.render as (p: unknown, c: { businessId: string; to: string }) => Promise<React.ReactElement>)(m.props, { businessId: m.businessId, to: m.to });
+  const el = await (t.render as (p: unknown, c: { businessId: string; to: string; view?: LinkToken }) => Promise<React.ReactElement>)(m.props, { businessId: m.businessId, to: m.to, view });
   // A preview or "send me a test" stands in for the template it names, with the wording from the editor (saved or not).
   const test = m.template === "owner.template_test" ? (m.props as PropsOf<"owner.template_test">) : null;
   const key = test?.template ?? m.template;
@@ -100,7 +101,18 @@ export async function attachmentsFor(m: Pick<EmailMessage, "template" | "props" 
   }
 }
 
-async function sendOne(m: EmailMessage) {
+/** Sent by hand from a job, and not true any more: its visit was reopened or cancelled between tries. */
+async function overtaken(m: EmailMessage) {
+  if (!m.dedupeKey?.startsWith("resend:") || m.entityType !== "Visit" || !m.entityId) return false;
+  const v = await db.visit.findUnique({ where: { id: m.entityId }, select: { state: true, skipReason: true, scheduledDate: true } });
+  return !v || !messageStands(m.template === "sms.email_link" ? (m.props as { kind: string }).kind : m.template, v);
+}
+
+export async function sendOne(m: EmailMessage) {
+  if (await overtaken(m)) {
+    await db.emailMessage.update({ where: { id: m.id }, data: { status: "SUPPRESSED", lastError: "the visit changed before this was sent" } });
+    return;
+  }
   if (m.template.startsWith("sms.")) return sendText(m);
   if (m.template.startsWith("push.")) return sendPush(m, MAX_ATTEMPTS);
   const tx = mailer();
@@ -222,7 +234,7 @@ async function sendText(m: EmailMessage) {
 // Quiet hours for texts: 9 p.m. to 8 a.m. Calgary time. Texts sent as the crew works go at once (a storm run can start
 // at 5 a.m. and "on my way" is no use at 8); everything automatic waits for 8 a.m.
 const TEXT_HOURS = { from: 8, to: 21 };
-const LIVE_TEXTS: ReadonlySet<string> = new Set<SmsTemplateName>(["sms.on_my_way", "sms.visit_done", "sms.visit_skipped", "sms.storm_heads_up", "sms.hub_link", "sms.photo_link", "sms.booking_confirmed"]);
+const LIVE_TEXTS: ReadonlySet<string> = new Set<SmsTemplateName>(["sms.on_my_way", "sms.visit_done", "sms.visit_skipped", "sms.storm_heads_up", "sms.hub_link", "sms.photo_link", "sms.booking_confirmed", "sms.email_link"]);
 // Queued for a time their caller already chose by its own hours (Marketing; missed-call text-back hours): the first try keeps it.
 const SELF_TIMED: ReadonlySet<string> = new Set<SmsTemplateName>(["sms.campaign", "sms.missed_call"]);
 

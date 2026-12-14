@@ -201,13 +201,17 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
     const skipKeys = [`visit:${visitId}:skipped`, `visit:${visitId}:sms-skipped`, `visit:${visitId}:sms-done`];
     if (to === "SCHEDULED") {
       // The row as it was when it went: a send leaving its invoice to this email at the same moment is either in it, or finds it gone.
-      const [gone] = await tx.$queryRaw<{ props: DoneProps }[]>`DELETE FROM "EmailMessage" WHERE "businessId" = ${user.businessId} AND "dedupeKey" = ${`visit:${visitId}:done`} AND status = 'QUEUED' RETURNING props`;
-      const held = gone?.props;
+      // One sent again by hand (job-messages.ts) can be carrying the invoice too.
+      const gone = await tx.$queryRaw<{ props: DoneProps }[]>`DELETE FROM "EmailMessage" WHERE "businessId" = ${user.businessId} AND status = 'QUEUED'
+        AND ("dedupeKey" = ${`visit:${visitId}:done`} OR (template = 'visit.done' AND "entityId" = ${visitId} AND "dedupeKey" LIKE 'resend:%')) RETURNING props`;
+      const held = gone.find((m) => m.props.invoiceId)?.props;
+      await tx.emailMessage.deleteMany({ where: { businessId: user.businessId, entityId: visitId, dedupeKey: { startsWith: "resend:" }, status: "QUEUED" } });
       await tx.emailMessage.deleteMany({ where: { businessId: user.businessId, dedupeKey: { in: skipKeys }, status: "QUEUED" } });
       // That email was to carry an invoice nobody has seen. Made by Done: taken back, and the next Done makes a new one.
       // The owner's own: it goes out by itself.
       const inv = held?.invoiceId ? await tx.invoice.findFirst({ where: { id: held.invoiceId, status: "AWAITING_PAYMENT", amountPaidCents: 0, payments: { none: {} } } }) : null;
-      if (inv && !(await tx.activityEvent.count({ where: { entityType: "Invoice", entityId: inv.id, type: "invoice.sent" } }))) {
+      if (inv && !(await tx.activityEvent.count({ where: { entityType: "Invoice", entityId: inv.id, type: "invoice.sent" } }))
+        && !(await tx.emailMessage.count({ where: { businessId: user.businessId, template: "visit.done", status: { in: ["SENT", "SENDING"] }, props: { path: ["invoiceId"], equals: inv.id } } }))) {
         if (held!.auto) await voidInvoice(user, inv.id, "The visit was reopened before this was sent", tx); else await sendInvoice({ id: null, businessId: user.businessId }, inv.id, tx); // no actor: a client with no email doesn't stop the reopen
       }
       // A price already billed (sent, part-paid, covered by a credit) is the owner's to keep or take back: tell them.

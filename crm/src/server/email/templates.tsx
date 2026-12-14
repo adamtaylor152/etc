@@ -27,7 +27,8 @@ import { renewable } from "../ops/jobs";
 import { CampaignEmail } from "@/emails/campaign";
 import { clickUrl, openPixelUrl, RENEW_LINK, unsubscribeUrl, type Block } from "../ops/campaigns";
 import { env } from "../env";
-import { mintAppCode, mintToken } from "../tokens";
+import { childToken, mintAppCode, mintToken } from "../tokens";
+import type { LinkToken, TokenPurpose } from "@/generated/prisma/client";
 import { parseTiers } from "../snow/tiers";
 import { optionLines, optionTotals, quoteOptions } from "../status/quote";
 import { addOns, currentCharge, dollars, SIZES, type Pending } from "../ops/drive-size";
@@ -37,7 +38,11 @@ import { loadStatement, type StatementRange } from "../statement";
 import { samples } from "./samples";
 import type { EmailKey, Wording } from "./wording";
 
-type Ctx = { businessId: string; to: string };
+/** `view`: shown as a web page under this link (ops/job-messages.ts), not sent. */
+type Ctx = { businessId: string; to: string; view?: LinkToken };
+/** A link in a client email. On the web page it hangs off the link the page was opened with: the same one each view, gone when that is. */
+const linkIn = (ctx: Pick<Ctx, "businessId" | "view">, purpose: TokenPurpose, refs: Parameters<typeof mintToken>[3]) =>
+  ctx.view ? childToken(db, ctx.view, purpose, refs!) : mintToken(db, ctx.businessId, purpose, refs);
 // attachments: PDFs made at send time, like the body (the outbox row only stores {template, props}).
 type Template<P> = { subject: (p: P) => string; render: (p: P, ctx: Ctx) => Promise<ReactElement>; attachments?: (p: P, ctx: Ctx) => Promise<(PdfFile | null)[]> };
 
@@ -75,7 +80,7 @@ const bookingConfirmation: Template<Confirmation> = {
   async render(p, ctx) {
     // Something needs quoting: give them a link to send photos (minted now, so no raw token is stored).
     const uploadUrl = p.wantsPhotos && p.requestId
-      ? `${env.appUrl}/u/${await mintToken(db, ctx.businessId, "PHOTO_UPLOAD", { requestId: p.requestId })}` : undefined;
+      ? `${env.appUrl}/u/${await linkIn(ctx, "PHOTO_UPLOAD", { requestId: p.requestId })}` : undefined;
     return <BookingConfirmation {...p} uploadUrl={uploadUrl} />;
   },
 };
@@ -104,9 +109,9 @@ const visitDone: Template<DoneProps> = {
       include: { job: { include: { client: true, lineItems: true } }, property: true, extras: true, attachments: PHOTOS },
     });
     const asked = carsPlanned(v.job, { ...v, overrides: parseOverrides(v.lineOverrides) }, v.extras), cars = Math.min(asked, v.carsCleared ?? asked);
-    const report = await mintToken(db, ctx.businessId, "VISIT_REPORT", { visitId: v.id, clientId: v.job.clientId });
+    const report = await linkIn(ctx, "VISIT_REPORT", { visitId: v.id, clientId: v.job.clientId });
     const inv = await carriedInvoice(db, ctx.businessId, p, v);
-    const video = await beforeAfter(v, v.attachments);
+    const video = await beforeAfter(v, v.attachments, { make: !ctx.view }); // a page doesn't wait for one to be made
     const snow = v.job.kind === "SNOW_PLAN" || v.job.title.startsWith("Snow"), mins = onSite(v.arrivedAt, v.completedAt);
     return (
       <VisitDone
@@ -122,7 +127,7 @@ const visitDone: Template<DoneProps> = {
         photos={v.attachments.map((a) => ({ kind: a.kind as "BEFORE" | "AFTER", url: env.appUrl + signedMediaPath(a.id, "md") }))}
         video={video && { gif: env.appUrl + video.gif, upright: video.upright, playable: !!video.mp4 }}
         reportUrl={`${env.appUrl}/v/${report}`} site={env.siteUrl} phone={env.phone}
-        d={inv && await invoiceData(inv.id, ctx.businessId)} paid={inv?.status === "PAID"}
+        d={inv && await invoiceData(inv.id, ctx.businessId, ctx.view)} paid={inv?.status === "PAID"}
       />
     );
   },
@@ -140,11 +145,11 @@ const photoUploadRequest: Template<{ requestId: string; name: string; services: 
   },
 };
 
-async function invoiceData(invoiceId: string, businessId: string): Promise<InvoiceEmailData> {
+async function invoiceData(invoiceId: string, businessId: string, view?: LinkToken): Promise<InvoiceEmailData> {
   const inv = await db.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { client: true, lineItems: { orderBy: { sortOrder: "asc" } } } });
   const biz = await db.business.findUniqueOrThrow({ where: { id: businessId } });
   const t = invoiceTotals([inv.subtotalCents], inv.discountCents, biz);
-  const raw = await mintToken(db, businessId, "INVOICE", { invoiceId: inv.id, clientId: inv.clientId });
+  const raw = await linkIn({ businessId, view }, "INVOICE", { invoiceId: inv.id, clientId: inv.clientId });
   const owing = inv.status === "AWAITING_PAYMENT" && inv.totalCents > inv.amountPaidCents;
   const tips = owing && inv.kind === "STANDARD" && parseSettings(biz.settings).tipsEnabled ? tipOptions(inv.totalCents) : [];
   return {
@@ -352,13 +357,13 @@ const hubLink: Template<{ clientId: string }> = {
   },
 };
 
-async function scheduledEmail(visitId: string, reminder: boolean) {
+async function scheduledEmail(visitId: string, reminder: boolean, ctx: Ctx) {
   const v = await db.visit.findUniqueOrThrow({ where: { id: visitId }, include: { job: { include: { client: true } }, property: true } });
-  const confirmUrl = reminder ? `${env.appUrl}/c/${await mintToken(db, v.businessId, "VISIT_CONFIRM", { visitId: v.id, clientId: v.job.clientId })}` : undefined;
+  const confirmUrl = reminder ? `${env.appUrl}/c/${await linkIn(ctx, "VISIT_CONFIRM", { visitId: v.id, clientId: v.job.clientId })}` : undefined;
   return <VisitScheduled name={clientName(v.job.client)} what={v.job.title} date={prettyDate(dateOnly(v.scheduledDate))} address={v.property.formatted} reminder={reminder} when={dayWord(dateOnly(v.scheduledDate) ?? todayLocal())} site={env.siteUrl} phone={env.phone} confirmUrl={confirmUrl} />;
 }
-const visitScheduled: Template<{ visitId: string }> = { subject: () => "You're booked with etc.", render: (p) => scheduledEmail(p.visitId, false) };
-const visitReminder: Template<{ visitId: string }> = { subject: () => "Reminder: etc. is coming soon", render: (p) => scheduledEmail(p.visitId, true) };
+const visitScheduled: Template<{ visitId: string }> = { subject: () => "You're booked with etc.", render: (p, ctx) => scheduledEmail(p.visitId, false, ctx) };
+const visitReminder: Template<{ visitId: string }> = { subject: () => "Reminder: etc. is coming soon", render: (p, ctx) => scheduledEmail(p.visitId, true, ctx) };
 
 const reviewRequest: Template<{ clientId: string; reviewId?: string; followUp?: boolean }> = {
   subject: (p) => (p.followUp ? "Still happy to hear how we did" : "How did we do?"),

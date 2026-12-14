@@ -29,6 +29,7 @@ enum TokenPurpose {
   VISIT_CONFIRM
   PRICE_CHANGE
   APP_CODE // the 6-digit code the phone app signs in with (src/app/api/app/login)
+  MESSAGE_VIEW // a job email as a web page: redirectPath names the template
 }
 
 // Driveway size: sets the snow price (standard = 1-2 car). Oversized gets a quote.

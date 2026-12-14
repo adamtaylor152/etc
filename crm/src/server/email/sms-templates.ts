@@ -14,6 +14,14 @@ import { dayCount, dayLines } from "../runner";
 import { smsMeta, smsText, type SmsKey } from "./wording";
 import { skipNotice } from "../status/visit";
 
+/** The emails a job can send again. */
+export const JOB_MESSAGES = ["booking.confirmation", "visit.scheduled", "visit.reminder", "storm.heads_up", "visit.on_my_way", "visit.done", "visit.skipped"] as const;
+export type JobMessageKind = (typeof JOB_MESSAGES)[number];
+const LINK_WORDS: Record<JobMessageKind, string> = {
+  "booking.confirmation": "here's your etc. booking confirmation", "visit.scheduled": "you're booked with etc. Here are the details", "visit.reminder": "a reminder of your etc. visit",
+  "storm.heads_up": "snow day! You're on our route today", "visit.on_my_way": "the etc. crew is on the way", "visit.done": "your etc. visit is all done. Photos and details", "visit.skipped": "we couldn't do your visit today. Here's why and what's next",
+};
+
 type Ctx = { businessId: string };
 const first = (n: string) => n.trim().split(" ")[0] || "there";
 /** A text the owner can reword (Settings › Messages): the template supplies the values, wording.ts has the built-in words. */
@@ -74,6 +82,12 @@ export const smsTemplates = {
   "sms.hub_link": async (p: { clientId: string }, ctx: Ctx) => {
     const c = await db.client.findUniqueOrThrow({ where: { id: p.clientId } });
     return `Hi ${first(c.firstName)}, here's your etc. page for visits, invoices and card payments: ${env.appUrl}/hub/${await mintToken(db, ctx.businessId, "CLIENT_HUB", { clientId: c.id })} - etc.`;
+  },
+  // Sent by hand from a job (ops/job-messages.ts): one of its emails as a web page.
+  "sms.email_link": async (p: { kind: JobMessageKind; clientId: string; visitId?: string; requestId?: string }, ctx: Ctx) => {
+    const c = await db.client.findUniqueOrThrow({ where: { id: p.clientId } });
+    const raw = await mintToken(db, ctx.businessId, "MESSAGE_VIEW", { clientId: c.id, visitId: p.visitId, requestId: p.requestId, redirectPath: p.kind });
+    return `Hi ${first(c.firstName)}, ${LINK_WORDS[p.kind]}: ${env.appUrl}/e/${raw} - etc.`;
   },
   // Asked for with the assistant: photos for a quote.
   "sms.photo_link": async (p: { requestId: string }, ctx: Ctx) => {

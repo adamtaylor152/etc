@@ -4,6 +4,7 @@ import { requireOwner } from "@/server/auth";
 import { jobRequireSignature } from "../../signature-actions";
 import { jobChecklistSet } from "../../checklist-actions";
 import { JobCosting } from "@/components/job-costing";
+import { JobMessages } from "@/components/job-messages";
 import { team } from "@/server/schedule";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -58,7 +59,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   const job = await db.job.findUniqueOrThrow({
     where: { id },
     include: {
-      lineItems: { orderBy: { sortOrder: "asc" } }, season: true, request: true, property: { include: { community: true } },
+      lineItems: { orderBy: { sortOrder: "asc" } }, season: true, request: true, client: true, property: { include: { community: true } },
       visits: { orderBy: [{ scheduledDate: { sort: "desc", nulls: "first" } }, { createdAt: "desc" }], include: { charges: true, snowEvent: true, extras: true } },
       invoices: { orderBy: { number: "desc" } },
     },
@@ -146,6 +147,8 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
       {job.sizeHoldAt && !closed && <Notice tone="warn">Off the route: a new driveway price is waiting on {(job.pendingPrice as { quote?: boolean } | null)?.quote ? "your quote" : "the client’s OK"}. <Link href="/snow/sizes" className="underline underline-offset-2">Open Size check</Link></Notice>}
       {sp.made && <Notice tone="good">Job #{job.number} made from the quote.</Notice>}
       {drafts > 0 && <Notice tone="warn">Plan reopened. {drafts === 1 ? "1 instalment that came due while it was ended is now a draft invoice" : `${drafts} instalments that came due while it was ended are now draft invoices`}. Nothing was sent: check {drafts === 1 ? "it" : "them"} below and send {drafts === 1 ? "it" : "them"} yourself.</Notice>}
+      {sp.done === "email" && <Notice tone="good">Email on its way to {job.client.email}.</Notice>}
+      {sp.done === "text" && <Notice tone="good">Link on its way by text to {job.client.phone}.</Notice>}
       {sp.spent && <Notice tone="good">Expense added.</Notice>}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         {/* Left: the work, and what it has earned. */}
@@ -220,6 +223,8 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
               </ul>
             ) : <Empty>{plan ? "Visits appear here when a storm starts." : closed ? "No visits on this job." : "No visits yet. Pick a day above and add the first one."}</Empty>}
           </Card>
+
+          <JobMessages businessId={bid} jobId={job.id} client={job.client} back={here} />
 
           {plan ? (
             <Card title={<>Plan pricing and billing{job.planPausedAt && <span className="ml-2 align-middle"><Badge tone="amber">Paused</Badge></span>}</>} actions={!closed && (
