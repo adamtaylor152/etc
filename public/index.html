@@ -8,7 +8,7 @@
 <link rel="canonical" href="https://etccrew.ca/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="etc.">
-<meta property="og:title" content="Your driveway, cleared. Silas's future, built.">
+<meta property="og:title" content="Your driveway, cleared. Silas' future, built.">
 <meta property="og:description" content="Snow shovelling in Evergreen &amp; SW Calgary: $35 a shovel, $30 every snowfall, tax included. Every job helps Silas get to electrician school.">
 <meta property="og:url" content="https://etccrew.ca/">
 <meta property="og:image" content="https://etccrew.ca/img/og.jpg">
@@ -354,7 +354,7 @@
    "name": "Where does the money go?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "After gas and supplies, it goes into Silas's savings for electrician school. The tracker at the top of this page shows how close he is."
+    "text": "After gas and supplies, it goes into Silas' savings for electrician school. The tracker at the top of this page shows how close he is."
    }
   },
   {
@@ -516,23 +516,29 @@
 
   /* hero: Silas framed on the left, edges softly blended into --snow behind the copy and fund card */
   .hero { position: relative; padding: 0; min-height: min(88vh, 820px); display: flex; align-items: center; overflow: hidden; background: var(--snow); }
-  .hero-media { position: absolute; top: 56px; bottom: 0; left: 0; width: 66%; }
+  .hero-media { position: absolute; top: 56px; bottom: 0; left: -8%; width: 66%; }
   .hero-media img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; display: block; }
   .hero-media::after { content: ""; position: absolute; inset: 0; pointer-events: none;
     background:
-      linear-gradient(90deg, rgba(247,249,252,.6) 0%, rgba(247,249,252,0) 10%, rgba(247,249,252,0) 56%, rgba(247,249,252,.65) 75%, rgba(247,249,252,.94) 90%, var(--snow) 100%),
+      linear-gradient(90deg, rgba(247,249,252,.55) 12%, rgba(247,249,252,0) 20%, rgba(247,249,252,0) 58%, rgba(247,249,252,.6) 76%, rgba(247,249,252,.92) 89%, var(--snow) 99%),
       linear-gradient(to bottom, var(--snow) 0%, rgba(247,249,252,.55) 4%, rgba(247,249,252,0) 15%, rgba(247,249,252,0) 68%, rgba(247,249,252,.8) 88%, var(--snow) 100%); }
   .snow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
-  .hero-inner { position: relative; z-index: 2; width: 100%; display: grid; grid-template-columns: 1fr 1fr; padding-top: 136px; padding-bottom: 140px; }
-  .hero-copy { grid-column: 2; }
-  .hero p.lead { font-size: 1.2rem; color: var(--ink); max-width: 30em; }
-  .hero .ctas { display: flex; flex-wrap: wrap; gap: 12px; margin: 26px 0 18px; }
-  .hero .btn-ghost { background: rgba(255,255,255,.7); }
-  .trust { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: .92rem; color: var(--ink-soft); padding: 0; list-style: none; margin: 0; }
-  .trust li::before { content: "✓ "; color: var(--good); font-weight: 700; }
+  .hero-inner { position: relative; z-index: 2; width: 100%; display: grid; grid-template-columns: 1fr 1fr; padding-top: 136px; padding-bottom: 148px; }
+  .hero-copy { grid-column: 2; max-width: 540px; }
+  .hero-kicker { display: inline-flex; align-items: center; gap: 9px; font-size: .9rem; font-weight: 500; color: var(--ink-soft); margin-bottom: 18px; }
+  .hero-kicker::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--spark); flex: none; }
+  .hero h1 { font-size: clamp(2.1rem, 3.3vw, 3.05rem); line-height: 1.1; letter-spacing: -.03em; color: var(--ink); margin-bottom: 20px; }
+  .hero h1 .hl { color: var(--ink); background: linear-gradient(transparent 66%, rgba(242,177,52,.38) 66%, rgba(242,177,52,.38) 92%, transparent 92%); padding: 0 .06em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .hero p.lead { font-size: 1.07rem; line-height: 1.65; color: var(--ink-soft); max-width: 46ch; margin-bottom: 0; }
+  .hero p.lead strong { color: var(--ink); font-weight: 600; }
+  .hero .ctas { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 24px; margin: 28px 0 30px; }
+  .hero .btn-primary { padding: 14px 26px; box-shadow: 0 10px 24px -10px rgba(29,111,216,.55); }
+  .hero-link { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: .98rem; color: var(--ink); text-decoration: none; border-bottom: 1.5px solid rgba(20,33,61,.25); padding-bottom: 2px; transition: border-color .15s, color .15s; }
+  .hero-link:hover { color: var(--brand); border-color: var(--brand); }
+  .trust { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: .86rem; color: var(--ink-soft); padding: 18px 0 0; border-top: 1px solid var(--line); list-style: none; margin: 0; }
   @media (max-width: 900px) {
     .hero { display: block; min-height: 0; padding-top: 76px; }
-    .hero-media { position: relative; top: 0; width: 100%; height: 54vh; min-height: 320px; max-height: 480px; }
+    .hero-media { position: relative; top: 0; left: 0; width: 100%; height: 54vh; min-height: 320px; max-height: 480px; }
     .hero-media img { object-position: 50% 15%; }
     .hero-media::after {
       background:
@@ -703,12 +709,12 @@
     <canvas class="snow" id="snow" aria-hidden="true"></canvas>
     <div class="wrap hero-inner">
       <div class="hero-copy">
-        <span class="eyebrow">Snow shovelling · Evergreen &amp; SW Calgary</span>
-        <h1>Your driveway, cleared.<br><span class="hl">Silas's future, built.</span></h1>
-        <p class="lead">Silas is a local teen who, with a few friends, does snow removal and odd jobs around the neighbourhood. After gas and supplies, what we earn goes toward one goal: his electrician school.</p>
+        <div class="hero-kicker">Evergreen &amp; SW Calgary · Snow shovelling</div>
+        <h1>Your driveway, cleared.<br><span class="hl">Silas' future</span>, built.</h1>
+        <p class="lead">Silas is a local teen who, with a few friends, does snow removal and odd jobs around the neighbourhood. After gas and supplies, what we earn goes toward one goal: <strong>his electrician school</strong>.</p>
         <div class="ctas">
           <a class="btn btn-primary" href="book.html">Book a shovel — $35</a>
-          <a class="btn btn-ghost" href="#story">Read Silas's story</a>
+          <a class="hero-link" href="#story">Read Silas' story <span aria-hidden="true">→</span></a>
         </div>
         <ul class="trust">
           <li>7+ years working alongside Dad</li>
@@ -726,7 +732,7 @@
         <div>
           <div class="fund-top">
             <span class="badge" id="fund-status">Just getting started</span>
-            <span class="fund-goal" id="fund-title">Silas's tuition goal</span>
+            <span class="fund-goal" id="fund-title">Silas' tuition goal</span>
           </div>
           <div style="margin-top:14px">
             <span class="fund-raised" id="fund-raised">$0</span>
@@ -739,7 +745,7 @@
             <span id="fund-pct">0% there</span>
             <span id="fund-jobs">0 jobs booked</span>
           </div>
-          <p class="fund-note">This isn't a donation page — it's a scoreboard. Every job you book moves the bar. We update it by hand as the money goes into Silas's school savings.</p>
+          <p class="fund-note">This isn't a donation page — it's a scoreboard. Every job you book moves the bar. We update it by hand as the money goes into Silas' school savings.</p>
         </div>
         <div class="chart" id="fund-chart"></div>
       </aside>
@@ -913,7 +919,7 @@
       <span class="eyebrow">Questions</span>
       <h2>Good to know</h2>
       <details><summary>Do you come to my neighbourhood?</summary><p>Most likely. We're based in Evergreen and cover southwest and south Calgary, plus lake, estate and inner-city communities like Lake Bonavista, Mount Royal, Elbow Park, Britannia, Aspen Woods and Springbank Hill. See the full list under Service area, or just call and ask.</p></details>
-      <details><summary>Where does the money go?</summary><p>After gas and supplies, it goes into Silas's savings for electrician school. The tracker at the top of this page shows how close he is.</p></details>
+      <details><summary>Where does the money go?</summary><p>After gas and supplies, it goes into Silas' savings for electrician school. The tracker at the top of this page shows how close he is.</p></details>
       <details><summary>How soon do you come after it snows?</summary><p>We start as the snow tapers off or stops. Every-snowfall customers come first: we aim for the same day, and within 24 hours after the snow stops. One-time bookings are done as soon as we can after that. These are goals, not guarantees, since deep storms and safety can slow us down.</p></details>
       <details><summary>How much snow before you come?</summary><p>2 cm on the every-snowfall plan, unless you ask for something different. Calgary wants the sidewalk cleared within 24 hours after snow stops, however little falls, and that stays the owner's responsibility, so ask us for a lower trigger if you'd like.</p></details>
       <details><summary>What if a storm lasts more than a day?</summary><p>A snowfall is snow in a 24-hour period, so each further 24 hours is another snowfall. We come about once every 24 hours, and once at the end, if enough new snow has fallen since we last cleared. Each visit is charged. Prefer one visit? Just tell us.</p></details>
