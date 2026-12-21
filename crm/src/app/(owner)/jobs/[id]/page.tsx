@@ -340,9 +340,9 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
 
           <Card title="Photos">
             <div className="mb-3 grid grid-cols-3 gap-2">
-              <PhotoUploader endpoint="/api/uploads" fields={{ jobId: job.id, kind: "BEFORE" }} label="Before" camera={false} />
-              <PhotoUploader endpoint="/api/uploads" fields={{ jobId: job.id, kind: "AFTER" }} label="After" camera={false} />
-              <PhotoUploader endpoint="/api/uploads" fields={{ jobId: job.id, kind: "OTHER" }} label="Other" camera={false} />
+              <PhotoUploader endpoint="/api/uploads" fields={{ jobId: job.id, kind: "BEFORE" }} label="Before" />
+              <PhotoUploader endpoint="/api/uploads" fields={{ jobId: job.id, kind: "AFTER" }} label="After" />
+              <PhotoUploader endpoint="/api/uploads" fields={{ jobId: job.id, kind: "OTHER" }} label="Other" />
             </div>
             {photos.length ? <Gallery photos={photos} back={here} /> : <p className="max-w-[70ch] text-sm text-ink-soft">Add as many before and after photos as you like, here or on each visit. Photos the client sent with their request show here too.</p>}
           </Card>

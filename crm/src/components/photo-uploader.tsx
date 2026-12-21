@@ -22,8 +22,8 @@ export async function shrink(file: File): Promise<Blob> {
 
 const MAX = 30; // ponytail: one request per photo, so this only bounds a single pick; the servers cap totals
 
-export function PhotoUploader({ endpoint, fields = {}, label, camera = true, done, geo = false }: {
-  endpoint: string; fields?: Record<string, string>; label: string; camera?: boolean; done?: string; geo?: boolean;
+export function PhotoUploader({ endpoint, fields = {}, label, done, geo = false }: {
+  endpoint: string; fields?: Record<string, string>; label: string; done?: string; geo?: boolean;
 }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
@@ -64,7 +64,7 @@ export function PhotoUploader({ endpoint, fields = {}, label, camera = true, don
       <label className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-blue/50 bg-blue/5 px-4 text-sm font-semibold text-blue-deep hover:border-blue hover:bg-blue/10 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-blue ${busy ? "cursor-progress opacity-60" : ""}`}>
         <Camera className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />{busy ? "Uploading…" : label}
         <input ref={input} type="file" accept="image/*" multiple disabled={busy} className="sr-only"
-          {...(camera ? { capture: "environment" as const } : {})} onChange={(e) => upload(e.target.files)} />
+          onChange={(e) => upload(e.target.files)} />
       </label>
       {status && <p className="mt-1.5 text-center text-xs text-ink-soft" aria-live="polite">{status}</p>}
     </div>

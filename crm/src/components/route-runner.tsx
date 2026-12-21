@@ -239,7 +239,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
     if (!files?.length || !cur) return;
     for (const f of files) await photoQueue("add", { id: crypto.randomUUID(), visitId: cur.visitId, by: me, kind: camKind.current, blob: await shrink(f) });
     if (cam.current) cam.current.value = "";
-    setMsg(`${camKind.current === "BEFORE" ? "Before" : "After"} photo saved${navigator.onLine ? "" : " (sends when you have signal)"}`);
+    setMsg(`${files.length > 1 ? `${files.length} ` : ""}${camKind.current === "BEFORE" ? "Before" : "After"} photo${files.length > 1 ? "s" : ""} saved${navigator.onLine ? "" : " (sends when you have signal)"}`);
     await countPending();
     void flush();
   }
@@ -342,7 +342,8 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
             {cur.checklist || cur.sign ? <button type="button" onClick={() => setForms(cur.visitId)} className={`${tile} col-span-2`}><ClipboardCheck className="size-5" aria-hidden />Checklist and signature</button>
               : cur.more && <a href={`/stop/${cur.visitId}`} className={`${tile} col-span-2`}><ClipboardCheck className="size-5" aria-hidden />Checklist and signature</a>}
           </div>
-          <input ref={cam} type="file" accept="image/*" capture="environment" multiple className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => addPhoto(e.target.files)} />
+          {/* No `capture`: it forces the camera, one shot a tap. Without it the phone offers the camera or the library, several at once (stairs, walk, driveway). */}
+          <input ref={cam} type="file" accept="image/*" multiple className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => addPhoto(e.target.files)} />
 
           <div className="mt-4 border-t border-white/10 pt-4">
             {(cur.state === "SCHEDULED" || cur.state === "EN_ROUTE") && (
