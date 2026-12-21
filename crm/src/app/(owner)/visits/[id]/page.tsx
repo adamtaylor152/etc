@@ -250,7 +250,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
                   <form action={visitTransition} className="flex-1 space-y-3">
                     {hidden("COMPLETED")}<GeoFields />
                     {deepNote && <Notice>{deepNote} The crew are asked to measure it before Done.</Notice>}
-                    {(isSnowVisit(v) || v.job.title.startsWith("Snow") || deepNote) && (
+                    {(isSnowVisit(v) || deepNote) && (
                       <Field label="Snow depth (cm, optional)">
                         <Input name="depthCm" type="number" inputMode="numeric" min={0} max={300} defaultValue={v.depthCm ?? ""} placeholder={v.snowEvent?.measuredCm != null ? `Storm: ${v.snowEvent.measuredCm}` : undefined} />
                       </Field>
@@ -311,7 +311,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
             ]} />
             {sp.done === "depth" && <div className="mt-3"><Notice tone="good">Depth corrected. This visit’s charges go by it.</Notice></div>}
             {v.state === "COMPLETED" && deepNote && <div className="mt-3"><Notice tone="warn">{deepNote} No depth was entered at this visit: correct it here if it was deep.</Notice></div>}
-            {v.state === "COMPLETED" && (isSnowVisit(v) || v.job.title.startsWith("Snow") || deepNote) && !v.isReturn && !v.isRedo && !v.charges.some((c) => c.invoiceLineItemId) && (
+            {v.state === "COMPLETED" && (isSnowVisit(v) || deepNote) && !v.isReturn && !v.isRedo && !v.charges.some((c) => c.invoiceLineItemId) && (
               <KeepForm action={visitDepth} className="mt-3">
                 <input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={here} />
                 <div className="flex items-end gap-2">
