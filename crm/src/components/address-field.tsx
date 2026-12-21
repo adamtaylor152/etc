@@ -14,7 +14,7 @@ export function loadPlaces(key: string) {
     const s = document.createElement("script");
     s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&libraries=places&loading=async&callback=__etcPlacesReady`;
     (window as unknown as Record<string, () => void>).__etcPlacesReady = () => res();
-    s.onerror = () => rej(new Error("maps"));
+    s.onerror = () => { window.__etcPlaces = undefined; s.remove(); rej(new Error("maps")); }; // a later call can try again
     document.head.appendChild(s);
   });
   return window.__etcPlaces;
