@@ -1,4 +1,4 @@
-// Route order: communities in the business's order (Settings › Route), "do first" properties at the front of each,
+// Route order: communities in the day's best drive (communityRanks), "do first" properties at the front of each,
 // then the visit's own routeSort (a "today only" reorder) or else the property's standing routeSort (auto-order /
 // "every time" reorders, reused every storm), then address.
 import { ON_ROUTE } from "./progress";
@@ -8,7 +8,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { travelMatrix } from "./routing-matrix";
 import { routeTimes } from "./routing/eta";
-import type { LatLng } from "./routing/order";
+import { matrixDist, twoOpt, type LatLng } from "./routing/order";
 import { parseSettings } from "./settings";
 import { isSnowVisit, usualByProperty, usualKey } from "./ops/visit-times";
 
@@ -26,15 +26,12 @@ export const onDay = (date: string, today = todayLocal()): Prisma.VisitWhereInpu
   : { scheduledDate: toDbDate(date) });
 
 export async function routeVisits(businessId: string, where: Prisma.VisitWhereInput) {
-  const [visits, order] = await Promise.all([
-    db.visit.findMany({ where: { businessId, AND: [ON_ROUTE, where] }, include }), // held for a new-price OK: off the route
-    db.serviceCommunity.findMany({ where: { businessId }, select: { communityCode: true, sortOrder: true } }),
-  ]);
-  const rank = new Map(order.map((o) => [o.communityCode, o.sortOrder]));
+  const visits = await db.visit.findMany({ where: { businessId, AND: [ON_ROUTE, where] }, include }); // held for a new-price OK: off the route
+  const rank = await communityRanks(businessId, visits);
   const big = Number.MAX_SAFE_INTEGER;
   const key = (v: RouteVisit) => v.routeSort ?? v.property.routeSort ?? big;
   visits.sort((a, b) =>
-    (rank.get(a.property.communityCode ?? "") ?? big) - (rank.get(b.property.communityCode ?? "") ?? big)
+    rank(a.property.communityCode) - rank(b.property.communityCode)
     || Number(b.property.routePriority) - Number(a.property.routePriority)
     || key(a) - key(b)
     || a.property.formatted.localeCompare(b.property.formatted));
@@ -47,6 +44,37 @@ export async function routeVisits(businessId: string, where: Prisma.VisitWhereIn
     else groups.push({ name: v.property.community?.name ?? "No community (needs a map pin)", code, visits: [v] });
   }
   return { visits, groups };
+}
+
+/**
+ * The order a day's communities are driven in, as a rank (lower first), for the days these visits fall on: the best drive
+ * from the depot through the centre of every Settings › Route community that has a stop that day, and back (road times
+ * when ROUTING_URL is set). Bookings change day to day, so the fixed city-wide order could send a short day back and
+ * forth across town. The plan starts from the Settings › Route order and only changes it where that saves driving, so a
+ * full snowfall day keeps the owner's order. It counts all of a day's stops, done ones too, so finishing a stop doesn't
+ * reshuffle the rest. Communities that aren't on that list, and visits with no date, keep the list's order, after these.
+ * routeVisits sorts by it, and auto-insert places new work by it, so the two always agree.
+ * ponytail: one order per day from the depot, not one per person from their own start; split routes keep communities together.
+ */
+export async function communityRanks(businessId: string, visits: { scheduledDate: Date | null }[]) {
+  const dates = [...new Set(visits.flatMap((v) => (v.scheduledDate ? [v.scheduledDate.getTime()] : [])))].map((t) => new Date(t));
+  const [order, codes, biz] = await Promise.all([
+    db.serviceCommunity.findMany({ where: { businessId }, select: { communityCode: true, sortOrder: true, community: { select: { centroidLat: true, centroidLng: true } } } }),
+    dates.length ? db.property.findMany({
+      where: { businessId, communityCode: { not: null }, visits: { some: { businessId, AND: [ON_ROUTE], state: { not: "CANCELLED" }, scheduledDate: { in: dates } } } },
+      distinct: ["communityCode"], select: { communityCode: true },
+    }) : [],
+    db.business.findUniqueOrThrow({ where: { id: businessId }, select: { depotLat: true, depotLng: true } }),
+  ]);
+  const standing = new Map(order.map((o) => [o.communityCode, o.sortOrder]));
+  const used = new Set(codes.map((c) => c.communityCode));
+  const list = order.filter((o) => used.has(o.communityCode)).sort((a, b) => a.sortOrder - b.sortOrder || a.communityCode.localeCompare(b.communityCode))
+    .map((o) => ({ code: o.communityCode, lat: o.community.centroidLat, lng: o.community.centroidLng }));
+  const depot = depotOf(biz), pts = [depot, ...list, depot];
+  // ponytail: 2-opt from the standing order, O(n^3) per pass; fine for the ~60 communities a full storm day has
+  const day = new Map(list.length < 2 ? list.map((c, i) => [c.code, i]) : twoOpt(depot, list, matrixDist(pts, (await travelMatrix(pts)).minutes), depot).map((c, i) => [c.code, i]));
+  const big = 1e6;
+  return (code: string | null | undefined) => day.get(code ?? "") ?? big + (standing.get(code ?? "") ?? big);
 }
 
 export const mapsLink = (address: string) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`;
