@@ -353,7 +353,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
             )}
             {/* Snow has lain here for more than one snowfall: the crew measure it. Worked out when the route was loaded, so it's here with no signal. Never an amount. */}
             {cur.depthCheck && <p className="mb-3 rounded-xl border border-sky-300/40 bg-sky-300/10 p-3 text-base font-medium text-white">Booked after a large snowfall: check the depth</p>}
-            {(cur.snow || cur.depthCheck) && (
+            {(cur.snow || cur.depthCheck || cur.job.startsWith("Snow")) && ( /* a one-off "Snow shovelling" too (title rule as in depth-check.ts); ice melt below stays plan/storm only */
               <div className="mb-3 grid grid-cols-2 gap-2">
                 <label className="block text-sm font-medium text-white/80">Snow depth (cm)
                   <input ref={depthBox} inputMode="numeric" value={depth} onChange={(e) => setDepth(e.target.value.replace(/\D/g, ""))} placeholder="cm" aria-invalid={askDepth === cur.visitId && !depth} className={`${field} mt-1`} /></label>
