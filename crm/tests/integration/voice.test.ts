@@ -29,6 +29,7 @@ describe("phone assistant tools", () => {
     expect(await booked(bid, caller, { name: `Voice ${tag}`, email: `voice-${tag}@example.com`, ...base })).toMatchObject({ ok: true, estimate: "$35" });
     const client = await db.client.findFirstOrThrow({ where: { businessId: bid, email: `voice-${tag}@example.com` } });
     expect(client.source).toBe("PHONE");
+    expect(client.smsOptIn).toBe(true); // booked by text: gets the on my way / all done texts
 
     const start = await callStart(bid, caller);
     expect(start).toMatchObject({ first_name: "Voice", caller_status: "existing client", addresses: `${sayNumber(tag)} Everwillow Park Southwest` }); // read aloud

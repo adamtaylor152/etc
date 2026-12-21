@@ -457,6 +457,9 @@ export const tools: Record<string, Tool> = {
     }
     await noteAssistant(bid, callId, { reason: null, draft: null, requestId: res.requestId });
     await keepConversation(bid, caller, res.clientId, res.requestId);
+    // Booked by text from their own number: they asked us to text them, so they get the visit texts (on my way, all done).
+    // Without this a client with no email heard nothing. Never over a STOP.
+    if (!onCall(callId) && theirs && !(await textStopped(bid, caller, known))) await db.client.updateMany({ where: { id: res.clientId, smsOptIn: false, smsOptOutAt: null }, data: { smsOptIn: true } });
     // In writing, to the phone they called from: most phone bookings have no email. (By text, the answer is the record.)
     const texted = onCall(callId) && theirs && !!toE164(caller) && !(await textStopped(bid, caller, known))
       && await enqueueSms(db, { businessId: bid, template: "sms.booking_confirmed", client: { id: res.clientId, phone: caller, smsOptIn: true, smsOptOutAt: known?.smsOptOutAt }, props: { requestId: res.requestId, ...(res.tomorrow ? { tomorrow: true } : {}), ...(res.waits ? { waits: true } : {}) }, entityType: "Request", entityId: res.requestId, dedupeKey: `booked:${res.requestId}` });
