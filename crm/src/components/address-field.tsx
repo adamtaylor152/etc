@@ -9,12 +9,12 @@ type Place = { formatted_address?: string; place_id?: string; geometry?: { locat
 type G = { maps: { places: { Autocomplete: new (el: HTMLInputElement, o: object) => { addListener: (e: string, f: () => void) => void; getPlace: () => Place } } } };
 declare global { interface Window { google?: G; __etcPlaces?: Promise<void> } }
 
-function loadPlaces(key: string) {
+export function loadPlaces(key: string) {
   window.__etcPlaces ??= new Promise((res, rej) => {
     const s = document.createElement("script");
     s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&libraries=places&loading=async&callback=__etcPlacesReady`;
     (window as unknown as Record<string, () => void>).__etcPlacesReady = () => res();
-    s.onerror = () => rej(new Error("maps"));
+    s.onerror = () => { window.__etcPlaces = undefined; s.remove(); rej(new Error("maps")); }; // a later call can try again
     document.head.appendChild(s);
   });
   return window.__etcPlaces;

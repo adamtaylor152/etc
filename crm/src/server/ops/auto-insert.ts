@@ -13,7 +13,7 @@
 // today: it goes at the end of its community's stops on the nearest person's route, and the activity says it is behind.
 // So does a one-time shovel that took the plan's stop at its address off today's route: the address keeps today's stop.
 //
-// The route's order (routing.ts) is community first, then "do first" addresses, then each stop's own number. So the
+// The route's order (routing.ts) is community first (in the day's best drive, which this stop is already counted in), then "do first" addresses, then each stop's own number. So the
 // place is chosen among the person's stops in the new stop's community, and saved as that visit's own number
 // (Visit.routeSort, a "this day only" order): communities stay together and the standing route isn't rewritten.
 // Every path that books such work, or makes a visit today's (moved to today, a redo, a job reopened, a plan resumed), calls
@@ -24,7 +24,7 @@ import { enqueue, kickOutbox } from "../email/outbox";
 import { env } from "../env";
 import { pushNotice } from "../push";
 import { logActivity } from "../records";
-import { depotOf, onDay, pointOf, routeVisits, type RouteVisit } from "../routing";
+import { communityRanks, depotOf, onDay, pointOf, routeVisits, type RouteVisit } from "../routing";
 import { travelMatrix } from "../routing-matrix";
 import { getSettings } from "../settings";
 import { OPEN_VISIT } from "../status/visit";
@@ -54,17 +54,16 @@ export async function autoInsert(businessId: string, jobId: string, visitId?: st
 }
 
 async function insert(businessId: string, visitId: string, today: string, defer?: Defer): Promise<string | null> {
-  const [{ visits: day }, order, biz, users] = await Promise.all([
+  const [{ visits: day }, biz, users] = await Promise.all([
     routeVisits(businessId, { AND: [onDay(today)], state: { in: [...OPEN_VISIT, "COMPLETED"] } }), // done today too: where each person has got to
-    db.serviceCommunity.findMany({ where: { businessId }, select: { communityCode: true, sortOrder: true } }),
     db.business.findUniqueOrThrow({ where: { id: businessId }, select: { depotLat: true, depotLng: true } }),
     db.user.findMany({ where: { businessId, active: true } }),
   ]);
   const visits = day.filter((x) => OPEN_VISIT.includes(x.state));
   const v = visits.find((x) => x.id === visitId);
   if (!v || v.assignees.length) return null;
-  const ranks = new Map(order.map((o) => [o.communityCode, o.sortOrder]));
-  const rank = (x: RouteVisit) => ranks.get(x.property.communityCode ?? "") ?? Infinity;
+  const ranks = await communityRanks(businessId, day); // the same order routeVisits just sorted `day` by
+  const rank = (x: RouteVisit) => ranks(x.property.communityCode);
   /** Where the route's order puts two stops before their own numbers count: 0 = they share a block. */
   const block = (a: RouteVisit, b: RouteVisit) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)) || Number(b.property.routePriority) - Number(a.property.routePriority);
   const pin = pointOf(v.property.lat, v.property.lng), depot = depotOf(biz);

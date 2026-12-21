@@ -11,6 +11,7 @@ import { Flash } from "@/components/flash";
 import { DatePick } from "@/components/auto-submit";
 import { RouteReorder } from "@/components/field/route-reorder";
 import { RouteMap } from "@/components/route-map";
+import { mapsKey } from "@/server/clients";
 import { Badge, Button, ButtonLink, Card, Empty, Field, Input, PageHeader, btn, figure, inputCls, PeopleChips } from "@/components/ui";
 import { addDays, fromLocalInput, prettyDate, prettyTime, todayLocal } from "@/server/dates";
 import { business, businessId, db } from "@/server/db";
@@ -122,7 +123,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
         <div className="space-y-5 max-lg:contents lg:sticky lg:top-20">{/* phones: map, stops, then the planning tools */}
             {stops.length > 0 && (
               <div className="no-print">
-                <RouteMap stops={stops} areas={areas.map((a) => ({ code: a.code, name: a.name, geometry: a.geometry as unknown as GeoJsonObject }))} depot={depotOf(biz)} lines={times.people.map((p) => ({ color: p.color, pts: p.path.map((q) => [q.lat, q.lng] as [number, number]) }))} />
+                <RouteMap mapsKey={mapsKey()} stops={stops} areas={areas.map((a) => ({ code: a.code, name: a.name, geometry: a.geometry as unknown as GeoJsonObject }))} depot={depotOf(biz)} lines={times.people.map((p) => ({ color: p.color, pts: p.path.map((q) => [q.lat, q.lng] as [number, number]) }))} />
                 {maps[0] && <a href={maps[0].href} className={btn("primary", "mt-3 min-h-12! w-full")}><Navigation className="size-4" aria-hidden />{maps[0].text}</a>}
                 {maps.length > 1 && (
                   <details className="mt-1">

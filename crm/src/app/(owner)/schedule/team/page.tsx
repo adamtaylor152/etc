@@ -3,6 +3,7 @@ import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { RouteMap } from "@/components/route-map";
+import { mapsKey } from "@/server/clients";
 import { ScheduleTabs } from "@/components/schedule-tabs";
 import { TeamBoard, type BoardCard, type Lane } from "@/components/team-board";
 import { btn, Card, Empty } from "@/components/ui";
@@ -67,7 +68,7 @@ export default async function TeamSchedule({ searchParams }: PageProps<"/schedul
         </div>
         {!week && (
           <Card className="p-2! sm:p-2!">
-            {stops.length ? <RouteMap stops={stops} areas={[]} depot={{ lat: biz.depotLat ?? 50.91, lng: biz.depotLng ?? -114.11 }} /> : <Empty>No mapped visits this day.</Empty>}
+            {stops.length ? <RouteMap mapsKey={mapsKey()} stops={stops} areas={[]} depot={{ lat: biz.depotLat ?? 50.91, lng: biz.depotLng ?? -114.11 }} /> : <Empty>No mapped visits this day.</Empty>}
             <p className="px-2 pb-1 pt-2 text-xs text-ink-soft">Pins are coloured by person.</p>
           </Card>
         )}

@@ -416,7 +416,7 @@ describe("L2: the booking's emails wait for the route check", () => {
     during.check = async () => void sendable.push(...(await mails()).map((m) => m.status === "QUEUED" && m.nextAttemptAt <= new Date()));
     const res = await createBooking({ ...booking(s.email, "One-time visit", 51.01), date: today }, { ...s.meta, sendEmails: true }).finally(() => { during.check = null; });
     expect(res.tomorrow).toBe(addDays(today, 1));
-    expect(sendable).toEqual([false, false]);
+    expect([sendable.length >= 2, sendable.every((x) => !x)]).toEqual([true, true]); // both emails, at every drive-time lookup of the check
     const after = await mails(), when = `tomorrow (${prettyDate(addDays(today, 1))}): the crew has already been through your area today`;
     expect(after.map((m) => (m.props as { when?: string; booking?: { when: string } }).booking?.when ?? (m.props as { when: string }).when)).toEqual([when, when]);
     expect(after.every((m) => m.nextAttemptAt <= new Date())).toBe(true); // let go as soon as it has been

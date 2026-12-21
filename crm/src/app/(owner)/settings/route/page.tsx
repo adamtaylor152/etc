@@ -24,12 +24,12 @@ export default async function RouteSettings({ searchParams }: PageProps<"/settin
   const used = new Set((await db.property.groupBy({ by: ["communityCode"], where: { businessId: bid, communityCode: { not: null }, archivedAt: null, client: { archivedAt: null } } })).map((p) => p.communityCode));
   return (
     <>
-      <DetailHeader back={{ href: "/settings", label: "Settings" }} title="Route" sub="Routes visit communities in this order; inside each one, “do first” properties come first, then the rest by drive time." />
+      <DetailHeader back={{ href: "/settings", label: "Settings" }} title="Route" sub="Routes start from this community order and re-plan it for each day’s stops; inside each one, “do first” properties come first, then the rest by drive time." />
       <Flash error={sp.error} />
       <Saved when={!!sp.saved} />
       <div className="grid gap-5 lg:grid-cols-2">
         <Card title="Community order">
-          <p className="mb-2 max-w-[70ch] text-sm text-ink-soft"><span className="max-sm:hidden">Drag the handle or tap the arrows</span><span className="sm:hidden">Use the arrows</span>, then save. The route for every day follows this straight away; press Auto-order on the Route page to re-plan the stops inside each community.</p>
+          <p className="mb-2 max-w-[70ch] text-sm text-ink-soft"><span className="max-sm:hidden">Drag the handle or tap the arrows</span><span className="sm:hidden">Use the arrows</span>, then save. Each day’s route starts from this order and changes it only where that day’s stops make another order a shorter drive. Press Auto-order on the Route page to re-plan the stops inside each community.</p>
           {area.length === 0 && <Empty>No communities in your service area yet.</Empty>}
           <ReorderList action={saveCommunityOrder} saves={[{ label: "Save order", scope: "order" }]}
             items={area.map((a) => ({ id: a.communityCode, quiet: !used.has(a.communityCode), node: <p className="flex min-h-11 items-center py-2 text-sm font-semibold"><span className="reorder-n mr-3 inline-block w-6 text-right font-medium tabular-nums text-ink-soft" />{a.community.name}</p> }))} />
