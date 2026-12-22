@@ -93,6 +93,12 @@ describe("the link by text", () => {
     texting();
     const s = await setup({ email: "" }); // no email address needed
     await transitionVisit(s.owner, s.visit.id, "COMPLETED");
+    // While the automatic "all done" text is waiting, Text link sends that one now instead of a second text.
+    await s.send("visit.done", "SMS");
+    expect(await s.mail("sms.email_link")).toEqual([]);
+    expect((await s.mail("sms.visit_done"))[0].nextAttemptAt.getTime()).toBeLessThanOrEqual(Date.now());
+    await db.emailMessage.updateMany({ where: { businessId: s.businessId, template: "sms.visit_done" }, data: { status: "SENT" } });
+    await db.activityEvent.deleteMany({ where: { businessId: s.businessId, type: "message.resent" } }); // past the double-tap minute
     await s.send("visit.done", "SMS");
     const [m] = await s.mail("sms.email_link");
     expect(m).toMatchObject({ to: "+14035550142", status: "QUEUED" });
@@ -110,6 +116,20 @@ describe("the link by text", () => {
     expect(await viewMessage(raw)).not.toBeNull();
     await revokeTokens(db, where);
     expect(await viewMessage(raw)).toBeNull();
+    expect(await renderSms("sms.email_link", m.props, { businessId: s.businessId })).toMatch(/all done\. \$45 to pay: .* Photos and details: /);
+  });
+
+  it("“all done” goes right away when the after photos are already in, and waits for them otherwise", async () => {
+    const when = (s: Awaited<ReturnType<typeof setup>>) => db.emailMessage.findMany({ where: { businessId: s.businessId, template: { in: ["visit.done", "sms.visit_done"] } }, select: { nextAttemptAt: true } });
+    const photo = await setup();
+    await db.attachment.create({ data: { businessId: photo.businessId, kind: "AFTER", storageKey: "k", contentType: "image/webp", bytes: 1, sha256: "x", uploadedByType: "USER", visitId: photo.visit.id } });
+    await transitionVisit(photo.owner, photo.visit.id, "COMPLETED");
+    const now = await when(photo);
+    expect(now.length).toBeGreaterThan(0);
+    for (const m of now) expect(+m.nextAttemptAt).toBeLessThanOrEqual(Date.now());
+    const none = await setup();
+    await transitionVisit(none.owner, none.visit.id, "COMPLETED");
+    for (const m of await when(none)) expect(+m.nextAttemptAt).toBeGreaterThan(Date.now() + 4 * 60_000);
   });
 
   it("the automatic “all done” text opens the email itself for a client with no email, the photo report otherwise", async () => {

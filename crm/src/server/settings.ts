@@ -111,7 +111,7 @@ export type ToggleKey = { [K in keyof Settings]: Settings[K] extends boolean ? K
 /** Toggles that come with a "days after sending" number (shown beside the switch). */
 export const SETTING_DAYS = { quoteFollowUp: "quoteFollowUpDays", quoteFollowUp2: "quoteFollowUp2Days", lateFee: "lateFeeDays" } as const satisfies Partial<Record<ToggleKey, keyof Settings>>;
 export const SETTING_LABELS: Record<ToggleKey, [string, string]> = {
-  visitDoneEmail: ["“All done” email", "The before & after video, what the visit came to and a pay button, to the client after each visit (5 min after Done). Sent in place of the invoice email."],
+  visitDoneEmail: ["“All done” email", "The before & after video, what the visit came to and a pay button, to the client after each visit (right away when the after photos are in, else 5 min after Done). Sent in place of the invoice email."],
   autoSendVisitInvoices: ["Invoice jobs on Done", "Per-visit jobs get their invoice right away, and one-off fixed-price jobs when their last visit is done; it goes out in the “all done” email."],
   onMyWayEmail: ["“On my way” email", "Emails the client when you tap On my way."],
   stormHeadsUp: ["Storm heads-up", "Emails every plan client “you’re on our route” when a storm starts."],

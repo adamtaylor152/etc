@@ -70,7 +70,9 @@ export async function sendJobMessage(user: Actor, i: { jobId: string; kind: JobM
 
     if (i.via === "SMS") {
       if (!smsEnabled()) throw new TransitionError("Texting isn't set up yet (Telnyx key missing)");
-      const queued = await enqueueSms(tx, { businessId, template: "sms.email_link", client: c, props: { kind: i.kind, clientId: c.id, ...(booking ? { requestId: job.requestId! } : { visitId: v.id }) }, dedupeKey, ...ref });
+      // "All done" whose automatic text is still waiting: that one goes now, not a second text.
+      const auto = i.kind === "visit.done" && (await tx.emailMessage.updateMany({ where: { businessId, template: "sms.visit_done", entityId: ref.entityId, status: "QUEUED" }, data: { nextAttemptAt: new Date(), priority: 3 } })).count > 0;
+      const queued = auto || await enqueueSms(tx, { businessId, template: "sms.email_link", client: c, props: { kind: i.kind, clientId: c.id, ...(booking ? { requestId: job.requestId! } : { visitId: v.id }) }, dedupeKey, ...ref });
       if (!queued) throw new TransitionError(`${c.firstName} hasn't agreed to texts, texted STOP, or has no mobile number. Send it by email instead.`);
     } else {
       if (!to) throw new TransitionError(`${c.firstName} has no email address. Add one first, or text the link.`);

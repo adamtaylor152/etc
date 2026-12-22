@@ -94,7 +94,8 @@ describe("return visits", () => {
 
     const stop = (await runStops(s.bid, s.today, s.owner.id)).find((x) => x.visitId === ret.id)!;
     expect(stop).toMatchObject({ job: "Return visit", isReturn: true, storm: true, state: "SCHEDULED" });
-    expect(JSON.stringify(stop)).not.toMatch(/cents|price/i);
+    const { bill: _ownersOnly, ...crewSee } = stop; // an owner's route carries the bill; crew get none (route-pay.test.ts)
+    expect(JSON.stringify(crewSee)).not.toMatch(/cents|price/i);
 
     await transitionVisit(s.owner, ret.id, "COMPLETED");
     await transitionVisit(s.owner, ret.id, "SCHEDULED");

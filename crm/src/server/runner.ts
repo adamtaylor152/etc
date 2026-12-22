@@ -16,6 +16,9 @@ import { onDay, routeVisits } from "./routing";
 import { isSnowVisit, usualByProperty, usualKey } from "./ops/visit-times";
 import { targetMinutes } from "./ops/pace";
 import { getSettings } from "./settings";
+import { previewCharges } from "./ops/visit-charges";
+import { visitInvoice } from "./ops/visit-invoice";
+import { autoPayPending } from "./billing/autopay";
 
 export type RunStop = {
   visitId: string; client: string; phone: string | null; address: string; lat: number | null; lng: number | null;
@@ -38,7 +41,31 @@ export type RunStop = {
   checklist: StopChecklist | null; // an open stop's checklist and its answers so far, to fill in on the phone with no signal
   sign: string | null; // what the client signs to, while their signature is still needed
   depthCheck: boolean; // booked after a large snowfall: Done asks for the snow depth here (ops/depth-check.ts). Never the estimate, never money
+  bill?: StopBill; // owners only (crew never see prices): what this stop charges, and what's owing on it
 };
+export type StopBill = {
+  lines: { name: string; cents: number }[];
+  expected: boolean; // not done yet: what it would charge if done now, as booked
+  note: string | null;
+  invoice: { id: string; number: number; owingCents: number; autoPay: boolean } | null; // the visit's invoice, once it has one
+};
+
+/** What a stop bills, for the owner checking it at the door, and the invoice to take payment on. */
+export async function stopBill(businessId: string, v: { id: string; jobId: string; isRedo: boolean; state: string }): Promise<StopBill> {
+  if (v.isRedo) return { lines: [], expected: false, note: "Free redo: no charge.", invoice: null };
+  if (v.state === "SKIPPED") return { lines: [], expected: false, note: "Skipped: no charge.", invoice: null };
+  const done = v.state === "COMPLETED";
+  const lines = done ? (await db.visitCharge.findMany({ where: { visitId: v.id }, select: { name: true, totalCents: true } })).map((c) => ({ name: c.name, cents: c.totalCents }))
+    : (await previewCharges(db, v.id)).map((l) => ({ name: l.name, cents: l.totalCents }));
+  const job = lines.length ? null : await db.job.findUniqueOrThrow({ where: { id: v.jobId }, select: { billingType: true, totalCents: true, kind: true, lineItems: { select: { name: true, totalCents: true } } } });
+  const fixed = job?.billingType === "FIXED_PRICE" && job.kind !== "SNOW_PLAN";
+  const inv = done ? await visitInvoice(db, businessId, v) : null;
+  return {
+    lines: fixed ? job.lineItems.map((l) => ({ name: l.name, cents: l.totalCents })) : lines, expected: !done,
+    note: fixed ? "The job's fixed price: invoiced when its last visit is done." : done && !inv && lines.length ? "Not invoiced yet." : null,
+    invoice: inv && inv.status !== "VOID" ? { id: inv.id, number: inv.number, owingCents: inv.status === "PAID" ? 0 : Math.max(0, inv.totalCents - inv.amountPaidCents), autoPay: !!inv.autoPayOn && autoPayPending(inv.autoPayState) } : null,
+  };
+}
 
 const mineOrOpen = (userId: string, openDates?: { gte: Date; lte: Date }) =>
   // Given to nobody, or only to people who have left.
@@ -91,6 +118,8 @@ export async function runStops(businessId: string, date: string, userId: string 
   const started = await startedBy(businessId, visits);
   const crew = await crewFieldsFor(businessId, visits.map((v) => ({ clientId: v.job.client.id, property: v.property })));
   const deep = await depthReminders(businessId, visits.filter((x) => OPEN_VISIT.includes(x.state)));
+  // ponytail: a few queries a stop, fine for a day's route; batch them if routes grow past ~100 stops.
+  const bills = userId === "all" || owner ? await Promise.all(visits.map((v) => stopBill(businessId, v))) : null;
   const needs = await beforeDone(businessId, visits.filter((x) => OPEN_VISIT.includes(x.state) && (x.job.checklistTemplateId || x.job.requireSignature)));
   return visits.map((v, i): RunStop => ({
     visitId: v.id, client: clientName(v.job.client), phone: v.job.client.phone, address: v.property.formatted.replace(/, Calgary.*$/, ""),
@@ -108,6 +137,7 @@ export async function runStops(businessId: string, date: string, userId: string 
     needs: needs.get(v.id)?.needs ?? null, more: !!v.job.checklistTemplateId || v.job.requireSignature,
     checklist: needs.get(v.id)?.checklist ?? null, sign: needs.get(v.id)?.sign ? STATEMENTS.VISIT : null,
     depthCheck: deep.has(v.id),
+    ...(bills ? { bill: bills[i] } : {}),
   }));
 }
 

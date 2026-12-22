@@ -29,6 +29,14 @@ const first = (n: string) => n.trim().split(" ")[0] || "there";
 /** A text the owner can reword (Settings › Messages): the template supplies the values, wording.ts has the built-in words. */
 const worded = (key: SmsKey, vars: Record<string, string>) => ({ key, vars });
 
+/** What's still owing on a done visit's invoice and how to pay it, as the email says it: " $35 to pay: e-Transfer to …". Empty when nothing is (none yet, paid, or a card charging itself). */
+async function toPay(businessId: string, v: { id: string; jobId: string; isRedo: boolean; job: { client: { cardLast4: string | null } } }) {
+  const inv = await visitInvoice(db, businessId, v), owe = inv?.status === "AWAITING_PAYMENT" ? inv.totalCents - inv.amountPaidCents : 0;
+  if (owe <= 0 || (inv!.autoPayOn && autoPayPending(inv!.autoPayState) && v.job.client.cardLast4)) return "";
+  const etransfer = (await db.business.findUnique({ where: { id: businessId }, select: { etransferEmail: true } }))?.etransferEmail || env.etransferEmail;
+  return ` ${dollars(owe)} to pay: ${etransfer ? `e-Transfer to ${etransfer} with ${inv!.etransferRef} in the message, or cash to the crew.` : "cash to the crew."}`;
+}
+
 /**
  * ", arriving around 9:00–9:30 a.m." for a visit the crew just set off to, or "" when we can't say honestly: only with
  * real road times (never the straight-line guess), from where the crew last finished today (else their start point).
@@ -53,10 +61,7 @@ export const smsTemplates = {
   },
   "sms.visit_done": async (p: { visitId: string }, ctx: Ctx) => {
     const v = await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, include: { job: { include: { client: true } }, property: true } });
-    // Still owing on the visit's invoice (none yet, paid, or a card charging itself: nothing said): how much and how to pay, as the email says it.
-    const inv = await visitInvoice(db, ctx.businessId, v), owe = inv?.status === "AWAITING_PAYMENT" ? inv.totalCents - inv.amountPaidCents : 0;
-    const etransfer = owe > 0 && !(inv!.autoPayOn && autoPayPending(inv!.autoPayState) && v.job.client.cardLast4) && ((await db.business.findUnique({ where: { id: ctx.businessId }, select: { etransferEmail: true } }))?.etransferEmail || env.etransferEmail);
-    const payment = owe > 0 && etransfer !== false ? ` ${dollars(owe)} to pay: ${etransfer ? `e-Transfer to ${etransfer} with ${inv!.etransferRef} in the message, or cash to the crew.` : "cash to the crew."}` : "";
+    const payment = await toPay(ctx.businessId, v);
     // No email to get "all done" by: the link opens that email as a page instead (photos, receipt, pay button), not just the photos.
     const c = v.job.client, emailed = !!c.email.trim() && !c.emailBouncedAt;
     const link = emailed ? `${env.appUrl}/v/${await mintToken(db, ctx.businessId, "VISIT_REPORT", { visitId: v.id, clientId: c.id })}`
@@ -96,6 +101,11 @@ export const smsTemplates = {
   "sms.email_link": async (p: { kind: JobMessageKind; clientId: string; visitId?: string; requestId?: string }, ctx: Ctx) => {
     const c = await db.client.findUniqueOrThrow({ where: { id: p.clientId } });
     const raw = await mintToken(db, ctx.businessId, "MESSAGE_VIEW", { clientId: c.id, visitId: p.visitId, requestId: p.requestId, redirectPath: p.kind });
+    // "All done" by hand says what's owing too, as the automatic one does.
+    if (p.kind === "visit.done" && p.visitId) {
+      const v = await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, include: { job: { include: { client: true } } } });
+      return `Hi ${first(c.firstName)}, your etc. visit is all done.${await toPay(ctx.businessId, v)} Photos and details: ${env.appUrl}/e/${raw} - etc.`;
+    }
     return `Hi ${first(c.firstName)}, ${LINK_WORDS[p.kind]}: ${env.appUrl}/e/${raw} - etc.`;
   },
   // Asked for with the assistant: photos for a quote.
