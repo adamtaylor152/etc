@@ -10,6 +10,8 @@ import { createCustomInvoice, recordPayment, sendInvoice, invoiceUnbilled, invoi
 import { syncStripeRefund } from "@/server/ops/refunds";
 import { tipsByPerson } from "@/server/ops/tips";
 import { transitionVisit } from "@/server/ops/visits";
+import { renderSms } from "@/server/email/sms-templates";
+import { viewMessage } from "@/server/ops/job-messages";
 
 const tag = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
@@ -52,6 +54,17 @@ describe("the all done email", () => {
     const paid = (await renderMessage(m)).html;
     expect(paid).toContain("PAID");
     expect(paid).not.toContain("?tip=");
+  }, 60_000);
+
+  it("a client with no email gets the video too: the all-done text makes it before linking to the page", async () => {
+    vi.stubEnv("MEDIA_SIGNING_SECRET", "test-secret-test-secret-test-secret");
+    const s = await setup();
+    await db.client.update({ where: { id: s.client.id }, data: { email: "" } });
+    const png = (c: string) => sharp({ create: { width: 400, height: 300, channels: 3, background: c } }).png().toBuffer();
+    for (const [kind, c] of [["BEFORE", "#ffffff"], ["AFTER", "#333333"]] as const) await saveImage(s.biz.id, { bytes: await png(c), contentType: "image/png" }, { kind, uploadedByType: "USER", sharedWithClient: true, visitId: s.visits[0].id });
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");
+    const text = await renderSms("sms.visit_done", { visitId: s.visits[0].id }, { businessId: s.biz.id });
+    expect(await viewMessage(/\/e\/([\w-]+)/.exec(text)![1])).toMatch(/api\/before-after\/[^"]+\.gif\?sig=/);
   }, 60_000);
 
   it("goes out with no charges when invoicing on Done is off, and the invoice is sent on its own", async () => {

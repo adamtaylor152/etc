@@ -6,6 +6,7 @@ import { routeEnds } from "../routing";
 import { travelMatrix } from "../routing-matrix";
 import { etaWindow } from "../routing/eta";
 import { mintToken } from "../tokens";
+import { beforeAfter, PHOTOS } from "../before-after";
 import { autoPayPending } from "../billing/autopay";
 import { visitInvoice } from "../ops/visit-invoice";
 import { money } from "../money";
@@ -28,6 +29,15 @@ type Ctx = { businessId: string };
 const first = (n: string) => n.trim().split(" ")[0] || "there";
 /** A text the owner can reword (Settings › Messages): the template supplies the values, wording.ts has the built-in words. */
 const worded = (key: SmsKey, vars: Record<string, string>) => ({ key, vars });
+
+/**
+ * The before & after video, made before a text links to the "all done" page: that page shows one only once it's made
+ * (it never waits), and a client with no email has no email to make it.
+ */
+async function videoReady(visitId: string) {
+  const v = await db.visit.findUniqueOrThrow({ where: { id: visitId }, include: { attachments: PHOTOS } });
+  await beforeAfter(v, v.attachments);
+}
 
 /** What's still owing on a done visit's invoice and how to pay it, as the email says it: " $35 to pay: e-Transfer to …". Empty when nothing is (none yet, paid, or a card charging itself). */
 async function toPay(businessId: string, v: { id: string; jobId: string; isRedo: boolean; job: { client: { cardLast4: string | null } } }) {
@@ -64,6 +74,7 @@ export const smsTemplates = {
     const payment = await toPay(ctx.businessId, v);
     // No email to get "all done" by: the link opens that email as a page instead (photos, receipt, pay button), not just the photos.
     const c = v.job.client, emailed = !!c.email.trim() && !c.emailBouncedAt;
+    if (!emailed) await videoReady(v.id);
     const link = emailed ? `${env.appUrl}/v/${await mintToken(db, ctx.businessId, "VISIT_REPORT", { visitId: v.id, clientId: c.id })}`
       : `${env.appUrl}/e/${await mintToken(db, ctx.businessId, "MESSAGE_VIEW", { visitId: v.id, clientId: c.id, redirectPath: "visit.done" })}`;
     return worded("sms.visit_done", { first_name: first(c.firstName), address: v.property.formatted.split(",")[0], payment, link });
@@ -103,6 +114,7 @@ export const smsTemplates = {
     const raw = await mintToken(db, ctx.businessId, "MESSAGE_VIEW", { clientId: c.id, visitId: p.visitId, requestId: p.requestId, redirectPath: p.kind });
     // "All done" by hand says what's owing too, as the automatic one does.
     if (p.kind === "visit.done" && p.visitId) {
+      await videoReady(p.visitId);
       const v = await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, include: { job: { include: { client: true } } } });
       return `Hi ${first(c.firstName)}, your etc. visit is all done.${await toPay(ctx.businessId, v)} Photos and details: ${env.appUrl}/e/${raw} - etc.`;
     }

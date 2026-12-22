@@ -111,7 +111,8 @@ const visitDone: Template<DoneProps> = {
     const asked = carsPlanned(v.job, { ...v, overrides: parseOverrides(v.lineOverrides) }, v.extras), cars = Math.min(asked, v.carsCleared ?? asked);
     const report = await linkIn(ctx, "VISIT_REPORT", { visitId: v.id, clientId: v.job.clientId });
     const inv = await carriedInvoice(db, ctx.businessId, p, v);
-    const video = await beforeAfter(v, v.attachments, { make: !ctx.view }); // a page doesn't wait for one to be made
+    // Made here if it isn't yet, page or email: a link texted to a client with no email has no email to make it first.
+    const video = await beforeAfter(v, v.attachments);
     const snow = v.job.kind === "SNOW_PLAN" || v.job.title.startsWith("Snow"), mins = onSite(v.arrivedAt, v.completedAt);
     return (
       <VisitDone
