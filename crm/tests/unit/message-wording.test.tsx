@@ -83,9 +83,11 @@ describe("text wording", () => {
   });
   it("puts back the link, who it's from and the opt-out when the owner's wording drops them", () => {
     expect(withRequired("We're coming, {{first_name}}!", "sms.on_my_way")).toEqual({ body: "We're coming, {{first_name}}! - etc. (Reply STOP to opt out)", added: ["who it's from", "how to opt out"] });
-    expect(smsText("sms.visit_done", "Finished at {{address}}.", { address: "12 Elm St", link: "https://x/v/1" })).toBe("Finished at 12 Elm St. https://x/v/1 - etc.");
+    expect(smsText("sms.visit_done", "Finished at {{address}}.", { address: "12 Elm St", payment: "", link: "https://x/v/1" })).toBe("Finished at 12 Elm St. https://x/v/1 - etc.");
+    // What's owing goes back on too: the owner's wording can't leave a client not knowing how to pay.
+    expect(smsText("sms.visit_done", "Finished at {{address}}. {{link}} - etc.", { address: "12 Elm St", payment: " $35 to pay.", link: "https://x/v/1" })).toBe("Finished at 12 Elm St. https://x/v/1 - etc. $35 to pay.");
     // Already there (in the owner's own words): nothing is added.
-    expect(withRequired("Done! Photos: {{ link }} Thanks, {{business_name}}", "sms.visit_done").added).toEqual([]);
+    expect(withRequired("Done!{{payment}} Photos: {{ link }} Thanks, {{business_name}}", "sms.visit_done").added).toEqual([]);
     expect(withRequired("On the way. etc. crew. Reply STOP to end", "sms.on_my_way").added).toEqual([]);
   });
 });

@@ -66,6 +66,7 @@ export const emailMeta = (k: string): EmailMeta | undefined => (Object.hasOwn(EM
 type Part = { what: string; has: (body: string) => boolean; add: string };
 const LINK: Part = { what: "the link", has: (b) => /\{\{\s*link\s*\}\}/.test(b), add: " {{link}}" };
 const FROM: Part = { what: "who it's from", has: (b) => /etc\.|\{\{\s*business_name\s*\}\}/i.test(b), add: " - etc." };
+const PAY: Part = { what: "what's owing and how to pay", has: (b) => /\{\{\s*payment\s*\}\}/.test(b), add: "{{payment}}" };
 const STOP: Part = { what: "how to opt out", has: (b) => /reply stop/i.test(b), add: " (Reply STOP to opt out)" };
 
 type SmsMeta = Meta & { text: string; required: Part[]; sample: Record<string, string> };
@@ -75,8 +76,9 @@ const SAMPLE = { first_name: "Sam", business_name: "etc.", business_phone: "(403
 export const SMS_META = {
   "sms.on_my_way": { group: "Visits", label: "On our way", trigger: "The crew taps On my way.", vars: ["address", "arrival"], required: [FROM, STOP], sample: { ...SAMPLE, arrival: ", arriving around 9:00–9:30 a.m." },
     text: "Hi {{first_name}}, the etc. crew is on the way to {{address}}{{arrival}}. No need to be home. - etc. (Reply STOP to opt out)" },
-  "sms.visit_done": { group: "Visits", label: "All done", trigger: "A visit is marked done.", vars: ["address", "link"], required: [LINK, FROM], sample: SAMPLE,
-    text: "All done at {{address}}! Before & after photos: {{link}} - etc." },
+  "sms.visit_done": { group: "Visits", label: "All done", trigger: "A visit is marked done.", vars: ["address", "payment", "link"], required: [LINK, FROM, PAY],
+    sample: { ...SAMPLE, payment: " $35 to pay: e-Transfer to pay@example.com with ETC-1042 in the message, or cash to the crew." },
+    text: "All done at {{address}}!{{payment}} Before & after photos: {{link}} - etc." },
   "sms.storm_heads_up": { group: "Visits", label: "Snow day heads-up", trigger: "A storm is started.", vars: ["address"], required: [FROM], sample: SAMPLE,
     text: "Snow day! {{first_name}}, you're on our route today for {{address}}. Away? Just reply. - etc." },
   "sms.quote": { group: "Quotes", label: "Your quote", trigger: "You text a quote.", vars: ["quote_title", "total", "link"], required: [LINK, FROM], sample: { ...SAMPLE, quote_title: "Fall yard cleanup", total: "$180" },
