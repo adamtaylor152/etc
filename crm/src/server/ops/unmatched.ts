@@ -24,39 +24,40 @@ export async function remainingCents(id: string) {
   return { u, remaining: u.amountCents - u.payments.reduce((a, p) => a + p.amountCents, 0) };
 }
 
-export async function applyUnmatched(user: Actor, id: string, allocations: Allocation[]) {
-  try { await applyOnce(user, id, allocations); } catch (e) {
+export async function applyUnmatched(user: Actor, id: string, allocations: Allocation[], tipCents = 0) {
+  try { await applyOnce(user, id, allocations, tipCents); } catch (e) {
     const code = (e as { code?: string; meta?: { code?: string } }).code;
     if (code === "P2034" || /40P01|deadlock/i.test(String(e))) throw new TransitionError("Someone changed one of these invoices at the same moment. Try again.");
     throw e;
   }
 }
 
-async function applyOnce(user: Actor, id: string, allocations: Allocation[]) {
+async function applyOnce(user: Actor, id: string, allocations: Allocation[], tipCents: number) {
   await db.$transaction(async (tx) => {
     // Lock the row so two owners can't apply the same money at once.
     await tx.$queryRaw`SELECT id FROM "UnmatchedPayment" WHERE id = ${id} FOR UPDATE`;
-    const u = await tx.unmatchedPayment.findFirstOrThrow({ where: { id, businessId: user.businessId }, include: { payments: { select: { amountCents: true } } } });
+    const u = await tx.unmatchedPayment.findFirstOrThrow({ where: { id, businessId: user.businessId }, include: { payments: { select: { amountCents: true, tipCents: true } } } });
     if (u.status !== "OPEN") throw new TransitionError("This payment was already handled");
-    const remaining = u.amountCents - u.payments.reduce((a, p) => a + p.amountCents, 0);
+    const remaining = u.amountCents - u.payments.reduce((a, p) => a + p.amountCents + (p.tipCents ?? 0), 0);
     const invoices = await tx.invoice.findMany({ where: { businessId: user.businessId, id: { in: allocations.map((a) => a.invoiceId) }, status: { in: ["DRAFT", "AWAITING_PAYMENT"] } } });
     let rows: Allocation[];
     try {
-      rows = validateAllocations(remaining, allocations, new Map(invoices.map((i) => [i.id, i.totalCents - i.amountPaidCents])));
+      rows = validateAllocations(remaining, allocations, new Map(invoices.map((i) => [i.id, i.totalCents - i.amountPaidCents])), tipCents);
     } catch (e) {
       throw new TransitionError((e as Error).message);
     }
+    const tipOn = rows[0].invoiceId; // the tip rides on the first invoice picked
     rows.sort((a, b) => (a.invoiceId < b.invoiceId ? -1 : a.invoiceId > b.invoiceId ? 1 : 0)); // invoice rows in id order: two applications can't deadlock
     for (const r of rows) {
       await recordPayment(user, {
-        invoiceId: r.invoiceId, method: u.method, amountCents: r.amountCents, unmatchedPaymentId: u.id, receivedAt: u.receivedAt,
+        invoiceId: r.invoiceId, method: u.method, amountCents: r.amountCents, unmatchedPaymentId: u.id, receivedAt: u.receivedAt, ...(r.invoiceId === tipOn && tipCents ? { tipCents } : {}),
         reference: u.providerRef ? `Interac ${u.providerRef}${rows.length > 1 ? " (split)" : ""}` : "Matched by hand",
         note: [u.sender, u.message].filter(Boolean).join(" · ").slice(0, 300),
       }, tx);
     }
-    const left = remaining - rows.reduce((a, r) => a + r.amountCents, 0);
+    const left = remaining - tipCents - rows.reduce((a, r) => a + r.amountCents, 0);
     if (left === 0) await tx.unmatchedPayment.update({ where: { id }, data: { status: "APPLIED", resolvedAt: new Date(), resolvedById: user.id } });
-    await logActivity(tx, { businessId: user.businessId, type: "payment.matched", entityType: "UnmatchedPayment", entityId: id, actorType: "USER", actorUserId: user.id, data: { invoices: rows.length, leftCents: left } });
+    await logActivity(tx, { businessId: user.businessId, type: "payment.matched", entityType: "UnmatchedPayment", entityId: id, actorType: "USER", actorUserId: user.id, data: { invoices: rows.length, tipCents, leftCents: left } });
   });
   kickOutbox();
 }
