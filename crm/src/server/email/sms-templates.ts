@@ -51,8 +51,11 @@ export const smsTemplates = {
   },
   "sms.visit_done": async (p: { visitId: string }, ctx: Ctx) => {
     const v = await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, include: { job: { include: { client: true } }, property: true } });
-    const raw = await mintToken(db, ctx.businessId, "VISIT_REPORT", { visitId: v.id, clientId: v.job.clientId });
-    return worded("sms.visit_done", { first_name: first(v.job.client.firstName), address: v.property.formatted.split(",")[0], link: `${env.appUrl}/v/${raw}` });
+    // No email to get "all done" by: the link opens that email as a page instead (photos, receipt, pay button), not just the photos.
+    const c = v.job.client, emailed = !!c.email.trim() && !c.emailBouncedAt;
+    const link = emailed ? `${env.appUrl}/v/${await mintToken(db, ctx.businessId, "VISIT_REPORT", { visitId: v.id, clientId: c.id })}`
+      : `${env.appUrl}/e/${await mintToken(db, ctx.businessId, "MESSAGE_VIEW", { visitId: v.id, clientId: c.id, redirectPath: "visit.done" })}`;
+    return worded("sms.visit_done", { first_name: first(c.firstName), address: v.property.formatted.split(",")[0], link });
   },
   "sms.storm_heads_up": async (p: { visitId: string }) => {
     const v = await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, include: { job: { include: { client: true } }, property: true } });

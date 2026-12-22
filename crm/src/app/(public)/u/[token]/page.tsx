@@ -33,7 +33,7 @@ export default async function UploadPage({ params }: PageProps<"/u/[token]">) {
         <Card title="Add your photos">
           <div className="grid gap-3 sm:grid-cols-2">
             <PhotoUploader endpoint={endpoint} label="Take photos" done="Got them, thanks! Add more any time." />
-            <PhotoUploader endpoint={endpoint} label="Choose from library" camera={false} done="Got them, thanks! Add more any time." />
+            <PhotoUploader endpoint={endpoint} label="Choose from library" done="Got them, thanks! Add more any time." />
           </div>
           {photos.length > 0 && (
             <div className="mt-5 border-t border-line-soft pt-4">

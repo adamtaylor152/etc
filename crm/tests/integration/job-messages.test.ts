@@ -112,6 +112,17 @@ describe("the link by text", () => {
     expect(await viewMessage(raw)).toBeNull();
   });
 
+  it("the automatic “all done” text opens the email itself for a client with no email, the photo report otherwise", async () => {
+    vi.stubEnv("MEDIA_SIGNING_SECRET", "test-secret-test-secret-test-secret");
+    const none = await setup({ email: "" });
+    await transitionVisit(none.owner, none.visit.id, "COMPLETED");
+    const text = await renderSms("sms.visit_done", { visitId: none.visit.id }, { businessId: none.businessId });
+    const html = await viewMessage(/\/e\/([\w-]+)/.exec(text)![1]);
+    expect(html).toContain("$45"); // the receipt, not just the photos
+    const emailed = await setup();
+    expect(await renderSms("sms.visit_done", { visitId: emailed.visit.id }, { businessId: emailed.businessId })).toMatch(/\/v\/[\w-]+/);
+  });
+
   it("another kind of link doesn't open it, and nobody is texted who hasn't agreed", async () => {
     const s = await setup({ smsOptIn: false });
     expect(await viewMessage(await mintToken(db, s.businessId, "VISIT_REPORT", { visitId: s.visit.id }))).toBeNull();

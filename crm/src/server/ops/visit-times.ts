@@ -21,7 +21,8 @@ export function usualMinutes(newestFirst: number[]): number | null {
 }
 
 /** Snow and yard work at one address take very different times, so each has its own "usually". */
-export const isSnowVisit = (v: { snowEventId: string | null; job: { kind: string } }) => !!v.snowEventId || v.job.kind === "SNOW_PLAN";
+/** A snow stop: a storm's, a snow plan's, or a one-off job whose title starts "Snow" (a booked "Snow shovelling"), as openSnowJobs (drive-size.ts) counts them. */
+export const isSnowVisit = (v: { snowEventId: string | null; job: { kind: string; title: string } }) => !!v.snowEventId || v.job.kind === "SNOW_PLAN" || v.job.title.startsWith("Snow");
 export const usualKey = (propertyId: string, snow: boolean) => `${propertyId}:${snow ? "snow" : "other"}`;
 
 /** Usual minutes per property (usualKey -> minutes); properties without enough timed visits are simply absent.
@@ -32,7 +33,7 @@ export async function usualByProperty(businessId: string, propertyIds: string[])
   if (!ids.length) return out;
   const done = await db.visit.findMany({
     where: { businessId, propertyId: { in: ids }, state: "COMPLETED", completedAt: { not: null }, isReturn: false }, orderBy: { completedAt: "desc" }, // a return visit is a quick touch-up, not a usual stop
-    select: { id: true, propertyId: true, arrivedAt: true, completedAt: true, snowEventId: true, job: { select: { kind: true } } },
+    select: { id: true, propertyId: true, arrivedAt: true, completedAt: true, snowEventId: true, job: { select: { kind: true, title: true } } },
   });
   const untimed = done.filter((v) => !v.arrivedAt).map((v) => v.id);
   const timers = untimed.length ? await db.timeEntry.findMany({ where: { businessId, visitId: { in: untimed }, endedAt: { not: null } }, select: { visitId: true, userId: true, minutes: true } }) : [];

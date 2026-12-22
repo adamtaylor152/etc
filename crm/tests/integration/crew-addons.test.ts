@@ -184,6 +184,20 @@ describe("crew add-ons", () => {
     expect(await Promise.all([done(), done()])).toEqual([200, 200]);
     expect(await db.emailMessage.count({ where: { template: "price.change", entityId: once.j.id } })).toBe(0);
   });
+  it("a one-off “Snow shovelling” outside any storm is a snow stop like a plan's: size, depth, ice melt", async () => {
+    me.current = crew;
+    const { POST } = await import("@/app/api/run/route");
+    const cl = await db.client.create({ data: { businessId: bid, firstName: "One", lastName: "Off", email: `${uid()}@example.com`, source: "PHONE" } });
+    const pr = await db.property.create({ data: { businessId: bid, clientId: cl.id, formatted: "9 Elm St SW", normalized: uid(), driveSize: "STANDARD" } });
+    const j = await db.job.create({ data: { businessId: bid, number: 100 + Math.floor(Math.random() * 1e8), clientId: cl.id, propertyId: pr.id, kind: "ONE_OFF", title: "Snow shovelling", billingType: "PER_VISIT", invoiceSchedule: "AFTER_EACH_VISIT",
+      lineItems: { create: [{ name: "Snow shovelling (one-time)", quantity: 1, unitPriceCents: 3500, totalCents: 3500, perVisit: true }] } } });
+    const v = await db.visit.create({ data: { businessId: bid, jobId: j.id, propertyId: pr.id, scheduledDate: toDbDate(todayLocal()), assignees: { create: { userId: crew.id } } } });
+    expect((await runStops(bid, todayLocal(), crew.id)).find((s) => s.visitId === v.id)).toMatchObject({ snow: true, size: { booked: "STANDARD", asks: true } });
+    // Bigger than booked: the client is asked to OK the new price, and the job waits, as on a plan.
+    expect(await POST(new Request("http://x/api/run", { method: "POST", body: JSON.stringify({ visitId: v.id, to: "SIZE", size: "LARGE" }) })).then((r) => r.json())).toEqual({ ok: true, held: true });
+    expect((await db.job.findUniqueOrThrow({ where: { id: j.id } })).sizeHoldAt).not.toBeNull();
+  });
+
   it("a done visit keeps what it was priced with", async () => {
     me.current = crew;
     const { POST } = await import("@/app/api/run/route");

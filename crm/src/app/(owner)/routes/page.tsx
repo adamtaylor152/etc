@@ -21,6 +21,7 @@ import { onDay, depotOf, mapsLink, routeEtas, routeVisits } from "@/server/routi
 import { duration } from "@/server/routing/eta";
 import { carsWords } from "@/server/booking/validate";
 import { carsByVisit, meltByVisit, sizeNote } from "@/server/runner";
+import { isSnowVisit } from "@/server/ops/visit-times";
 import { VISIT_STATUS_LABEL } from "@/server/status/job";
 import { TeamPace } from "@/components/team-pace";
 import { teamPace } from "@/server/ops/team-pace";
@@ -215,7 +216,7 @@ export default async function Routes({ searchParams }: PageProps<"/routes">) {
                     items={g.visits.map((v) => {
                       const done = v.state === "COMPLETED";
                       const arrive = etas(v.id);
-                      const unchecked = sizeNote(v.job.kind === "SNOW_PLAN" || !!v.snowEventId, v.property);
+                      const unchecked = sizeNote(isSnowVisit(v), v.property);
                       return { id: v.id, node: (
                         <div className={`flex items-start gap-3 py-3 ${done ? "opacity-60" : ""}`}>
                           {mixed

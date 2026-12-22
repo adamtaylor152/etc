@@ -32,7 +32,7 @@ export async function doneStops(businessId: string, r: Days, only: { propertyIds
       businessId, state: "COMPLETED", completedAt: instants(r), propertyId: only.propertyIds ? { in: only.propertyIds } : undefined,
       ...(only.userId ? { OR: [{ assignees: { some: { userId: only.userId } } }, { assignees: { none: {} }, completedById: only.userId }] } : {}),
     },
-    select: { id: true, propertyId: true, isReturn: true, arrivedAt: true, completedAt: true, completedById: true, snowEventId: true, job: { select: { kind: true } }, property: { select: { driveSize: true } }, assignees: { select: { userId: true } } },
+    select: { id: true, propertyId: true, isReturn: true, arrivedAt: true, completedAt: true, completedById: true, snowEventId: true, job: { select: { kind: true, title: true } }, property: { select: { driveSize: true } }, assignees: { select: { userId: true } } },
   });
   const [timers, usual] = await Promise.all([
     visits.length ? db.timeEntry.findMany({ where: { businessId, visitId: { in: visits.map((v) => v.id) }, endedAt: { not: null } }, select: { visitId: true, userId: true, minutes: true } }) : [],

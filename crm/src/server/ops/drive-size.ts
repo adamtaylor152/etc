@@ -10,6 +10,7 @@ import { clientName } from "../queries";
 import { logActivity } from "../records";
 import { OPEN_VISIT } from "../status/visit";
 import { iceMeltPrice, pricedNow } from "./visit-charges";
+import { isSnowVisit } from "./visit-times";
 
 type Actor = { id: string; businessId: string };
 export const SIZES: Record<DriveSize, { label: string; short: string }> = {
@@ -175,9 +176,9 @@ export async function answerPrice(jobId: string, yes: boolean, by?: Actor, shown
  * crew are at when they cleared the size that was booked. The owners are told of anything but "as booked".
  */
 export async function crewSize(user: Actor, visitId: string, size: DriveSize): Promise<{ held: boolean; checked?: DriveSize }> {
-  const v = await db.visit.findFirstOrThrow({ where: { id: visitId, businessId: user.businessId }, include: { property: { include: { client: true } }, job: { select: { kind: true } } } });
+  const v = await db.visit.findFirstOrThrow({ where: { id: visitId, businessId: user.businessId }, include: { property: { include: { client: true } }, job: { select: { kind: true, title: true } } } });
   const p = v.property, booked = p.driveSize ?? "STANDARD";
-  if (v.isRedo || v.isReturn || !(v.job.kind === "SNOW_PLAN" || v.snowEventId)) return { held: false };
+  if (v.isRedo || v.isReturn || !isSnowVisit(v)) return { held: false };
   const jobs = () => db.job.findMany({ where: openSnowJobs(user.businessId, p.id), include: { lineItems: true } });
   const total = (j: Awaited<ReturnType<typeof jobs>>) => { const c = j[0] ? currentCharge(j[0].lineItems) : { base: 0, walk: 0 }; return c.base + c.walk; };
   const tell = async (title: string, body: string) => {

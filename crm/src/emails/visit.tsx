@@ -8,21 +8,27 @@ export type VisitDoneProps = {
   site: string; phone: string; d: InvoiceEmailData | null; paid?: boolean; // the visit's invoice: this email is sent in its place
 };
 
+/** Photos of each kind the email carries: more is a heavy email; the report has them all. */
+const MAX_PHOTOS = 6;
+
 function PhotoRow({ label, photos }: { label: string; photos: Photo[] }) {
   if (!photos.length) return null;
   return (
     <tr>
       <td className="px" style={{ padding: "0 32px 18px" }}>
         <div style={{ fontFamily: BODY_FONT, fontSize: 12, fontWeight: 600, letterSpacing: "1px", textTransform: "uppercase", color: INK_SOFT, marginBottom: 8 }}>{label}</div>
-        <Table>
-          <tr>
-            {photos.slice(0, 2).map((p) => (
-              <td key={p.url} width="50%" style={{ padding: "0 6px 0 0" }}>
-                <img src={p.url} width={256} alt={label} style={{ display: "block", width: "100%", height: "auto", borderRadius: 10, border: 0 }} />
-              </td>
-            ))}
-          </tr>
-        </Table>
+        {/* Two a row, up to MAX_PHOTOS of each (stairs, walk, driveway...); "See all the photos" has every one. */}
+        {Array.from({ length: Math.ceil(Math.min(photos.length, MAX_PHOTOS) / 2) }, (_, r) => (
+          <Table key={r} style={r ? { marginTop: 6 } : undefined}>
+            <tr>
+              {[photos[r * 2], photos[r * 2 + 1]].map((p, i) => (
+                <td key={p?.url ?? i} width="50%" style={{ padding: i ? "0 0 0 3px" : "0 3px 0 0" }}>
+                  {p && <img src={p.url} width={256} alt={label} style={{ display: "block", width: "100%", height: "auto", borderRadius: 10, border: 0 }} />}
+                </td>
+              ))}
+            </tr>
+          </Table>
+        ))}
       </td>
     </tr>
   );
