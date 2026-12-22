@@ -168,7 +168,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
               <ul className="-my-1 divide-y divide-line-soft">
                 {job.visits.map((v) => {
                   const s = visitStatus({ state: v.state, scheduledDate: dateOnly(v.scheduledDate) }, today);
-                  const open = v.state === "SCHEDULED";
+                  const open = v.state === "SCHEDULED", working = OPEN_VISIT.includes(v.state);
                   const facts = [
                     v.isRedo && "Redo (no charge)",
                     v.snowEvent && `${v.snowEvent.name}${v.pushNumber ? `, push ${v.pushNumber}` : ""}${v.isReturn ? ", return visit" : ""}`,
@@ -193,8 +193,20 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                           )}
                         </span>
                       </div>
+                      {working && (!open || v.snowEventId && plan) && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <form action={visitTransition}>
+                            <input type="hidden" name="id" value={v.id} /><input type="hidden" name="to" value="COMPLETED" /><input type="hidden" name="back" value={here} />
+                            <button className={btn("primary", small)}>Mark done</button>
+                          </form>
+                        </div>
+                      )}
                       {open && (!v.snowEventId || !plan) && (
                         <div className="relative mt-2 flex flex-wrap items-center gap-2">
+                          <form action={visitTransition}>
+                            <input type="hidden" name="id" value={v.id} /><input type="hidden" name="to" value="COMPLETED" /><input type="hidden" name="back" value={here} />
+                            <button className={btn("primary", small)}>Mark done</button>
+                          </form>
                           {!v.snowEventId && v.id !== undated?.id && (
                             <form action={visitSchedule} className="flex items-center gap-2">
                               <input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={here} />
@@ -315,7 +327,10 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                 <h3 className="text-xs font-medium text-ink-soft">Invoices</h3>
                 <ul className="mb-4 mt-1 divide-y divide-line-soft">
                   {job.invoices.map((i) => (
-                    <li key={i.id}><Link href={`/invoices/${i.id}`} className="group -mx-2 flex min-h-10 items-center justify-between gap-2 rounded-lg px-2 py-2 text-sm hover:bg-tint"><span className="font-semibold tabular-nums group-hover:text-blue-deep">Invoice #{i.number}</span><span className="tabular-nums"><span className="font-semibold">{cad(i.totalCents)}</span> <span className="text-ink-soft">· {invoiceWord(i)}</span></span></Link></li>
+                    <li key={i.id} className="flex items-center gap-2">
+                      <Link href={`/invoices/${i.id}`} className="group -mx-2 flex min-h-10 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-2 py-2 text-sm hover:bg-tint"><span className="font-semibold tabular-nums group-hover:text-blue-deep">Invoice #{i.number}</span><span className="tabular-nums"><span className="font-semibold">{cad(i.totalCents)}</span> <span className="text-ink-soft">· {invoiceWord(i)}</span></span></Link>
+                      {i.status === "AWAITING_PAYMENT" && i.totalCents > i.amountPaidCents && <ButtonLink href={`/invoices/${i.id}#record-payment`} className={small}>Record payment</ButtonLink>}
+                    </li>
                   ))}
                 </ul>
               </>

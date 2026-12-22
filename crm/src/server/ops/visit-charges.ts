@@ -71,23 +71,38 @@ export async function rebuildCharges(tx: Tx, visitId: string) {
   });
   if (v.state !== "COMPLETED" || v.charges.some((c) => c.invoiceLineItemId)) return null;
   await tx.visitCharge.deleteMany({ where: { visitId, invoiceLineItemId: null } });
+  const lines = await linesFor(tx, v, true);
+  if (lines.length) await tx.visitCharge.createMany({ data: lines.map((l) => ({ ...l, businessId: v.businessId, visitId })) });
+  return lines;
+}
+
+/** What a visit not done yet would charge if it were done now, as it stands: for the owner to check at the door. Writes nothing. */
+export async function previewCharges(tx: Tx, visitId: string) {
+  const v = await tx.visit.findUniqueOrThrow({
+    where: { id: visitId },
+    include: { job: { include: { lineItems: true } }, snowEvent: { select: { measuredCm: true, autoPushes: true } } },
+  });
+  return linesFor(tx, v, false);
+}
+
+type ForLines = Prisma.VisitGetPayload<{ include: { job: { include: { lineItems: true } }; snowEvent: { select: { measuredCm: true; autoPushes: true } } } }>;
+async function linesFor(tx: Tx, v: ForLines, lock: boolean) {
+  const visitId = v.id;
   const { iceMeltCents, depthCm: doneAt, coveredBy, ...as } = (v.pricedAs as PricedAs | null) ?? (await pricedNow(tx, v.job));
   if (coveredBy) return []; // one clearing an address a round, one charge: the other stop carries it
   const job = { kind: v.job.kind, billingType: v.job.billingType, snowBillingMode: v.job.snowBillingMode, ...as };
   // Two pushes of one storm done at once: the second sees the first's storm charge.
-  if (v.job.snowBillingMode === "PER_EVENT") await tx.$queryRaw`SELECT id FROM "Job" WHERE id = ${v.jobId} FOR NO KEY UPDATE`;
+  if (lock && v.job.snowBillingMode === "PER_EVENT") await tx.$queryRaw`SELECT id FROM "Job" WHERE id = ${v.jobId} FOR NO KEY UPDATE`;
   // Per storm: the clearing is charged once, on one push. startsWith: a depth tier adds to the name.
   const stormCharged = v.job.snowBillingMode === "PER_EVENT" && !!v.snowEventId
     && (await tx.visitCharge.count({ where: { name: { startsWith: STORM_CHARGE }, visit: { jobId: v.jobId, snowEventId: v.snowEventId, id: { not: visitId } } } })) > 0;
   // Read inside the caller's transaction, after it locked the visit row: an extra the client is adding right now is either in or refused.
   const extras = await tx.visitExtra.findMany({ where: { visitId }, orderBy: { createdAt: "asc" } });
-  const lines = chargesForVisit(job, {
+  return chargesForVisit(job, {
     iceMeltApplied: v.iceMeltApplied, carsCleared: v.carsCleared, stormCharged, overrides: parseOverrides(v.lineOverrides),
     depthCm: doneAt !== undefined ? doneAt : depthForDone(v), // the depth it was done at (none kept: done before depths were)
     isRedo: v.isRedo, isReturn: v.isReturn, returnPriceCents: v.returnPriceCents,
   }, iceMeltCents, extras);
-  if (lines.length) await tx.visitCharge.createMany({ data: lines.map((l) => ({ ...l, businessId: v.businessId, visitId })) });
-  return lines;
 }
 
 /**

@@ -10,7 +10,7 @@ import { visitLinesLock } from "../status/job";
 import { dateOnly, todayLocal, toDbDate } from "../dates";
 import { billingEmailFor, invoiceFixedJob, invoiceUnbilled, issueInvoice, sendInvoice, lockDone, voidInvoice } from "./invoices";
 import { priceForDone, asJson, depthForDone, pricedNow, rebuildCharges, rebuildStormCharges, type PricedAs } from "./visit-charges";
-import { db } from "../db";
+import { db, type Tx } from "../db";
 import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
 import { env } from "../env";
 import { logActivity } from "../records";
@@ -158,14 +158,16 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
           await logActivity(tx, { businessId: user.businessId, type: "invoice.deferred", entityType: "Visit", entityId: visitId, actorType: user.id ? "USER" : "SYSTEM", actorUserId: user.id ?? undefined, clientId: v.job.clientId, jobId: v.jobId, data: { reason: "A deposit or credit was in use at that moment; the next billing run will invoice it." } });
         }
       }
-      // "All done" email: the before & after video, the charges and a pay button, in place of the invoice email. Waits 5 minutes so photos taken right after tapping Done make it in;
-      // the dedupe key means reopening and completing again never sends it twice.
+      // "All done" email: the before & after video, the charges and a pay button, in place of the invoice email. With no
+      // after photo yet it waits 5 minutes so photos taken right after tapping Done make it in; with one, the client hears now.
+      // The dedupe key means reopening and completing again never sends it twice.
       const client = await tx.client.findUniqueOrThrow({ where: { id: v.job.clientId } });
+      const doneAfter = await doneSendAfter(tx, visitId);
       let carrier: { status: string } | null = null;
       if (settings.visitDoneEmail && client.email && !client.emailBouncedAt) {
         carrier = await enqueue(tx, {
           businessId: user.businessId, template: "visit.done", to: client.email, replyTo: env.helpEmail, priority: issuedId ? 3 : 5, props: { visitId, invoiceId: issuedId ?? (await visitInvoice(tx, user.businessId, v))?.id ?? null, auto: fixed && !!issuedId },
-          dedupeKey: `visit:${visitId}:done`, sendAfter: new Date(Date.now() + 5 * 60_000), clientId: client.id, entityType: "Visit", entityId: visitId,
+          dedupeKey: `visit:${visitId}:done`, sendAfter: doneAfter, clientId: client.id, entityType: "Visit", entityId: visitId,
         });
       }
       // Nobody would otherwise be sent this invoice: "all done" is off (or already went, before a reopen), or invoices go to
@@ -182,7 +184,7 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
         businessId: user.businessId, client, props: { visitId }, entityType: "Visit", entityId: visitId,
         ...(to === "EN_ROUTE"
           ? { template: "sms.on_my_way" as const, dedupeKey: `visit:${visitId}:sms-omw` }
-          : { template: "sms.visit_done" as const, dedupeKey: `visit:${visitId}:sms-done`, sendAfter: new Date(Date.now() + 5 * 60_000) }),
+          : { template: "sms.visit_done" as const, dedupeKey: `visit:${visitId}:sms-done`, sendAfter: to === "COMPLETED" ? await doneSendAfter(tx, visitId) : undefined }),
       });
     }
     if (to === "EN_ROUTE" && !late && (await getSettings(tx, user.businessId)).onMyWayEmail) {
@@ -465,4 +467,10 @@ export async function moveVisit(user: Actor, visitId: string, when: VisitSlot | 
   kickOutbox();
   /** How the client was told about the new time by this change, if they were. */
   return { notified: emailed ? ("email" as const) : null };
+}
+
+const DONE_WAIT_MS = 5 * 60_000;
+/** "All done" goes now when the after photos are already in; otherwise it waits for the ones taken just after Done. */
+export async function doneSendAfter(tx: Tx, visitId: string) {
+  return (await tx.attachment.count({ where: { visitId, kind: "AFTER" } })) ? undefined : new Date(Date.now() + DONE_WAIT_MS);
 }

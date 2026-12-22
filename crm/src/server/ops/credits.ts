@@ -7,7 +7,8 @@ import { kickOutbox } from "../email/outbox";
 import { cad } from "../money";
 import { logActivity } from "../records";
 import { TransitionError } from "../status/visit";
-import { recordPayment } from "./invoices";
+import { invoiceUnbilled, recordPayment } from "./invoices";
+import { visitInvoice } from "./visit-invoice";
 
 type Owner = { id: string; businessId: string };
 export const MAX_CREDIT_CENTS = 1_000_000;
@@ -43,13 +44,13 @@ export async function removeCredit(user: Owner, creditId: string) {
  * the rest becomes account credit linked to the payment (so the payment row stays "money toward this invoice" and the
  * books never count the extra twice). Without it, an overpayment is refused.
  */
-export async function recordPaymentKeepingExtra(user: Owner, input: { invoiceId: string; method: PaymentMethod; amountCents: number; reference?: string; note?: string; keepExtra: boolean }) {
+export async function recordPaymentKeepingExtra(user: Owner, input: { invoiceId: string; method: PaymentMethod; amountCents: number; reference?: string; note?: string; keepExtra: boolean; tipCents?: number }) {
   const result = await db.$transaction(async (tx) => {
     const inv = await tx.invoice.findFirstOrThrow({ where: { id: input.invoiceId, businessId: user.businessId } });
     const split = splitOverpayment(inv.totalCents - inv.amountPaidCents, input.amountCents);
     // Over by exactly the tip they picked on the invoice page: it's the tip.
-    const tip = split.creditCents > 0 && split.creditCents === inv.tipChosenCents ? split.creditCents : 0;
-    const appliedCents = split.appliedCents, creditCents = split.creditCents - tip;
+    const picked = split.creditCents > 0 && split.creditCents === inv.tipChosenCents ? split.creditCents : 0;
+    const appliedCents = split.appliedCents, creditCents = split.creditCents - picked, tip = picked + (input.tipCents ?? 0); // plus a tip handed over on top
     if (appliedCents <= 0) throw new TransitionError("This invoice has nothing owing. Add the money as account credit on the client instead.", "amount");
     if (creditCents > 0 && !input.keepExtra) throw new TransitionError(`That's ${cad(creditCents)} more than this invoice owes. Tick “keep the extra as account credit” to record it anyway.`, "amount");
     const p = await recordPayment(user, { invoiceId: inv.id, method: input.method, amountCents: appliedCents, reference: input.reference, note: input.note, tipCents: tip }, tx);
@@ -62,4 +63,20 @@ export async function recordPaymentKeepingExtra(user: Owner, input: { invoiceId:
   });
   kickOutbox();
   return result;
+}
+
+/**
+ * Paid at the door, taken on the route: cash or an e-Transfer they sent on the spot, plus any tip. Goes on the visit's
+ * invoice; a done visit whose charges aren't invoiced yet gets its invoice made first. More than is owing is refused:
+ * the extra is a tip, entered as one.
+ */
+export async function payAtStop(user: Owner, visitId: string, input: { method: "CASH" | "ETRANSFER"; amountCents: number; tipCents: number }) {
+  const v = await db.visit.findFirst({ where: { id: visitId, businessId: user.businessId }, select: { id: true, jobId: true, isRedo: true, state: true, job: { select: { clientId: true } } } });
+  if (!v) throw new TransitionError("Visit not found");
+  if (v.state !== "COMPLETED") throw new TransitionError("Mark the visit done first, so its charges are made");
+  const inv = (await visitInvoice(db, user.businessId, v)) ?? (await db.visitCharge.count({ where: { visitId, invoiceLineItemId: null } }) ? await invoiceUnbilled(user, { clientId: v.job.clientId, visitId }) : null);
+  if (!inv) throw new TransitionError("Nothing to pay on this visit");
+  const owing = Math.max(0, inv.totalCents - inv.amountPaidCents);
+  if (input.amountCents > owing) throw new TransitionError(owing ? `Only ${cad(owing)} is owing: put the extra under Tip` : "Nothing is owing on this visit");
+  return recordPaymentKeepingExtra(user, { invoiceId: inv.id, method: input.method, amountCents: input.amountCents, tipCents: input.tipCents, keepExtra: false, note: "Taken at the stop" });
 }

@@ -163,7 +163,7 @@ describe("owner guard coverage", () => {
 const ROUTES: Record<string, "owner" | "crew" | "public" | "owner-or-signed"> = {
   "export/accountant/[file]": "owner", "export/clients": "owner", "export/expenses": "owner", "export/payments": "owner", "export/pdf/[kind]/[id]": "owner",
   "export/report/[report]": "owner", "export/storm/[id]": "owner", "messages/send": "owner", search: "owner",
-  run: "crew", uploads: "crew", // signed in, crew included: limited inside by visitScope / an owner check
+  run: "crew", "run/pay": "owner", uploads: "crew", // signed in, crew included: limited inside by visitScope / an owner check
   "phone/act": "crew", "phone/state": "crew", "phone/token": "crew", // the browser phone (ops/softphone.ts limits crew to their own calls)
   push: "crew", // signed in, crew included: only ever the caller's own device
   healthz: "public", // uptime monitor: counts only

@@ -11,6 +11,7 @@ import { filled, withPhotos } from "@/server/ops/stop-forms";
 import { PaceLine } from "./pace-line";
 import { clearWarnings, myActions, myPhotos, photoQueue, queue, holding, holdUntil, release, runner, sendWaiting, setQueue, SIGNATURE, UNDO_MS, WARNED, warnings as savedWarnings, type Action } from "./run-queue";
 import { StopForms, type FormPart } from "./stop-forms";
+import { BillLines, TakePayment, money, owing } from "./stop-bill";
 
 const SIZE_WORD = { STANDARD: "Standard", LARGE: "Large", OVERSIZED: "Oversized" } as const, SIZE_HINT = { STANDARD: "1–2 cars", LARGE: "3 or more cars", OVERSIZED: "Acreage, lane" } as const;
 const SIZE_ORDER: DriveSize[] = ["STANDARD", "LARGE", "OVERSIZED"];
@@ -59,6 +60,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
   const [bigger, setBigger] = useState<{ stop: string; size: DriveSize; clear: boolean } | null>(null); // found bigger than booked; `clear`: clearing the booked size this time
   const [undo, setUndo] = useState<{ ids: string[]; visitId: string; back: RunStop[]; depth: string; bags: string; was?: RunStop[] } | null>(null); // the last Done, Skip or "ask the client", while it can be taken back (`was`: the route before a stop left it)
   const [forms, setForms] = useState(""); // the stop whose checklist and signature are open
+  const [payFor, setPayFor] = useState(""); // the done stop payment is being taken for
   const cam = useRef<HTMLInputElement>(null);
   const camKind = useRef<"BEFORE" | "AFTER">("AFTER");
 
@@ -274,6 +276,11 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
         <p className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold ${last.to === "COMPLETED" ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-200" : "border-white/20 bg-white/10 text-white"}`} aria-live="polite">
           {last.to === "COMPLETED" ? <Check className="size-4 shrink-0" aria-hidden /> : <SkipForward className="size-4 shrink-0" aria-hidden />}
           <span className="min-w-0">{last.asked ?? `${last.to === "COMPLETED" ? "Done" : "Skipped"}: ${last.address}`}</span>
+          {last.to === "COMPLETED" && !last.asked && (() => {
+            const s = stops.find((x) => x.address === last.address && x.state === "COMPLETED");
+            return s?.bill && owing(s.bill) > 0 && payFor !== s.visitId
+              ? <button type="button" onClick={() => { setPayFor(s.visitId); setShowList(true); }} className="-my-1 ml-auto inline-flex min-h-14 shrink-0 items-center rounded-xl border border-current/40 px-4 text-base font-semibold hover:bg-white/10 hover:text-white focus-visible:outline-sky">Take payment</button> : null;
+          })()}
           {undo && <button type="button" onClick={takeBack} className="-my-1 ml-auto inline-flex min-h-14 shrink-0 items-center gap-1.5 rounded-xl border border-current/40 px-4 text-base font-semibold hover:bg-white/10 hover:text-white focus-visible:outline-sky"><RotateCcw className="size-4" aria-hidden />Undo</button>}
         </p>
       )}
@@ -333,6 +340,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
           {cur.isRedo && <p className="mt-3 rounded-xl border border-sky/40 bg-sky/10 p-3 text-sm font-medium">Redo: the client wasn’t happy last time.{cur.redoReason ? ` ${cur.redoReason}` : ""}</p>}
           {cur.isReturn && <p className="mt-3 rounded-xl border border-sky/40 bg-sky/10 p-3 text-sm font-medium">Return visit: we’ve already been here this storm. Clear what came back (usually the driveway end).</p>}
           {cur.extras?.length > 0 && <p className="mt-3 rounded-xl border border-sky/40 bg-sky/10 p-3 text-sm font-medium">Also this visit: {cur.extras.join(", ")}</p>}
+          {cur.bill && <BillLines bill={cur.bill} />}
 
           <div className="mt-4 grid grid-cols-2 gap-2">
             <a href={nav(cur)} target="_blank" rel="noreferrer" className={`${tile} ${cur.phone ? "" : "col-span-2"}`}><Navigation className="size-5" aria-hidden />Navigate</a>
@@ -427,6 +435,16 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
                   ? <button type="button" aria-label={`Go to this stop: ${s.address}, ${s.client}`} onClick={() => { setPicked(s.visitId); setShowList(false); setDepth(""); setBags(""); }} className={`${cls} -mx-2 -my-1.5 min-h-11 w-[calc(100%+1rem)] items-center rounded-lg px-2 py-1.5 hover:bg-white/10 focus-visible:outline-sky`}>{row}</button>
                   : <div className={cls}>{row}</div>;
               })()}
+              {s.state === "COMPLETED" && s.bill && (s.bill.lines.length > 0 || s.bill.invoice) && (payFor === s.visitId ? <>
+                <BillLines bill={s.bill} />
+                <TakePayment visitId={s.visitId} bill={s.bill} online={online} done={() => { setPayFor(""); setMsg(`Payment saved: ${s.address}`); void flush(true); }} />
+                <button type="button" onClick={() => setPayFor("")} className="mt-1 min-h-11 w-full rounded-xl text-base font-medium text-white/70 hover:bg-white/5 hover:text-white focus-visible:outline-sky">Cancel</button>
+              </> : (
+                <p className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-white/70">
+                  <span className="tabular-nums">{s.bill.invoice ? `Invoice #${s.bill.invoice.number} · ${s.bill.invoice.autoPay ? "card charges itself" : s.bill.invoice.owingCents ? `${money(s.bill.invoice.owingCents)} owing` : "paid"}` : `${money(s.bill.lines.reduce((t, l) => t + l.cents, 0))} billed`}</span>
+                  {owing(s.bill) > 0 && <button type="button" onClick={() => setPayFor(s.visitId)} className="inline-flex min-h-11 items-center rounded-lg font-semibold text-sky hover:text-white focus-visible:outline-sky">Take payment</button>}
+                </p>
+              ))}
               {/* Done storm stops can get one more trip. Crew pick whether it's billable; the office sets what that costs. */}
               {s.state === "COMPLETED" && s.storm && (returnFor === s.visitId ? (
                 <div className="mt-2">
