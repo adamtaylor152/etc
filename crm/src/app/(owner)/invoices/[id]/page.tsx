@@ -137,17 +137,19 @@ export default async function InvoicePage({ params, searchParams }: PageProps<"/
             <>
               <KeepForm action={paymentRecord} className="space-y-3">
                 <input type="hidden" name="invoiceId" value={inv.id} /><input type="hidden" name="back" value={here} />
-                <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[9rem_10rem_1fr_auto]">
+                <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-3 2xl:grid-cols-[8rem_7rem_10rem_minmax(0,1fr)_auto]">
                   <Field label="Amount ($)"><Input name="amount" type="number" step="0.01" min="0.01" inputMode="decimal" defaultValue={(balance / 100).toFixed(2)} required className="text-right tabular-nums" /></Field>
+                  <Field label="Tip ($)"><Input name="tip" type="number" step="0.01" min="0" inputMode="decimal" placeholder="0.00" className="text-right tabular-nums" /></Field>
                   <Field label="Method">
                     <select name="method" className={inputCls} defaultValue={inv.client.preferredPayment ?? "ETRANSFER"}>
                       <option value="ETRANSFER">e-Transfer</option><option value="CASH">Cash</option><option value="CHEQUE">Cheque</option><option value="OTHER">Other</option>
                     </select>
                   </Field>
-                  <div className="col-span-2 sm:col-span-1"><Field label="Reference"><Input name="reference" placeholder={inv.etransferRef} /></Field></div>
+                  <div className="col-span-2 2xl:col-span-1"><Field label="Reference"><Input name="reference" placeholder={inv.etransferRef} /></Field></div>
                   <Button variant={inv.status === "DRAFT" ? "secondary" : "primary"} className="col-span-2 sm:col-span-1">Save payment</Button>
                 </div>
-                <FieldError name="amount" />
+                <FieldError name="amount" /><FieldError name="tip" />
+                <p className="text-xs text-ink-soft">A tip is on top of the amount and is shared with the crew on the work.</p>
                 <label className="flex items-start gap-2 text-sm max-sm:min-h-11 max-sm:items-center"><input type="checkbox" name="keepExtra" className="mt-0.5 size-4 shrink-0" /> If this is more than the balance, keep the extra as account credit for their next invoice</label>
               </KeepForm>
               <p className="mt-3 text-xs text-ink-soft">A receipt is emailed automatically. e-Transfers should mention <span className="font-semibold text-navy">{inv.etransferRef}</span>.</p>

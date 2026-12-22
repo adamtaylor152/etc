@@ -60,6 +60,16 @@ describe("overpayments and account credit", () => {
     expect(await db.invoice.findUniqueOrThrow({ where: { id: inv.id } })).toMatchObject({ status: "AWAITING_PAYMENT", amountPaidCents: 0 });
   });
 
+  it("a tip the office types in is on top of the payment, not credit", async () => {
+    const { owner, client, invoice } = await setup(tag());
+    const inv = await invoice(50);
+    const { payment, creditCents } = await recordPaymentKeepingExtra(owner, { invoiceId: inv.id, method: "CASH", amountCents: 5000, tipCents: 1000, keepExtra: false });
+    expect(creditCents).toBe(0);
+    expect(payment).toMatchObject({ amountCents: 5000, tipCents: 1000 });
+    expect(await db.invoice.findUniqueOrThrow({ where: { id: inv.id } })).toMatchObject({ status: "PAID", amountPaidCents: 5000 });
+    expect(await db.clientCredit.count({ where: { clientId: client.id } })).toBe(0);
+  });
+
   it("manual credit: add with a reason, remove while unused, not once an invoice has used it", async () => {
     const { owner, client, invoice } = await setup(tag());
     await expect(addCredit(owner, { clientId: client.id, amountCents: 0, reason: "x" })).rejects.toThrow(/Enter a credit amount/);

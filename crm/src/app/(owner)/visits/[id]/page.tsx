@@ -205,7 +205,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
                 <summary className="text-sm font-semibold text-blue hover:text-blue-deep">Change for this visit only</summary>
                 <KeepForm action={visitLinesSet} className="mt-3 space-y-3">
                   <input type="hidden" name="id" value={v.id} /><input type="hidden" name="back" value={here} />
-                  <LineItems services={services.map((s) => ({ id: s.id, name: s.name, description: s.description, unitPriceCents: s.unitPriceCents }))} label="Charged when this visit is done"
+                  <LineItems services={services.map((s) => ({ id: s.id, name: s.name, description: s.description, unitPriceCents: s.unitPriceCents }))} label={v.state === "COMPLETED" ? "What this visit charges" : "Charged when this visit is done"}
                     initial={priced.map((l) => ({ name: l.name, desc: l.description ?? "", qty: String(Number(l.quantity)), price: String(l.unitPriceCents / 100) }))} />
                   <div className="flex flex-wrap gap-2">
                     <Button variant="secondary">Save for this visit</Button>
@@ -365,6 +365,7 @@ export default async function VisitPage({ params, searchParams }: PageProps<"/vi
                 <input type="hidden" name="invoiceId" value={invoice.id} /><input type="hidden" name="back" value={here} />
                 <input type="hidden" name="amount" value={(owing / 100).toFixed(2)} />
                 <p className="text-sm">Invoice #{invoice.number}: <span className="font-semibold tabular-nums">{cad(owing)}</span> owing. Paid on the spot?</p>
+                <label className="flex items-center gap-2 text-sm font-semibold">Tip ($)<input name="tip" type="number" step="0.01" min="0" inputMode="decimal" placeholder="0.00" className={`${inputCls} w-28 text-right tabular-nums`} /></label>
                 <div className="grid grid-cols-2 gap-2">
                   <Button variant="secondary" name="method" value="CASH" className="min-h-11!">Got cash</Button>
                   <Button variant="secondary" name="method" value="ETRANSFER" className="min-h-11!">Got e-Transfer</Button>

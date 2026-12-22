@@ -68,7 +68,7 @@ export function visitLinesLock(v: { state: VisitState; invoiced: boolean; isRedo
     : v.billingType === "FIXED_PRICE" ? "This job is a fixed price, so its visits aren't charged one by one"
     : v.closedAt ? "This job is closed"
     : v.invoiced ? "This visit is already invoiced: void the invoice to change it"
-    : !OPEN.includes(v.state) ? "Reopen the visit to change what it charges"
+    : !OPEN.includes(v.state) && v.state !== "COMPLETED" ? "Reopen the visit to change what it charges"
     : null;
 }
 
