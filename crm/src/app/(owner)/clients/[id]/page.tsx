@@ -5,9 +5,11 @@ import { requireOwner } from "@/server/auth";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { Archive, Banknote, FileText, Hammer, Inbox, ListTodo, Mail, MapPin, MessageSquare, Pencil, Phone, Plus, Receipt, Repeat, Snowflake } from "lucide-react";
+import { Archive, Banknote, Check, FileText, Hammer, Inbox, ListTodo, Mail, MapPin, MessageSquare, Pencil, Phone, Plus, Receipt, Repeat, Snowflake } from "lucide-react";
 import { creditAdd, creditRemove } from "../../billing-extras-actions";
 import { clientArchive, clientMerge, propertyArchive } from "../../client-actions";
+import { visitTransition } from "../../work-actions";
+import { OPEN_VISIT } from "@/server/status/visit";
 import { clientAutoPayOff, clientCardRemove } from "../../card-actions";
 import { cardLabel } from "@/server/billing/autopay";
 import { ConfirmButton } from "@/components/confirm-button";
@@ -25,7 +27,7 @@ import { Badge, Button, ButtonLink, Card, Dl, Empty, Field, Input, Notice, Stat,
 import { activityFeed } from "@/server/activity";
 import { invoiceView } from "@/server/billing/invoice";
 import { ledger } from "@/server/billing/ledger";
-import { dateLabel, dateOnly, prettyDate, prettyDateTime, todayLocal, toDbDate } from "@/server/dates";
+import { dateLabel, dateOnly, prettyDate, prettyDateTime, todayLocal } from "@/server/dates";
 import { activeFieldDefs, filledFields } from "@/server/custom-fields";
 import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
@@ -68,7 +70,8 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
   const dups = await possibleDuplicates(bid, id);
   const [jobs, visits, notes, lastText, lastEmail, lastCall, feed, files] = await Promise.all([
     jobsWithStatus({ businessId: bid, clientId: id }, today),
-    db.visit.findMany({ where: { businessId: bid, job: { clientId: id }, state: "SCHEDULED", OR: [{ scheduledDate: { gte: toDbDate(today) } }, { scheduledDate: null }] }, include: { job: true }, orderBy: { scheduledDate: { sort: "asc", nulls: "last" } }, take: 8 }),
+    // Everything still to do, late ones first: a visit nobody marked done is the office's to sort out from here.
+    db.visit.findMany({ where: { businessId: bid, job: { clientId: id }, state: { in: OPEN_VISIT } }, include: { job: true }, orderBy: { scheduledDate: { sort: "asc", nulls: "last" } }, take: 10 }),
     notesFor(bid, { clientId: id }),
     db.textMessage.findFirst({ where: { businessId: bid, clientId: id }, orderBy: { createdAt: "desc" } }),
     db.emailMessage.findFirst({ where: { businessId: bid, clientId: id, status: "SENT", template: { not: { startsWith: "sms." } } }, orderBy: { sentAt: "desc" } }),
@@ -222,7 +225,20 @@ export default async function ClientPage({ params, searchParams }: PageProps<"/c
                   <h2 id="sched-h" className={`${h3} mb-2`}>Schedule</h2>
                   {visits.length ? (
                     <ul className="divide-y divide-line-soft text-sm">
-                      {visits.map((v) => row(v.id, `/visits/${v.id}`, v.scheduledDate ? prettyDate(dateOnly(v.scheduledDate)) : "Unscheduled", null, `Job #${v.job.number} ${v.job.title}`, <VisitBadge s={visitStatus({ state: v.state, scheduledDate: dateOnly(v.scheduledDate) }, today)} />))}
+                      {visits.map((v) => (
+                        <li key={v.id} className="flex items-center gap-2">
+                          <Link href={`/visits/${v.id}`} className="-mx-2 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-tint">
+                            <span className="min-w-0 flex-1"><span className="block truncate font-semibold tabular-nums">{v.scheduledDate ? prettyDate(dateOnly(v.scheduledDate)) : "Unscheduled"}</span><span className="block truncate text-xs text-ink-soft tabular-nums">Job #{v.job.number} {v.job.title}</span></span>
+                            <VisitBadge s={visitStatus({ state: v.state, scheduledDate: dateOnly(v.scheduledDate) }, today)} />
+                          </Link>
+                          {v.scheduledDate && (
+                            <form action={visitTransition} className="shrink-0">
+                              <input type="hidden" name="id" value={v.id} /><input type="hidden" name="to" value="COMPLETED" /><input type="hidden" name="back" value={`/clients/${id}`} />
+                              <ConfirmButton message={`Mark the ${prettyDate(dateOnly(v.scheduledDate))} visit done? It’s charged as usual, the same as Done on the route.`} className={btn("secondary", "sm:min-h-9! px-3!")}><Check className="size-4" aria-hidden />Done</ConfirmButton>
+                            </form>
+                          )}
+                        </li>
+                      ))}
                     </ul>
                   ) : <p className="text-sm text-ink-soft">Nothing scheduled.</p>}
                 </section>

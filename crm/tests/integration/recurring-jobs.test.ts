@@ -76,7 +76,9 @@ describe("recurring jobs", () => {
     const charged = async (id: string) => (await db.visitCharge.findMany({ where: { visitId: id }, orderBy: { createdAt: "asc" } })).map((c) => c.totalCents).sort((x, y) => y - x); // written together = same timestamp, so compare amounts, not order
     await transitionVisit(owner, first.id, "COMPLETED");
     expect(await charged(first.id)).toEqual([2500, 1500, 1000]);
-    await expect(setVisitLines(owner, first.id, lines)).rejects.toThrow(/Reopen/);
+    // Done but not invoiced: the office can still fix its price, and its charges follow straight away.
+    await setVisitLines(owner, first.id, lines);
+    expect(await charged(first.id)).toEqual([2500, 1000]);
     // Reopen, drop the override, complete again: charged once, from the job's lines.
     await transitionVisit(owner, first.id, "SCHEDULED");
     await setVisitLines(owner, first.id, null);

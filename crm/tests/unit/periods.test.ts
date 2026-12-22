@@ -78,7 +78,7 @@ describe("one visit's own price", () => {
     expect(visitLinesLock(v)).toBeNull();
     expect(visitLinesLock({ ...v, state: "IN_PROGRESS" })).toBeNull();
     expect(visitLinesLock({ ...v, state: "COMPLETED", invoiced: true })).toMatch(/already invoiced/);
-    expect(visitLinesLock({ ...v, state: "COMPLETED" })).toMatch(/Reopen/);
+    expect(visitLinesLock({ ...v, state: "COMPLETED" })).toBeNull(); // done, not invoiced: the office can still fix its price
     expect(visitLinesLock({ ...v, state: "SKIPPED" })).toMatch(/Reopen/);
     expect(visitLinesLock({ ...v, billingType: "FIXED_PRICE" })).toMatch(/fixed price/);
     expect(visitLinesLock({ ...v, kind: "SNOW_PLAN" })).toMatch(/plan/);

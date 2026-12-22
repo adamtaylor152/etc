@@ -398,15 +398,17 @@ export async function setIceMeltBags(user: Actor, visitId: string, bags: number 
 }
 
 /** Price this one visit differently from its job (extra work this time); null or no lines = back to the job's lines.
- *  Only while the visit is still to do (visitLinesLock): the charges are then made from these lines when it's done,
- *  exactly as they would be from the job's, so it bills once; once invoiced it can't change. */
+ *  Still to do: the charges are made from these lines when it's done. Already done: its charges are rebuilt from them
+ *  now. Either way it bills once; once invoiced it can't change (visitLinesLock). */
 export async function setVisitLines(user: Actor, visitId: string, lines: OverrideLine[] | null) {
   await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Visit" WHERE id = ${visitId} FOR NO KEY UPDATE`; // an invoice run at this moment waits, or is seen
     const v = await tx.visit.findFirstOrThrow({ where: { id: visitId, businessId: user.businessId }, include: { job: true, charges: true } });
     const lock = visitLinesLock({ isRedo: v.isRedo, state: v.state, invoiced: v.charges.some((c) => c.invoiceLineItemId), kind: v.job.kind, billingType: v.job.billingType, closedAt: v.job.closedAt });
     if (lock) throw new TransitionError(lock);
     const next = lines?.length ? lines.map((l) => ({ name: l.name, ...(l.description ? { description: l.description } : {}), quantity: l.quantity, unitPriceCents: l.unitPriceCents })) : null;
     await tx.visit.update({ where: { id: visitId }, data: { lineOverrides: next ?? Prisma.DbNull } });
+    await rebuildCharges(tx, visitId); // a done visit is re-priced now; one still to do is left alone
     await logActivity(tx, { businessId: user.businessId, type: "visit.lines_changed", entityType: "Visit", entityId: visitId, actorType: "USER", actorUserId: user.id, clientId: v.job.clientId, jobId: v.jobId, data: { lines: next } });
   });
 }

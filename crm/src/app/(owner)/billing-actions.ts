@@ -13,6 +13,8 @@ import { mintToken } from "@/server/tokens";
 import { lineRows } from "@/server/line-rows";
 import { parsedField, refused, type Refusal } from "@/server/refused";
 import { safePath } from "@/server/safe-path";
+import { cad } from "@/server/money";
+import { MAX_TIP_CENTS } from "@/server/billing/adjustments";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const back = (f: FormData) => { const p = str(f, "back"); return safePath(p, "/invoices"); };
@@ -109,8 +111,10 @@ export async function paymentRecord(f: FormData): Promise<Refusal | void> {
     const AMOUNT = "The amount is more than $0, up to $100,000";
     const amountCents = Math.round(parsedField(f, "amount", z.coerce.number(AMOUNT).positive(AMOUNT).max(100_000, AMOUNT)) * 100);
     const method = parsedField(f, "method", z.enum(["CASH", "ETRANSFER", "CHEQUE", "OTHER"], "Pick how it was paid"));
-    // More than the balance is refused unless the owner ticked "keep the extra as account credit".
-    await recordPaymentKeepingExtra(user, { invoiceId: str(f, "invoiceId"), method, amountCents, reference: str(f, "reference").slice(0, 100), note: str(f, "note").slice(0, 300), keepExtra: str(f, "keepExtra") === "on" });
+    const TIP = `A tip is $0 up to ${cad(MAX_TIP_CENTS)}`;
+    const tipCents = str(f, "tip") ? Math.round(parsedField(f, "tip", z.coerce.number(TIP).min(0, TIP).max(MAX_TIP_CENTS / 100, TIP)) * 100) : undefined;
+    // More than the balance is refused unless the owner ticked "keep the extra as account credit". The tip is on top of the amount.
+    await recordPaymentKeepingExtra(user, { invoiceId: str(f, "invoiceId"), method, amountCents, tipCents, reference: str(f, "reference").slice(0, 100), note: str(f, "note").slice(0, 300), keepExtra: str(f, "keepExtra") === "on" });
   });
   if (no) return no;
   revalidatePath("/", "layout");
