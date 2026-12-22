@@ -119,6 +119,12 @@ describe("the link by text", () => {
     const text = await renderSms("sms.visit_done", { visitId: none.visit.id }, { businessId: none.businessId });
     const html = await viewMessage(/\/e\/([\w-]+)/.exec(text)![1]);
     expect(html).toContain("$45"); // the receipt, not just the photos
+    // What's owing and how to pay, in the text itself; nothing once it's paid.
+    const inv = await db.invoice.findFirstOrThrow({ where: { businessId: none.businessId, status: "AWAITING_PAYMENT" } }); // Done issued it
+    vi.stubEnv("ETRANSFER_EMAIL", "pay@example.test");
+    expect(await renderSms("sms.visit_done", { visitId: none.visit.id }, { businessId: none.businessId })).toContain(`$45 to pay: e-Transfer to pay@example.test with ${inv.etransferRef} in the message, or cash to the crew.`);
+    await db.invoice.update({ where: { id: inv.id }, data: { status: "PAID", amountPaidCents: inv.totalCents } });
+    expect(await renderSms("sms.visit_done", { visitId: none.visit.id }, { businessId: none.businessId })).not.toContain("to pay");
     const emailed = await setup();
     expect(await renderSms("sms.visit_done", { visitId: emailed.visit.id }, { businessId: emailed.businessId })).toMatch(/\/v\/[\w-]+/);
   });

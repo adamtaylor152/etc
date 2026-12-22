@@ -6,6 +6,8 @@ import { routeEnds } from "../routing";
 import { travelMatrix } from "../routing-matrix";
 import { etaWindow } from "../routing/eta";
 import { mintToken } from "../tokens";
+import { autoPayPending } from "../billing/autopay";
+import { visitInvoice } from "../ops/visit-invoice";
 import { money } from "../money";
 import { addOns, dollars } from "../ops/drive-size";
 import { iceMeltPrice } from "../ops/visit-charges";
@@ -51,11 +53,15 @@ export const smsTemplates = {
   },
   "sms.visit_done": async (p: { visitId: string }, ctx: Ctx) => {
     const v = await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, include: { job: { include: { client: true } }, property: true } });
+    // Still owing on the visit's invoice (none yet, paid, or a card charging itself: nothing said): how much and how to pay, as the email says it.
+    const inv = await visitInvoice(db, ctx.businessId, v), owe = inv?.status === "AWAITING_PAYMENT" ? inv.totalCents - inv.amountPaidCents : 0;
+    const etransfer = owe > 0 && !(inv!.autoPayOn && autoPayPending(inv!.autoPayState) && v.job.client.cardLast4) && ((await db.business.findUnique({ where: { id: ctx.businessId }, select: { etransferEmail: true } }))?.etransferEmail || env.etransferEmail);
+    const payment = owe > 0 && etransfer !== false ? ` ${dollars(owe)} to pay: ${etransfer ? `e-Transfer to ${etransfer} with ${inv!.etransferRef} in the message, or cash to the crew.` : "cash to the crew."}` : "";
     // No email to get "all done" by: the link opens that email as a page instead (photos, receipt, pay button), not just the photos.
     const c = v.job.client, emailed = !!c.email.trim() && !c.emailBouncedAt;
     const link = emailed ? `${env.appUrl}/v/${await mintToken(db, ctx.businessId, "VISIT_REPORT", { visitId: v.id, clientId: c.id })}`
       : `${env.appUrl}/e/${await mintToken(db, ctx.businessId, "MESSAGE_VIEW", { visitId: v.id, clientId: c.id, redirectPath: "visit.done" })}`;
-    return worded("sms.visit_done", { first_name: first(c.firstName), address: v.property.formatted.split(",")[0], link });
+    return worded("sms.visit_done", { first_name: first(c.firstName), address: v.property.formatted.split(",")[0], payment, link });
   },
   "sms.storm_heads_up": async (p: { visitId: string }) => {
     const v = await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, include: { job: { include: { client: true } }, property: true } });
