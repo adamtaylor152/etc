@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Flash } from "@/components/flash";
 import { Amount, cad } from "@/components/billing/money";
 import { Badge, Button, ButtonLink, Card, Empty, Notice, PageHeader, figure, inputCls, type Tone } from "@/components/ui";
-import { suggestInvoices, type OpenInvoice } from "@/server/billing/unmatched";
+import { likelyTip, suggestInvoices, type OpenInvoice } from "@/server/billing/unmatched";
 import { dateOnly, prettyDateTime } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { clientName } from "@/server/queries";
@@ -35,7 +35,7 @@ export default async function Unmatched({ searchParams }: PageProps<"/payments/u
   const sp = await searchParams;
   const bid = await businessId();
   const [items, invoices, recent] = await Promise.all([
-    db.unmatchedPayment.findMany({ where: { businessId: bid, status: "OPEN" }, include: { payments: { select: { amountCents: true, invoice: { select: { number: true } } } } }, orderBy: { receivedAt: "desc" } }),
+    db.unmatchedPayment.findMany({ where: { businessId: bid, status: "OPEN" }, include: { payments: { select: { amountCents: true, tipCents: true, invoice: { select: { number: true } } } } }, orderBy: { receivedAt: "desc" } }),
     db.invoice.findMany({ where: { businessId: bid, status: { in: ["DRAFT", "AWAITING_PAYMENT"] } }, select: { id: true, number: true, etransferRef: true, totalCents: true, amountPaidCents: true, issuedOn: true, client: { select: { firstName: true, lastName: true, companyName: true, email: true } } }, orderBy: { number: "desc" } }),
     db.unmatchedPayment.findMany({ where: { businessId: bid, status: { not: "OPEN" } }, include: { payments: { select: { invoice: { select: { id: true, number: true } } } } }, orderBy: { resolvedAt: "desc" }, take: 10 }),
   ]);
@@ -57,10 +57,11 @@ export default async function Unmatched({ searchParams }: PageProps<"/payments/u
         <InvoiceChoices all={open.map(option)}>
         <div className="space-y-5">
           {shown.map((u) => {
-            const used = u.payments.reduce((a, p) => a + p.amountCents, 0);
+            const used = u.payments.reduce((a, p) => a + p.amountCents + (p.tipCents ?? 0), 0);
             const remaining = u.amountCents - used;
             const sugg = suggestInvoices(u, open).slice(0, 3);
             const first = sugg[0]?.invoice;
+            const firstTip = first ? likelyTip(remaining, first.balanceCents) : 0;
             return (
               <Card key={u.id} id={`u-${u.id}`}>
                 <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
@@ -83,6 +84,7 @@ export default async function Unmatched({ searchParams }: PageProps<"/payments/u
                       {sugg.map((s, n) => {
                         const [label, tone] = strength(s.score);
                         const apply = Math.min(remaining, s.invoice.balanceCents);
+                        const tip = likelyTip(remaining, s.invoice.balanceCents);
                         return (
                           <li key={s.invoice.id} className="grid grid-cols-1 items-center gap-x-4 gap-y-2 py-3 sm:grid-cols-[1fr_auto_auto]">
                             <div className="min-w-0">
@@ -93,19 +95,20 @@ export default async function Unmatched({ searchParams }: PageProps<"/payments/u
                               <p className="mt-0.5 max-w-[60ch] text-sm text-ink-soft">{why(s.reasons)}</p>
                             </div>
                             <div className="flex items-center justify-between gap-4 sm:contents">
-                            <div className="text-xs text-ink-soft sm:text-right"><Amount cents={s.invoice.balanceCents} className="mr-1 text-sm font-semibold text-navy sm:mr-0 sm:block" />owing</div>
+                            <div className="text-xs text-ink-soft sm:text-right"><Amount cents={s.invoice.balanceCents} className="mr-1 text-sm font-semibold text-navy sm:mr-0 sm:block" />owing{tip > 0 && <span className="block tabular-nums">plus {cad(tip)} tip</span>}</div>
                             <form action={unmatchedApply}>
                               <input type="hidden" name="id" value={u.id} />
                               <input type="hidden" name="alloc_0_invoice" value={s.invoice.id} />
                               <input type="hidden" name="alloc_0_amount" value={(apply / 100).toFixed(2)} />
-                              <Button variant={n === 0 && s.score >= 50 ? "primary" : "secondary"} title={`Applies ${cad(apply)} to invoice #${s.invoice.number} and emails the receipt`}>Match<span className="sr-only"> to invoice #{s.invoice.number}</span></Button>
+                              {tip > 0 && <input type="hidden" name="tip" value={(tip / 100).toFixed(2)} />}
+                              <Button variant={n === 0 && s.score >= 50 ? "primary" : "secondary"} title={`Applies ${cad(apply)} to invoice #${s.invoice.number}${tip ? ` with ${cad(tip)} as a tip` : ""} and emails the receipt`}>Match<span className="sr-only"> to invoice #{s.invoice.number}</span></Button>
                             </form>
                             </div>
                           </li>
                         );
                       })}
                     </ol>
-                    <p className="mt-1.5 text-xs text-ink-soft">Match applies the payment to that invoice (up to what is owing) and emails the client a receipt.</p>
+                    <p className="mt-1.5 text-xs text-ink-soft">Match applies the payment to that invoice (up to what is owing; a small extra on top is the tip) and emails the client a receipt.</p>
                   </div>
                 )}
 
@@ -124,6 +127,11 @@ export default async function Unmatched({ searchParams }: PageProps<"/payments/u
                               defaultValue={i === 0 && first ? (Math.min(remaining, first.balanceCents) / 100).toFixed(2) : ""} className={`${inputCls} text-right tabular-nums`} />
                           </div>
                         ))}
+                        <div className="grid grid-cols-[1fr_7rem] items-center gap-2">
+                          <label htmlFor={`tip-${u.id}`} className="text-right text-sm text-ink-soft">Tip (goes with the first invoice)</label>
+                          <input id={`tip-${u.id}`} name="tip" type="number" step="0.01" min="0" inputMode="decimal" placeholder="0.00"
+                            defaultValue={firstTip ? (firstTip / 100).toFixed(2) : ""} className={`${inputCls} text-right tabular-nums`} />
+                        </div>
                       </div>
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs tabular-nums text-ink-soft">Up to three invoices. {cad(remaining)} to share out.</span>

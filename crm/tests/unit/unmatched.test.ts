@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { suggestInvoices, validateAllocations, type OpenInvoice } from "@/server/billing/unmatched";
+import { likelyTip, suggestInvoices, validateAllocations, type OpenInvoice } from "@/server/billing/unmatched";
 
 const inv = (number: number, balanceCents: number, clientName: string, email = "x@example.com"): OpenInvoice =>
   ({ id: `i${number}`, number, etransferRef: `ETC-${number}`, balanceCents, clientName, email, issuedOn: "2026-12-01" });
@@ -34,5 +34,20 @@ describe("validateAllocations", () => {
     expect(() => validateAllocations(9999, [{ invoiceId: "a", amountCents: 100 }, { invoiceId: "a", amountCents: 100 }], balances)).toThrow(/once/);
     expect(() => validateAllocations(9999, [], balances)).toThrow(/Pick/);
     expect(() => validateAllocations(9999, [{ invoiceId: "zzz", amountCents: 100 }], balances)).toThrow(/isn't open/);
+  });
+});
+
+describe("tips on a matched payment", () => {
+  it("a small extra over the whole balance is the tip; a big one or a short payment is not", () => {
+    expect(likelyTip(5800, 5000)).toBe(800);
+    expect(likelyTip(5000, 5000)).toBe(0);
+    expect(likelyTip(4000, 5000)).toBe(0);
+    expect(likelyTip(9500, 3500)).toBe(0); // more likely a second invoice
+  });
+  it("the tip counts toward what the payment can cover", () => {
+    const balances = new Map([["a", 5000]]);
+    expect(validateAllocations(5800, [{ invoiceId: "a", amountCents: 5000 }], balances, 800)).toHaveLength(1);
+    expect(() => validateAllocations(5800, [{ invoiceId: "a", amountCents: 5000 }], balances, 900)).toThrow(/more than the payment/);
+    expect(() => validateAllocations(5800, [{ invoiceId: "a", amountCents: 5000 }], balances, NaN)).toThrow(/tip/);
   });
 });

@@ -45,13 +45,23 @@ export function suggestInvoices(p: { amountCents: number; sender: string | null;
 
 export type Allocation = { invoiceId: string; amountCents: number };
 
+/**
+ * What a one-click match leaves over that reads as a tip: the extra on top of the whole balance, when it is at most a
+ * third of it ($58 for a $50 invoice). ponytail: a fixed ratio; a bigger extra is more likely a second invoice, so it stays to match.
+ */
+export function likelyTip(remainingCents: number, balanceCents: number): number {
+  const extra = remainingCents - balanceCents;
+  return extra > 0 && extra * 3 <= balanceCents ? extra : 0;
+}
+
 /** Throws a readable message if a split doesn't add up. Returns allocations with zero rows removed. */
-export function validateAllocations(remainingCents: number, allocations: Allocation[], balances: Map<string, number>): Allocation[] {
+export function validateAllocations(remainingCents: number, allocations: Allocation[], balances: Map<string, number>, tipCents = 0): Allocation[] {
   const rows = allocations.filter((a) => a.invoiceId && a.amountCents > 0);
   if (!rows.length) throw new Error("Pick an invoice and an amount");
   if (new Set(rows.map((r) => r.invoiceId)).size !== rows.length) throw new Error("Each invoice can only appear once");
   const total = rows.reduce((a, r) => a + r.amountCents, 0);
-  if (total > remainingCents) throw new Error(`That's more than the payment (${cad(remainingCents)} left)`);
+  if (!Number.isInteger(tipCents) || tipCents < 0) throw new Error("Check the tip");
+  if (total + tipCents > remainingCents) throw new Error(`That's more than the payment (${cad(remainingCents)} left)`);
   for (const r of rows) {
     const bal = balances.get(r.invoiceId);
     if (bal == null) throw new Error("That invoice isn't open any more");

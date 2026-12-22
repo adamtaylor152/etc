@@ -9,6 +9,7 @@ import { bookingLabels, validate } from "@/server/booking/validate";
 import { addDays, todayLocal, toDbDate } from "@/server/dates";
 import { businessId, db } from "@/server/db";
 import { mergeClients } from "@/server/ops/client-import";
+import { applyUnmatched, queueUnmatched } from "@/server/ops/unmatched";
 import { createCustomInvoice, sendInvoice } from "@/server/ops/invoices";
 import { recordReferral, referralCodeFor } from "@/server/ops/marketing";
 import { approveQuote } from "@/server/ops/quotes";
@@ -42,6 +43,16 @@ describe("Interac notices", () => {
     const state = () => db.invoice.findUniqueOrThrow({ where: { id: inv.id }, include: { payments: true } });
     return { t, inv, notice, state };
   }
+
+  it("matching an e-Transfer by hand records the extra as the tip and closes it", async () => {
+    const { t, inv } = await sentInvoice();
+    const u = await queueUnmatched(bid, { source: "interac", amountCents: inv.totalCents + 800, sender: "SOMEONE ELSE", message: null, providerRef: `TIP${t}` });
+    await applyUnmatched(owner, u.id, [{ invoiceId: inv.id, amountCents: inv.totalCents }], 800);
+    const after = await db.invoice.findUniqueOrThrow({ where: { id: inv.id }, include: { payments: true } });
+    expect(after.status).toBe("PAID");
+    expect(after.payments[0]).toMatchObject({ amountCents: inv.totalCents, tipCents: 800 });
+    expect((await db.unmatchedPayment.findUniqueOrThrow({ where: { id: u.id } })).status).toBe("APPLIED");
+  }, 30_000);
 
   it("the same notice arriving five times at once is one payment", async () => {
     const { t, inv, notice, state } = await sentInvoice();

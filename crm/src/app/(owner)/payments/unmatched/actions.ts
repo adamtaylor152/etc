@@ -13,7 +13,7 @@ export async function unmatchedApply(f: FormData) {
     amountCents: Math.round(Number(f.get(`alloc_${i}_amount`) || 0) * 100),
   }));
   try {
-    await applyUnmatched(user, id, allocations);
+    await applyUnmatched(user, id, allocations, Math.round(Number(f.get("tip") || 0) * 100));
   } catch (e) {
     if (e instanceof TransitionError) redirect(`/payments/unmatched?error=${encodeURIComponent(e.message)}#u-${id}`);
     throw e;
