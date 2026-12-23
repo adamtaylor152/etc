@@ -7,6 +7,9 @@ import { configuredSecret } from "./secret";
 
 export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 export const newRawToken = () => randomBytes(32).toString("base64url");
+const ALNUM = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+/** For a link in a text, where length costs: 10 letters and digits (about 60 bits, still far past guessing over the web), none a phone would leave off the end of a link. */
+export const newShortToken = () => Array.from({ length: 10 }, () => ALNUM[randomInt(ALNUM.length)]).join("");
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -41,8 +44,7 @@ export async function mintAppCode(db: Db, businessId: string, userId: string, no
 
 type Refs = Partial<Pick<LinkToken, "userId" | "clientId" | "requestId" | "quoteId" | "invoiceId" | "jobId" | "visitId" | "redirectPath">>;
 
-export async function mintToken(db: Db, businessId: string, purpose: TokenPurpose, refs: Refs = {}, now = new Date()) {
-  const raw = newRawToken();
+export async function mintToken(db: Db, businessId: string, purpose: TokenPurpose, refs: Refs = {}, now = new Date(), raw = newRawToken()) {
   const rule = TOKEN_RULES[purpose];
   await db.linkToken.create({
     data: { businessId, purpose, tokenHash: sha256(raw), expiresAt: new Date(now.getTime() + rule.ttlMs), maxUses: rule.maxUses, ...refs },
