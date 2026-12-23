@@ -32,6 +32,8 @@ export const currentStop = (stops: RunStop[], me: string, picked: string) => {
   const open = stops.filter((s) => !["COMPLETED", "SKIPPED"].includes(s.state)), at = (state: string) => open.find((s) => s.state === state && s.startedBy === me);
   return open.find((s) => s.visitId === picked) ?? at("IN_PROGRESS") ?? at("EN_ROUTE") ?? open.find((s) => !s.startedBy || s.startedBy === me) ?? open[0];
 };
+/** A list row's second line: when, what, and what to know before getting there. A return visit says so beside its address. */
+export const rowDetail = (s: RunStop) => [s.time, !s.isReturn && s.job, s.gate && `Gate ${s.gate}`, s.hazards && `Careful: ${s.hazards}`, ...(s.extras ?? [])].filter(Boolean).join(" · ");
 // Location is a nice-to-have: never let a pending permission prompt (where the API's timeout doesn't run) block a tap.
 const where = () => new Promise<{ lat: number; lng: number } | null>((r) => {
   setTimeout(() => r(null), 4000);
@@ -132,6 +134,7 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
   const open = useMemo(() => stops.filter((s) => !["COMPLETED", "SKIPPED"].includes(s.state)), [stops]);
   // Whatever was added or moved above it; one picked from the list comes first.
   const cur = currentStop(stops, me, picked);
+  const noted = open.filter((s) => s.notes && s.visitId !== cur?.visitId).length; // stops still to come with notes for the crew
   useEffect(() => { shown.current = cur?.visitId ?? ""; }, [cur?.visitId]);
   // The next stop's Done sits where the last one's was: a double tap must not finish both.
   // (And "Arrived" moves to where "On my way" was.)
@@ -301,10 +304,11 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
           <h2 className="mt-1 font-display text-[1.9rem] font-semibold leading-[1.15] text-white [overflow-wrap:anywhere]">{cur.address}</h2>
           <p className="mt-1.5 text-base text-white/80">{cur.client} · {cur.job}{cur.usualMin != null && <span className="text-white/60"> · usually {cur.usualMin} min</span>}</p>
 
-          {(cur.gate || cur.access || cur.pets || cur.hazards) && (
+          {(cur.notes || cur.gate || cur.access || cur.pets || cur.hazards) && (
             <div className="mt-3 flex gap-2.5 rounded-xl bg-amber-300 p-3 text-base text-amber-950">
               <TriangleAlert className="mt-0.5 size-5 shrink-0" aria-hidden />
               <ul className="min-w-0 space-y-1.5 font-medium">
+                {cur.notes && <li className="whitespace-pre-line [overflow-wrap:anywhere]">{cur.notes}</li>}
                 {cur.gate && <li><span className="font-semibold">Gate:</span> {cur.gate}</li>}{cur.access && <li>{cur.access}</li>}{cur.pets && <li><span className="font-semibold">Pets:</span> {cur.pets}</li>}{cur.hazards && <li><span className="font-semibold">Careful:</span> {cur.hazards}</li>}
               </ul>
             </div>
@@ -418,7 +422,12 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
      <div className="mt-3 min-w-0 space-y-3 lg:mt-0">
       <label className="flex min-h-14 items-center gap-3 rounded-xl border border-white/10 bg-navy px-4 py-3 text-sm text-white/90"><input type="checkbox" checked={autoText} onChange={(e) => { setAutoText(e.target.checked); localStorage.setItem(PKEY, e.target.checked ? "1" : "0"); }} className={`${tick} size-6 shrink-0`} />When I finish a stop, text the next client “on my way”</label>
       <button type="button" onClick={() => setShowList(!showList)} aria-expanded={showList} className="flex min-h-14 w-full lg:hidden items-center justify-between rounded-xl border border-white/10 bg-navy px-4 text-base font-semibold text-white hover:bg-white/10 focus-visible:outline-sky">
-        <span>All stops <span className="font-normal tabular-nums text-white/60">({n(stops.length)})</span></span><ChevronDown className={`size-5 transition ${showList ? "rotate-180" : ""}`} aria-hidden />
+        <span>All stops <span className="font-normal tabular-nums text-white/60">({n(stops.length)})</span></span>
+        <span className="flex items-center gap-2">
+          {/* The list is closed on a phone: say when it holds notes for stops still to come. */}
+          {noted > 0 && <span className="rounded-full bg-amber-300 px-2.5 py-0.5 text-xs font-semibold text-amber-950">{n(noted)} ahead {noted === 1 ? "has" : "have"} notes</span>}
+          <ChevronDown className={`size-5 transition ${showList ? "rotate-180" : ""}`} aria-hidden />
+        </span>
       </button>
       <h2 className="hidden px-1 pt-1 font-display text-[0.95rem] font-semibold lg:block">All stops <span className="font-sans font-normal tabular-nums text-white/60">({n(stops.length)})</span></h2>
       {/* Behind its button on a phone; always there on a wide screen, scrolling inside itself when the day is long. */}
@@ -427,7 +436,10 @@ export function RouteRunner({ date, initial, me, today = false }: { date: string
             <li key={s.visitId} className={`px-4 py-3 ${s.visitId === cur?.visitId ? "bg-white/10" : ""}`} aria-current={s.visitId === cur?.visitId ? "step" : undefined}>
               {(() => {
                 const row = <>
-                <span className={`min-w-0 ${s.visitId === cur?.visitId ? "font-semibold text-white" : s.state === "COMPLETED" || s.state === "SKIPPED" ? "text-white/60" : "text-white/90"}`}><span className="tabular-nums">{n(i + 1)}.</span> {s.address}{s.isReturn && " (return visit)"}{s.usualMin != null && <span className="font-normal text-white/60"> · usually {s.usualMin} min</span>}</span>
+                <span className={`min-w-0 ${s.visitId === cur?.visitId ? "font-semibold text-white" : s.state === "COMPLETED" || s.state === "SKIPPED" ? "text-white/60" : "text-white/90"}`}><span className="tabular-nums">{n(i + 1)}.</span> {s.address}{s.isReturn && " (return visit)"}{s.usualMin != null && <span className="font-normal text-white/60"> · usually {s.usualMin} min</span>}
+                  {rowDetail(s) && <span className="block text-xs font-normal text-white/70 [overflow-wrap:anywhere]">{rowDetail(s)}</span>}
+                  {/* The notes for the crew sit on the list too, so nobody has to open a stop to see them. Greyed once the stop is finished. */}
+                  {s.notes && <span className={`mt-0.5 block whitespace-pre-line [overflow-wrap:anywhere] ${open.includes(s) ? "font-medium text-amber-300" : "font-normal"}`}>{s.notes}</span>}</span>
                 {stateWord(s.state) && <span className={`inline-flex shrink-0 items-center gap-1 text-xs font-semibold ${s.state === "COMPLETED" ? "text-emerald-300" : s.state === "SKIPPED" ? "text-white/60" : "text-sky"}`}>{s.state === "COMPLETED" && <Check className="size-3.5" aria-hidden />}{stateWord(s.state)}</span>}
                 </>;
                 const cls = "flex w-full items-start justify-between gap-3 text-left";

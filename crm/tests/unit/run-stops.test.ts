@@ -1,6 +1,8 @@
 // Which stop the crew's phone shows, and what a reload keeps.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { currentStop, withQueued } from "@/components/route-runner";
+import { RouteRunner, currentStop, rowDetail, withQueued } from "@/components/route-runner";
 import { touchedAnswers, withPhotos } from "@/server/ops/stop-forms";
 import type { RunStop } from "@/server/runner";
 
@@ -38,4 +40,25 @@ it("sends only the checklist answers touched on this phone, not its old copy of 
   expect(touchedAnswers(onPhone, ["bags"])).toEqual({ bags: 2 });
   expect(touchedAnswers(onPhone, [])).toEqual({});
   expect(touchedAnswers({ ...onPhone, gate: false }, new Set(["gate", "bags"]))).toEqual({ gate: false, bags: 2 });
+});
+
+it("shows each stop's notes for the crew on the route itself, and nothing extra on a stop with none", () => {
+  const full = (visitId: string, address: string, notes: string | null) => ({ ...stop(visitId), address, client: "Dana Fox", job: "Snow", notes, people: [], extras: [], targetMin: 20 }) as RunStop;
+  const html = (stops: RunStop[]) => renderToStaticMarkup(createElement(RouteRunner, { date: "2026-01-05-me", initial: stops, me: "me" }));
+  const page = html([full("a", "1 A St", "Salt the steps"), full("b", "2 B St", "Side gate sticks"), full("c", "3 C St", null)]);
+  expect(page.split("Salt the steps").length - 1).toBe(2); // the stop I'm on: on its card and on its row in the list
+  expect(page.split("Side gate sticks").length - 1).toBe(1); // a later stop: on its row, before it is opened
+  expect(html([full("c", "3 C St", null)])).not.toContain("amber"); // no notes, nothing to warn about
+});
+
+it("says on the closed list that stops ahead have notes, shows what each stop is, and greys a finished stop's notes", () => {
+  const full = (visitId: string, over: Partial<RunStop>) => ({ ...stop(visitId), address: `${visitId} St`, client: "Dana Fox", job: "Snow", notes: null, people: [], extras: [], targetMin: 20, ...over }) as RunStop;
+  const html = (stops: RunStop[]) => renderToStaticMarkup(createElement(RouteRunner, { date: "2026-01-05-me", initial: stops, me: "me" }));
+  expect(rowDetail(full("a", { time: "10:30 a.m.", job: "Hang shelves", gate: "2290", hazards: "icy steps", extras: ["Ice melt", "2 cars"] }))).toBe("10:30 a.m. · Hang shelves · Gate 2290 · Careful: icy steps · Ice melt · 2 cars");
+  expect(rowDetail(full("a", { job: "Return visit", isReturn: true }))).toBe(""); // its address already says so
+  const page = html([full("a", { state: "COMPLETED", notes: "Shovel to the curb" }), full("b", { notes: "Salt the steps" }), full("c", { notes: "Side gate sticks" }), full("d", {})]);
+  expect(page).toContain("1 ahead has notes"); // c: not the one I'm on (b), not the finished one (a)
+  expect(page).toMatch(/font-normal">Shovel to the curb/); // finished: no longer amber
+  expect(page).toMatch(/text-amber-300">Side gate sticks/);
+  expect(html([full("b", { notes: "Salt the steps" }), full("d", {})])).not.toContain("ahead ha"); // only my own stop has notes
 });
