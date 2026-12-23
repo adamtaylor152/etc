@@ -30,7 +30,7 @@ async function setup(opts: { fixed?: boolean; settings?: object; visits?: number
 }
 
 describe("the all done email", () => {
-  it("stands in for the invoice: one email with the video, the charges, tips and a pay button, and the PDF", async () => {
+  it("stands in for the invoice: one email with the video, the charges, tips and a pay button; the invoice itself waits for payment or the office", async () => {
     const s = await setup();
     const png = (c: string) => sharp({ create: { width: 400, height: 300, channels: 3, background: c } }).png().toBuffer();
     for (const [kind, c] of [["BEFORE", "#ffffff"], ["AFTER", "#333333"]] as const) await saveImage(s.biz.id, { bytes: await png(c), contentType: "image/png" }, { kind, uploadedByType: "USER", sharedWithClient: true, visitId: s.visits[0].id });
@@ -45,13 +45,15 @@ describe("the all done email", () => {
     expect(html).toMatch(/api\/before-after\/[^"]+\.gif\?sig=/);
     expect(html).toContain("$45");
     for (const [pct, amount] of [[15, "$7"], [25, "$11"], [35, "$16"]]) { expect(html).toContain(`?tip=${pct}#pay`); expect(html).toContain(`>${amount}<`); }
-    expect(await attachmentsFor(m)).toHaveLength(1);
-    // Sending it by hand while that email waits doesn't make a second one.
+    expect(await attachmentsFor(m)).toHaveLength(0); // no PDF while it's unpaid: it says how to e-Transfer, which skips the tip
+    // The office sends it by hand: it goes, even while that email waits.
     await sendInvoice(s.owner, inv.id);
-    expect(await s.mail("invoice.sent")).toHaveLength(0);
+    expect(await s.mail("invoice.sent")).toHaveLength(1);
     // Paid at the door before it goes: it says so, and asks for nothing.
     await recordPayment(s.owner, { invoiceId: inv.id, method: "CASH", amountCents: 4500 });
     const paid = (await renderMessage(m)).html;
+    expect(await attachmentsFor(m)).toHaveLength(1); // paid: the invoice goes along
+    expect(await attachmentsFor((await s.mail("payment.receipt"))[0])).toHaveLength(1); // and with the receipt
     expect(paid).toContain("PAID");
     expect(paid).not.toContain("?tip=");
   }, 60_000);
@@ -142,7 +144,7 @@ describe("the all done email", () => {
     expect((await s.mail("invoice.sent")).map((m) => m.entityId)).toEqual([extra.id]);
   }, 30_000);
 
-  it("invoices on Done off: the price the owner sends goes with the email, the extra after it on its own", async () => {
+  it("invoices on Done off: the price the owner sends shows in the email and goes on its own too, once", async () => {
     const s = await setup({ fixed: true, settings: { autoSendVisitInvoices: false } });
     await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");
     const price = await invoiceFixedJob(s.owner, s.job.id);
@@ -151,8 +153,8 @@ describe("the all done email", () => {
     await sendInvoice(s.owner, extra.id);
     expect((await s.mail("visit.done"))[0].props).toMatchObject({ invoiceId: price.id });
     expect((await s.mail("visit.done"))[0].priority).toBe(3); // an invoice's priority once it carries one
-    expect((await s.mail("invoice.sent")).map((m) => m.entityId)).toEqual([extra.id]);
-    await transitionVisit(s.owner, s.visits[0].id, "SCHEDULED"); // reopened: the owner's own invoice is sent by itself
+    expect((await s.mail("invoice.sent")).map((m) => m.entityId).sort()).toEqual([extra.id, price.id].sort());
+    await transitionVisit(s.owner, s.visits[0].id, "SCHEDULED"); // reopened: already sent by the owner, not sent again
     expect((await s.mail("invoice.sent")).map((m) => m.entityId).sort()).toEqual([extra.id, price.id].sort());
   }, 30_000);
 
@@ -186,15 +188,29 @@ describe("the all done email", () => {
     expect((await db.invoice.findMany({ where: { businessId: s.biz.id } })).map((i) => i.status)).toEqual(["VOID"]);
   }, 30_000);
 
-  it("an invoice nobody would otherwise get is still emailed: all done is off, or a billing contact gets invoices", async () => {
+  it("Done never emails the invoice itself, even when nobody gets all done: it waits for payment or the office", async () => {
     const off = await setup({ settings: { visitDoneEmail: false } });
     await transitionVisit(off.owner, off.visits[0].id, "COMPLETED");
     expect(await off.mail("visit.done")).toHaveLength(0);
-    expect((await off.mail("invoice.sent")).map((m) => m.to)).toEqual([off.client.email]);
+    expect(await off.mail("invoice.sent")).toHaveLength(0);
     const books = await setup({ billing: true });
     await transitionVisit(books.owner, books.visits[0].id, "COMPLETED");
     expect((await books.mail("visit.done")).map((m) => m.to)).toEqual([books.client.email]);
-    expect((await books.mail("invoice.sent")).map((m) => m.to)).toEqual([expect.stringMatching(/^books-/)]);
+    expect(await books.mail("invoice.sent")).toHaveLength(0);
+    // Paid: the billing contact gets the receipt, and the invoice with it.
+    const inv = await db.invoice.findFirstOrThrow({ where: { businessId: books.biz.id } });
+    await recordPayment(books.owner, { invoiceId: inv.id, method: "CASH", amountCents: inv.totalCents });
+    const [receipt] = await books.mail("payment.receipt");
+    expect(receipt.to).toMatch(/^books-/);
+    expect(await attachmentsFor(receipt)).toHaveLength(1);
+  }, 30_000);
+
+  it("reopened once the all-done text has gone: the client may have seen the invoice, so it stands", async () => {
+    const s = await setup({ fixed: true });
+    await transitionVisit(s.owner, s.visits[0].id, "COMPLETED");
+    await db.emailMessage.create({ data: { businessId: s.biz.id, template: "sms.visit_done", subject: "", to: "+14035550100", status: "SENT", props: { visitId: s.visits[0].id }, entityType: "Visit", entityId: s.visits[0].id } });
+    await transitionVisit(s.owner, s.visits[0].id, "SCHEDULED");
+    expect((await db.invoice.findMany({ where: { businessId: s.biz.id } })).map((i) => i.status)).toEqual(["AWAITING_PAYMENT"]);
   }, 30_000);
 });
 

@@ -24,7 +24,7 @@ import { businessId, db } from "@/server/db";
 import { cad } from "@/server/money";
 import { clientName, jobsWithStatus } from "@/server/queries";
 import { visitStatus } from "@/server/status/job";
-import { invoiceCreate } from "../../billing-actions";
+import { invoiceCreate, invoiceSend } from "../../billing-actions";
 import { RepeatFields } from "@/components/repeat-fields";
 import { PLAN_MODE, PlanBillingFields } from "@/components/plan-billing-fields";
 import { instalmentKey, instalmentSchedule, planBillingLocked } from "@/server/billing/instalments";
@@ -147,6 +147,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
       {job.sizeHoldAt && !closed && <Notice tone="warn">Off the route: a new driveway price is waiting on {(job.pendingPrice as { quote?: boolean } | null)?.quote ? "your quote" : "the client’s OK"}. <Link href="/snow/sizes" className="underline underline-offset-2">Open Size check</Link></Notice>}
       {sp.made && <Notice tone="good">Job #{job.number} made from the quote.</Notice>}
       {drafts > 0 && <Notice tone="warn">Plan reopened. {drafts === 1 ? "1 instalment that came due while it was ended is now a draft invoice" : `${drafts} instalments that came due while it was ended are now draft invoices`}. Nothing was sent: check {drafts === 1 ? "it" : "them"} below and send {drafts === 1 ? "it" : "them"} yourself.</Notice>}
+      {sp.sent && <Notice tone="good">Invoice on its way by email.</Notice>}
       {sp.done === "email" && <Notice tone="good">Email on its way to {job.client.email}.</Notice>}
       {sp.done === "text" && <Notice tone="good">Link on its way by text to {job.client.phone}.</Notice>}
       {sp.spent && <Notice tone="good">Expense added.</Notice>}
@@ -329,6 +330,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                   {job.invoices.map((i) => (
                     <li key={i.id} className="flex items-center gap-2">
                       <Link href={`/invoices/${i.id}`} className="group -mx-2 flex min-h-10 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-2 py-2 text-sm hover:bg-tint"><span className="font-semibold tabular-nums group-hover:text-blue-deep">Invoice #{i.number}</span><span className="tabular-nums"><span className="font-semibold">{cad(i.totalCents)}</span> <span className="text-ink-soft">· {invoiceWord(i)}</span></span></Link>
+                      {(i.status === "DRAFT" || i.status === "AWAITING_PAYMENT") && <form action={invoiceSend}><input type="hidden" name="id" value={i.id} /><input type="hidden" name="back" value={here} /><Button variant="secondary" className={small}>Send invoice</Button></form>}
                       {i.status === "AWAITING_PAYMENT" && i.totalCents > i.amountPaidCents && <ButtonLink href={`/invoices/${i.id}#record-payment`} className={small}>Record payment</ButtonLink>}
                     </li>
                   ))}
