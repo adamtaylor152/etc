@@ -116,7 +116,7 @@ describe("the link by text", () => {
     expect(await viewMessage(raw)).not.toBeNull();
     await revokeTokens(db, where);
     expect(await viewMessage(raw)).toBeNull();
-    expect(await renderSms("sms.email_link", m.props, { businessId: s.businessId })).toMatch(/all done\. \$45 to pay: .* Photos and details: /);
+    expect(await renderSms("sms.email_link", m.props, { businessId: s.businessId })).toMatch(/^All done at .+\. Pay and see your before and after photos here: \S+\/e\/[0-9A-Za-z]{10}$/); // by hand reads as the automatic one
   });
 
   it("“all done” goes right away when the after photos are already in, and waits for them otherwise", async () => {
@@ -132,21 +132,19 @@ describe("the link by text", () => {
     for (const m of await when(none)) expect(+m.nextAttemptAt).toBeGreaterThan(Date.now() + 4 * 60_000);
   });
 
-  it("the automatic “all done” text opens the email itself for a client with no email, the photo report otherwise", async () => {
+  it("the “all done” text says only to pay, with a short link to the page that has the receipt, pay button and tip", async () => {
     vi.stubEnv("MEDIA_SIGNING_SECRET", "test-secret-test-secret-test-secret");
-    const none = await setup({ email: "" });
-    await transitionVisit(none.owner, none.visit.id, "COMPLETED");
-    const text = await renderSms("sms.visit_done", { visitId: none.visit.id }, { businessId: none.businessId });
-    const html = await viewMessage(/\/e\/([\w-]+)/.exec(text)![1]);
-    expect(html).toContain("$45"); // the receipt, not just the photos
-    // What's owing and how to pay, in the text itself; nothing once it's paid.
-    const inv = await db.invoice.findFirstOrThrow({ where: { businessId: none.businessId, status: "AWAITING_PAYMENT" } }); // Done issued it
     vi.stubEnv("ETRANSFER_EMAIL", "pay@example.test");
-    expect(await renderSms("sms.visit_done", { visitId: none.visit.id }, { businessId: none.businessId })).toContain(`$45 to pay: e-Transfer to pay@example.test with ${inv.etransferRef} in the message, or cash to the crew.`);
-    await db.invoice.update({ where: { id: inv.id }, data: { status: "PAID", amountPaidCents: inv.totalCents } });
-    expect(await renderSms("sms.visit_done", { visitId: none.visit.id }, { businessId: none.businessId })).not.toContain("to pay");
-    const emailed = await setup();
-    expect(await renderSms("sms.visit_done", { visitId: emailed.visit.id }, { businessId: emailed.businessId })).toMatch(/\/v\/[\w-]+/);
+    for (const s of [await setup({ email: "" }), await setup()]) { // with an email or without: the same page
+      await transitionVisit(s.owner, s.visit.id, "COMPLETED");
+      const text = await renderSms("sms.visit_done", { visitId: s.visit.id }, { businessId: s.businessId });
+      // No amount and no e-Transfer details: followed to the letter, those skipped the tip.
+      expect(text).toMatch(/^All done at .+\. Pay and see your before and after photos here: \S+\/e\/[0-9A-Za-z]{10}$/);
+      expect(await viewMessage(/\/e\/(\w+)$/.exec(text)![1])).toContain("$45"); // the receipt, not just the photos
+      const inv = await db.invoice.findFirstOrThrow({ where: { businessId: s.businessId, status: "AWAITING_PAYMENT" } }); // Done issued it
+      await db.invoice.update({ where: { id: inv.id }, data: { status: "PAID", amountPaidCents: inv.totalCents } });
+      expect(await renderSms("sms.visit_done", { visitId: s.visit.id }, { businessId: s.businessId })).toMatch(/\. See your before and after photos here: /); // nothing to pay
+    }
   });
 
   it("another kind of link doesn't open it, and nobody is texted who hasn't agreed", async () => {

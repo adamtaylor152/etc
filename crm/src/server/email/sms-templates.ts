@@ -1,11 +1,11 @@
-// Text message bodies. Short, plain, signed "- etc." Links are minted at send time (no raw tokens stored).
+// Text message bodies. Short, plain, signed "- etc." (all but "all done", which is the owner's own wording). Links are minted at send time (no raw tokens stored).
 import { dateOnly, dayWord, todayLocal } from "../dates";
 import { db } from "../db";
 import { env } from "../env";
 import { routeEnds } from "../routing";
 import { travelMatrix } from "../routing-matrix";
 import { etaWindow } from "../routing/eta";
-import { mintToken } from "../tokens";
+import { mintToken, newShortToken } from "../tokens";
 import { beforeAfter, PHOTOS } from "../before-after";
 import { autoPayPending } from "../billing/autopay";
 import { visitInvoice } from "../ops/visit-invoice";
@@ -39,12 +39,18 @@ async function videoReady(visitId: string) {
   await beforeAfter(v, v.attachments);
 }
 
-/** What's still owing on a done visit's invoice and how to pay it, as the email says it: " $35 to pay: e-Transfer to …". Empty when nothing is (none yet, paid, or a card charging itself). */
-async function toPay(businessId: string, v: { id: string; jobId: string; isRedo: boolean; job: { client: { cardLast4: string | null } } }) {
+/**
+ * The "all done" text. It only says to pay, not how much or how: the link opens the "all done" email as a page (photos,
+ * receipt, pay button and the tip), and a text that spelled out the e-Transfer got paid without anyone seeing the tip.
+ * "See" alone when there's nothing for the client to pay (no invoice yet, paid, or a card charging itself).
+ */
+async function doneText(businessId: string, visitId: string) {
+  await videoReady(visitId);
+  const v = await db.visit.findUniqueOrThrow({ where: { id: visitId }, include: { job: { include: { client: true } }, property: true } }), c = v.job.client;
   const inv = await visitInvoice(db, businessId, v), owe = inv?.status === "AWAITING_PAYMENT" ? inv.totalCents - inv.amountPaidCents : 0;
-  if (owe <= 0 || (inv!.autoPayOn && autoPayPending(inv!.autoPayState) && v.job.client.cardLast4)) return "";
-  const etransfer = (await db.business.findUnique({ where: { id: businessId }, select: { etransferEmail: true } }))?.etransferEmail || env.etransferEmail;
-  return ` ${dollars(owe)} to pay: ${etransfer ? `e-Transfer to ${etransfer} with ${inv!.etransferRef} in the message, or cash to the crew.` : "cash to the crew."}`;
+  const toPay = owe > 0 && !(inv!.autoPayOn && autoPayPending(inv!.autoPayState) && c.cardLast4);
+  const raw = await mintToken(db, businessId, "MESSAGE_VIEW", { visitId: v.id, clientId: c.id, redirectPath: "visit.done" }, undefined, newShortToken());
+  return worded("sms.visit_done", { first_name: first(c.firstName), address: v.property.formatted.split(",")[0], pay_and_see: toPay ? "Pay and see" : "See", link: `${env.appUrl}/e/${raw}` });
 }
 
 /**
@@ -69,16 +75,7 @@ export const smsTemplates = {
     const v = await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, include: { job: { include: { client: true } }, property: true, assignees: { select: { userId: true } } } });
     return worded("sms.on_my_way", { first_name: first(v.job.client.firstName), address: v.property.formatted.split(",")[0], arrival: await arrival(v) });
   },
-  "sms.visit_done": async (p: { visitId: string }, ctx: Ctx) => {
-    const v = await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, include: { job: { include: { client: true } }, property: true } });
-    const payment = await toPay(ctx.businessId, v);
-    // No email to get "all done" by: the link opens that email as a page instead (photos, receipt, pay button), not just the photos.
-    const c = v.job.client, emailed = !!c.email.trim() && !c.emailBouncedAt;
-    if (!emailed) await videoReady(v.id);
-    const link = emailed ? `${env.appUrl}/v/${await mintToken(db, ctx.businessId, "VISIT_REPORT", { visitId: v.id, clientId: c.id })}`
-      : `${env.appUrl}/e/${await mintToken(db, ctx.businessId, "MESSAGE_VIEW", { visitId: v.id, clientId: c.id, redirectPath: "visit.done" })}`;
-    return worded("sms.visit_done", { first_name: first(c.firstName), address: v.property.formatted.split(",")[0], payment, link });
-  },
+  "sms.visit_done": (p: { visitId: string }, ctx: Ctx) => doneText(ctx.businessId, p.visitId),
   "sms.storm_heads_up": async (p: { visitId: string }) => {
     const v = await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, include: { job: { include: { client: true } }, property: true } });
     return worded("sms.storm_heads_up", { first_name: first(v.job.client.firstName), address: v.property.formatted.split(",")[0] });
@@ -111,13 +108,8 @@ export const smsTemplates = {
   // Sent by hand from a job (ops/job-messages.ts): one of its emails as a web page.
   "sms.email_link": async (p: { kind: JobMessageKind; clientId: string; visitId?: string; requestId?: string }, ctx: Ctx) => {
     const c = await db.client.findUniqueOrThrow({ where: { id: p.clientId } });
-    const raw = await mintToken(db, ctx.businessId, "MESSAGE_VIEW", { clientId: c.id, visitId: p.visitId, requestId: p.requestId, redirectPath: p.kind });
-    // "All done" by hand says what's owing too, as the automatic one does.
-    if (p.kind === "visit.done" && p.visitId) {
-      await videoReady(p.visitId);
-      const v = await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, include: { job: { include: { client: true } } } });
-      return `Hi ${first(c.firstName)}, your etc. visit is all done.${await toPay(ctx.businessId, v)} Photos and details: ${env.appUrl}/e/${raw} - etc.`;
-    }
+    if (p.kind === "visit.done" && p.visitId) return doneText(ctx.businessId, p.visitId); // by hand reads as the automatic one does
+    const raw = await mintToken(db, ctx.businessId, "MESSAGE_VIEW", { clientId: c.id, visitId: p.visitId, requestId: p.requestId, redirectPath: p.kind }, undefined, newShortToken());
     return `Hi ${first(c.firstName)}, ${LINK_WORDS[p.kind]}: ${env.appUrl}/e/${raw} - etc.`;
   },
   // Asked for with the assistant: photos for a quote.
