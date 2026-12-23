@@ -405,18 +405,20 @@ export async function sendInvoice(user: Actor, invoiceId: string, tx?: Tx) {
     if (inv.status === "DRAFT") await issueInvoice(t, inv.id);
     const to = await billingEmailFor(t, inv.client);
     if (user.id && !to.trim()) throw new TransitionError(`${inv.client.firstName} has no email address. Add one first${inv.status === "DRAFT" ? ", or mark the invoice sent" : ""}.`);
-    // The "all done" email for this work is still waiting to go to the same address: it carries the invoice, so they get one email.
+    // The "all done" email for this work is still waiting to go to the same address: it shows the charges and the pay button,
+    // so nothing more goes by itself. A person pressing Send wants the invoice out: it goes as well.
     const waiting = await t.emailMessage.findMany({ where: { businessId: user.businessId, template: "visit.done", status: "QUEUED", to, entityId: { in: (await visitsFor(t, inv.id)).filter((v) => v.state === "COMPLETED").map((v) => v.id) } } });
     for (const m of waiting) {
       const p = m.props as DoneProps;
-      if (p.invoiceId === inv.id) { // asked for by a person now: a reopen sends it rather than taking it back
-        if (user.id && p.auto) await t.emailMessage.updateMany({ where: { id: m.id, status: "QUEUED" }, data: { props: { ...p, auto: false } } });
-        return;
+      if (p.invoiceId === inv.id) {
+        if (!user.id) return;
+        if (p.auto) await t.emailMessage.updateMany({ where: { id: m.id, status: "QUEUED" }, data: { props: { ...p, auto: false } } }); // sent by a person: a reopen doesn't take it back
+        continue;
       }
       const v = p.invoiceId ? null : await t.visit.findUnique({ where: { id: p.visitId }, select: { id: true, jobId: true, isRedo: true } });
       if (!v || (await visitInvoice(t, user.businessId, v))?.id !== inv.id) continue;
       // It carries nothing yet: it takes this one. Gone out or taken by another meanwhile = this invoice goes out on its own.
-      if ((await t.emailMessage.updateMany({ where: { id: m.id, status: "QUEUED", props: { equals: m.props! } }, data: { props: { ...p, invoiceId: inv.id }, priority: Math.min(m.priority, 3) } })).count) return; // an invoice's priority
+      if ((await t.emailMessage.updateMany({ where: { id: m.id, status: "QUEUED", props: { equals: m.props! } }, data: { props: { ...p, invoiceId: inv.id }, priority: Math.min(m.priority, 3) } })).count && !user.id) return; // an invoice's priority
     }
     if (await queuedRecently(t, { businessId: user.businessId, template: "invoice.sent", entityId: inv.id, to })) return; // a double click
     await enqueue(t, {

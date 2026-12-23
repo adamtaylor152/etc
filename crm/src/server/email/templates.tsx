@@ -134,7 +134,8 @@ const visitDone: Template<DoneProps> = {
   },
   attachments: async (p, ctx) => {
     const inv = await carriedInvoice(db, ctx.businessId, p, await db.visit.findUniqueOrThrow({ where: { id: p.visitId }, select: { id: true, jobId: true, isRedo: true } }));
-    return inv ? [await invoicePdf(inv.id, ctx.businessId)] : [];
+    // Only once it's paid: an unpaid invoice's PDF says how to e-Transfer it, and people who follow that never see the tip.
+    return inv?.status === "PAID" ? [await invoicePdf(inv.id, ctx.businessId)] : [];
   },
 };
 
@@ -207,6 +208,8 @@ const paymentReceipt: Template<{ paymentId: string }> = {
         when={prettyDate(todayLocal(pay.receivedAt))} paidInFull={pay.invoice.amountPaidCents >= pay.invoice.totalCents} extra={extra || undefined} />
     );
   },
+  // The invoice goes to the client by itself here, once they've paid: before that only the office sends it (from the job or the invoice).
+  attachments: async (p, ctx) => [await invoicePdf((await db.payment.findUniqueOrThrow({ where: { id: p.paymentId }, select: { invoiceId: true } })).invoiceId, ctx.businessId)],
 };
 
 const paymentRefund: Template<{ paymentId: string; amountCents: number }> = {

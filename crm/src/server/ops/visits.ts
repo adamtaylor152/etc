@@ -8,7 +8,7 @@ import { Prisma, type SkipReason, type VisitState } from "@/generated/prisma/cli
 import { CARS_KEY, extrasOffered, MAX_CARS, STORM_CHARGE, type OverrideLine } from "../billing/charges";
 import { visitLinesLock } from "../status/job";
 import { dateOnly, todayLocal, toDbDate } from "../dates";
-import { billingEmailFor, invoiceFixedJob, invoiceUnbilled, issueInvoice, sendInvoice, lockDone, voidInvoice } from "./invoices";
+import { invoiceFixedJob, invoiceUnbilled, issueInvoice, sendInvoice, lockDone, voidInvoice } from "./invoices";
 import { priceForDone, asJson, depthForDone, pricedNow, rebuildCharges, rebuildStormCharges, type PricedAs } from "./visit-charges";
 import { db, type Tx } from "../db";
 import { enqueue, enqueueSms, kickOutbox } from "../email/outbox";
@@ -163,17 +163,14 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
       // The dedupe key means reopening and completing again never sends it twice.
       const client = await tx.client.findUniqueOrThrow({ where: { id: v.job.clientId } });
       const doneAfter = await doneSendAfter(tx, visitId);
-      let carrier: { status: string } | null = null;
       if (settings.visitDoneEmail && client.email && !client.emailBouncedAt) {
-        carrier = await enqueue(tx, {
+        await enqueue(tx, {
           businessId: user.businessId, template: "visit.done", to: client.email, replyTo: env.helpEmail, priority: issuedId ? 3 : 5, props: { visitId, invoiceId: issuedId ?? (await visitInvoice(tx, user.businessId, v))?.id ?? null, auto: fixed && !!issuedId },
           dedupeKey: `visit:${visitId}:done`, sendAfter: doneAfter, clientId: client.id, entityType: "Visit", entityId: visitId,
         });
       }
-      // Nobody would otherwise be sent this invoice: "all done" is off (or already went, before a reopen), or invoices go to
-      // a billing contact who doesn't get "all done". Then the invoice goes out as its own email.
-      const billTo = issuedId ? (await billingEmailFor(tx, client)).trim() : "";
-      if (issuedId && billTo && !(carrier?.status === "QUEUED" && billTo.toLowerCase() === client.email.trim().toLowerCase()) && !(client.emailBouncedAt && billTo.toLowerCase() === client.email.trim().toLowerCase())) await sendInvoice(user, issuedId, tx);
+      // The invoice itself (its email and PDF spell out the e-Transfer) is never sent from here: the client pays from the
+      // "all done" page, where the tip is, and gets the invoice with the receipt. The office can send it from the job.
     }
     // "On my way" from a phone with no signal can reach us after the crew got there. The time above stands; the client
     // isn't texted or emailed about something that's over.
@@ -213,7 +210,10 @@ function transitionTx(user: Actor, visitId: string, to: VisitState, extra: Trans
       // The owner's own: it goes out by itself.
       const inv = held?.invoiceId ? await tx.invoice.findFirst({ where: { id: held.invoiceId, status: "AWAITING_PAYMENT", amountPaidCents: 0, payments: { none: {} } } }) : null;
       if (inv && !(await tx.activityEvent.count({ where: { entityType: "Invoice", entityId: inv.id, type: "invoice.sent" } }))
-        && !(await tx.emailMessage.count({ where: { businessId: user.businessId, template: "visit.done", status: { in: ["SENT", "SENDING"] }, props: { path: ["invoiceId"], equals: inv.id } } }))) {
+        && !(await tx.emailMessage.count({ where: { businessId: user.businessId, template: "visit.done", status: { in: ["SENT", "SENDING"] }, props: { path: ["invoiceId"], equals: inv.id } } }))
+        // The "all done" text links to the same page, invoice and all: once it has gone, the client may have seen it (or signed it).
+        && !(await tx.emailMessage.count({ where: { businessId: user.businessId, template: { in: ["sms.visit_done", "sms.email_link"] }, entityId: visitId, status: { in: ["SENT", "SENDING"] } } }))
+        && !(await tx.signature.count({ where: { invoiceId: inv.id } }))) {
         if (held!.auto) await voidInvoice(user, inv.id, "The visit was reopened before this was sent", tx); else await sendInvoice({ id: null, businessId: user.businessId }, inv.id, tx); // no actor: a client with no email doesn't stop the reopen
       }
       // A price already billed (sent, part-paid, covered by a credit) is the owner's to keep or take back: tell them.
